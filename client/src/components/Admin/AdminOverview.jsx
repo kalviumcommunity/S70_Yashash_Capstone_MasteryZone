@@ -10,10 +10,6 @@ import {
   LuCode,
   LuDatabase,
   LuCalendar,
-  LuShield,
-  LuCamera,
-  LuMic,
-  LuMonitor,
   LuTrophy,
   LuRadio,
   LuSlidersHorizontal,
@@ -324,13 +320,6 @@ const AdminOverview = () => {
   ];
   const recentAssessments = overviewData?.recentAssessmentResults || [];
   const liveSessions = overviewData?.liveSessions || [];
-  const proctoring = overviewData?.proctoringStatus || {
-    overall: "Standby (Ready)",
-    camera: { status: "Standby", count: 0, label: "Idle (Standby)" },
-    microphone: { status: "Standby", count: 0, label: "Idle (Standby)" },
-    screenSharing: { status: "Standby", count: 0, label: "Idle (Standby)" },
-    activeProctoredSessions: 0,
-  };
 
   // Track distribution metrics for center of donut
   const totalTrackUsers = trackDistribution.reduce((acc, t) => acc + (t.count || 0), 0);
@@ -462,11 +451,6 @@ const AdminOverview = () => {
     });
     return `${dateFormatted} • ${timeFormatted}`;
   };
-
-  const hasAnyActiveStream =
-    (proctoring.camera?.count > 0 ||
-     proctoring.microphone?.count > 0 ||
-     proctoring.screenSharing?.count > 0);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24, maxWidth: 1280, margin: "0 auto", paddingBottom: 48, position: "relative" }}>
@@ -1094,88 +1078,6 @@ const AdminOverview = () => {
                 );
               })}
             </div>
-          </div>
-        </div>
-
-        {/* C. Proctoring Status — Dynamic Real-Time Verification */}
-        <div className="mz-admin-card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-          <div className="mz-admin-card-header">
-            <div>
-              <h3 className="mz-admin-card-title">
-                <LuShield style={{ width: 18, height: 18, color: "#3b82f6" }} />
-                <span>Proctoring Status</span>
-              </h3>
-              <p className="mz-admin-card-subtitle">
-                Live examination telemetry
-              </p>
-            </div>
-            <span
-              className={
-                hasAnyActiveStream
-                  ? "mz-admin-proctoring-badge-active"
-                  : "mz-admin-proctoring-badge-standby"
-              }
-            >
-              {hasAnyActiveStream && <span className="mz-status-pulsing-dot" />}
-              {proctoring.overall || "Standby (Ready)"}
-            </span>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "6px 2px" }}>
-            {/* Camera */}
-            <div className="mz-admin-proctor-row">
-              <div className="mz-admin-proctor-item-left">
-                <div className="mz-admin-proctor-icon">
-                  <LuCamera style={{ width: 16, height: 16 }} />
-                </div>
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--mz-text-primary)" }}>Camera</div>
-                  <div style={{ fontSize: 10.5, color: "var(--mz-text-muted)" }}>Live stream monitoring</div>
-                </div>
-              </div>
-              <span className={proctoring.camera?.status === "Active" ? "mz-admin-status-dot-active" : "mz-admin-status-dot-standby"}>
-                {proctoring.camera?.label || (proctoring.camera?.status === "Active" ? `${proctoring.camera?.count || 1} Active` : "Idle (Standby)")}
-              </span>
-            </div>
-
-            {/* Microphone */}
-            <div className="mz-admin-proctor-row">
-              <div className="mz-admin-proctor-item-left">
-                <div className="mz-admin-proctor-icon">
-                  <LuMic style={{ width: 16, height: 16 }} />
-                </div>
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--mz-text-primary)" }}>Microphone</div>
-                  <div style={{ fontSize: 10.5, color: "var(--mz-text-muted)" }}>Audio capture feed</div>
-                </div>
-              </div>
-              <span className={proctoring.microphone?.status === "Active" ? "mz-admin-status-dot-active" : "mz-admin-status-dot-standby"}>
-                {proctoring.microphone?.label || (proctoring.microphone?.status === "Active" ? `${proctoring.microphone?.count || 1} Active` : "Idle (Standby)")}
-              </span>
-            </div>
-
-            {/* Screen Sharing */}
-            <div className="mz-admin-proctor-row">
-              <div className="mz-admin-proctor-item-left">
-                <div className="mz-admin-proctor-icon">
-                  <LuMonitor style={{ width: 16, height: 16 }} />
-                </div>
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--mz-text-primary)" }}>Screen Sharing</div>
-                  <div style={{ fontSize: 10.5, color: "var(--mz-text-muted)" }}>Display capture stream</div>
-                </div>
-              </div>
-              <span className={proctoring.screenSharing?.status === "Active" ? "mz-admin-status-dot-active" : "mz-admin-status-dot-standby"}>
-                {proctoring.screenSharing?.label || (proctoring.screenSharing?.status === "Active" ? `${proctoring.screenSharing?.count || 1} Active` : "Idle (Standby)")}
-              </span>
-            </div>
-          </div>
-
-          <div style={{ borderTop: "1px solid var(--mz-border-subtle)", paddingTop: 10, marginTop: 4, display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, color: "var(--mz-text-muted)" }}>
-            <span>Active Exams:</span>
-            <span style={{ fontWeight: 800, color: "var(--mz-text-primary)" }}>
-              {proctoring.activeProctoredSessions != null ? proctoring.activeProctoredSessions : 0} Session{proctoring.activeProctoredSessions === 1 ? "" : "s"}
-            </span>
           </div>
         </div>
       </div>

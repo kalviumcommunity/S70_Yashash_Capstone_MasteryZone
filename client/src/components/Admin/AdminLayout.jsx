@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, Outlet } from "react-router-dom";
 import "./Admin.css";
 import AdminNotificationDropdown from "./AdminNotificationDropdown.jsx";
 import ThemeToggle from "../ThemeToggle.jsx";
+import SpotlightSearchModal from "../SpotlightSearchModal.jsx";
+import { getSearchShortcutLabel, matchesSpotlightShortcut } from "../../utils/osShortcut.js";
 import { performGlobalLogout } from "../../utils/sessionAuth.js";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient.js";
 import { invalidateCachePattern } from "../../utils/apiClient.js";
@@ -127,15 +129,17 @@ const AdminLayout = () => {
     };
   }, []);
 
-  // Handle Ctrl+K / Cmd+K global shortcut and outside click
+  const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
+  const searchShortcutLabel = useMemo(() => getSearchShortcutLabel(), []);
+
+  // Handle strict OS-aware Cmd+K (macOS) / Ctrl+K (Windows/Linux) shortcut and outside click
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if (matchesSpotlightShortcut(e)) {
         e.preventDefault();
-        const searchInput = document.getElementById("admin-global-search");
-        if (searchInput) {
-          searchInput.focus();
-        }
+        e.stopPropagation();
+        setShowSearchDropdown(false);
+        setIsSpotlightOpen(true);
       }
       if (e.key === "Escape") {
         setShowSearchDropdown(false);
@@ -272,7 +276,7 @@ const AdminLayout = () => {
               placeholder="Search..."
               className="mz-admin-search-input"
             />
-            {searchQuery && (
+            {searchQuery ? (
               <button
                 type="button"
                 onClick={() => {
@@ -292,10 +296,22 @@ const AdminLayout = () => {
               >
                 <LuX size={14} />
               </button>
+            ) : (
+              <span
+                className="mz-search-shortcut-pill mz-spotlight-trigger-pill"
+                style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)" }}
+                onClick={() => {
+                  setShowSearchDropdown(false);
+                  setIsSpotlightOpen(true);
+                }}
+                title={`Open Spotlight Search (${searchShortcutLabel})`}
+              >
+                {searchShortcutLabel}
+              </span>
             )}
 
-            {showSearchDropdown && searchQuery.trim().length > 0 && (
-              <div className="mz-global-search-dropdown" style={{ minWidth: 360 }}>
+            {!isSpotlightOpen && showSearchDropdown && searchQuery.trim().length > 0 && (
+              <div className="mz-global-search-dropdown">
                 <div className="mz-global-search-header">
                   <span>Results for &ldquo;{searchQuery.trim()}&rdquo;</span>
                   <span className="mz-global-search-esc">Press ESC to dismiss</span>
@@ -381,6 +397,115 @@ const AdminLayout = () => {
               </div>
             )}
           </div>
+
+          <SpotlightSearchModal
+            isOpen={isSpotlightOpen}
+            onClose={() => setIsSpotlightOpen(false)}
+            searchQuery={searchQuery}
+            onSearchChange={(val) => setSearchQuery(val)}
+            onClear={() => setSearchQuery("")}
+            placeholder="Search admin modules, users, assessments, reports..."
+            resultCount={matchingNavItems.length + 3}
+            ariaLabel="Admin Spotlight Search"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && searchQuery.trim()) {
+                e.preventDefault();
+                setIsSpotlightOpen(false);
+                setShowSearchDropdown(false);
+                navigate(`/admin/users?search=${encodeURIComponent(searchQuery.trim())}`);
+              }
+            }}
+            renderResults={() => (
+              <div className="mz-global-search-dropdown">
+                <div className="mz-global-search-header">
+                  <span>Results for &ldquo;{searchQuery.trim()}&rdquo;</span>
+                  <span className="mz-global-search-esc"><kbd>ESC</kbd> to dismiss</span>
+                </div>
+
+                {matchingNavItems.length > 0 && (
+                  <div className="mz-global-search-group">
+                    <div className="mz-global-search-group-title">
+                      Admin Modules ({matchingNavItems.length})
+                    </div>
+                    {matchingNavItems.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <div
+                          key={item.id}
+                          className="mz-global-search-item"
+                          onClick={() => {
+                            setIsSpotlightOpen(false);
+                            setShowSearchDropdown(false);
+                            navigate(item.path);
+                          }}
+                        >
+                          <span className="mz-global-search-item-icon">
+                            <Icon size={16} />
+                          </span>
+                          <div className="mz-global-search-item-content">
+                            <div className="mz-global-search-item-title">{item.label}</div>
+                            <div className="mz-global-search-item-sub">Go to {item.label} page</div>
+                          </div>
+                          <span className="mz-global-search-item-action">Open →</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="mz-global-search-group">
+                  <div className="mz-global-search-group-title">Deep Search</div>
+                  <div
+                    className="mz-global-search-item"
+                    onClick={() => {
+                      setIsSpotlightOpen(false);
+                      setShowSearchDropdown(false);
+                      navigate(`/admin/users?search=${encodeURIComponent(searchQuery.trim())}`);
+                    }}
+                  >
+                    <span className="mz-global-search-item-icon">👥</span>
+                    <div className="mz-global-search-item-content">
+                      <div className="mz-global-search-item-title">Search Users</div>
+                      <div className="mz-global-search-item-sub">Find &ldquo;{searchQuery.trim()}&rdquo; in user directory</div>
+                    </div>
+                    <span className="mz-global-search-item-action">Search Users →</span>
+                  </div>
+
+                  <div
+                    className="mz-global-search-item"
+                    onClick={() => {
+                      setIsSpotlightOpen(false);
+                      setShowSearchDropdown(false);
+                      navigate(`/admin/assessments?search=${encodeURIComponent(searchQuery.trim())}`);
+                    }}
+                  >
+                    <span className="mz-global-search-item-icon">📝</span>
+                    <div className="mz-global-search-item-content">
+                      <div className="mz-global-search-item-title">Search Assessments</div>
+                      <div className="mz-global-search-item-sub">Find submissions & exams for &ldquo;{searchQuery.trim()}&rdquo;</div>
+                    </div>
+                    <span className="mz-global-search-item-action">Search Assessments →</span>
+                  </div>
+
+                  <div
+                    className="mz-global-search-item"
+                    onClick={() => {
+                      setIsSpotlightOpen(false);
+                      setShowSearchDropdown(false);
+                      navigate(`/admin/reports?search=${encodeURIComponent(searchQuery.trim())}`);
+                    }}
+                  >
+                    <span className="mz-global-search-item-icon">📊</span>
+                    <div className="mz-global-search-item-content">
+                      <div className="mz-global-search-item-title">Search Reports</div>
+                      <div className="mz-global-search-item-sub">Find evaluation reports for &ldquo;{searchQuery.trim()}&rdquo;</div>
+                    </div>
+                    <span className="mz-global-search-item-action">Search Reports →</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          />
         </div>
 
           {/* Right: Theme Toggle, Notifications & Admin Profile */}

@@ -5,6 +5,8 @@ import "./progress.css";
 import NotificationBell from "./NotificationBell.jsx";
 import UserProfileDropdown from "./UserProfileDropdown.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
+import SpotlightSearchModal from "./SpotlightSearchModal.jsx";
+import { getSearchShortcutLabel, matchesSpotlightShortcut } from "../utils/osShortcut.js";
 import logoIcon from "../assets/logo_icon_transparent.png";
 import heroIllustration from "../assets/interests_hero_illustration.png";
 import { performGlobalLogout } from "../utils/sessionAuth.js";
@@ -149,6 +151,21 @@ const Progress = () => {
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [resetScope, setResetScope] = useState("all"); // "all", "coding", "language", "driving", "fitness"
   const [isResetting, setIsResetting] = useState(false);
+  const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
+  const searchShortcutLabel = useMemo(() => getSearchShortcutLabel(), []);
+
+  useEffect(() => {
+    const handleSpotlightKey = (e) => {
+      if (matchesSpotlightShortcut(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowSearchDropdown(false);
+        setIsSpotlightOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleSpotlightKey);
+    return () => window.removeEventListener("keydown", handleSpotlightKey);
+  }, []);
 
   const handleResetLearningProcess = async () => {
     setIsResetting(true);
@@ -653,7 +670,7 @@ const Progress = () => {
                 if (e.key === "Escape") setShowSearchDropdown(false);
               }}
             />
-            {searchQuery && (
+            {searchQuery ? (
               <button
                 type="button"
                 className="mz-p-search-clear"
@@ -664,9 +681,21 @@ const Progress = () => {
               >
                 <LuX size={14} />
               </button>
+            ) : (
+              <span
+                className="mz-search-shortcut-pill mz-spotlight-trigger-pill"
+                style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)" }}
+                onClick={() => {
+                  setShowSearchDropdown(false);
+                  setIsSpotlightOpen(true);
+                }}
+                title={`Open Spotlight Search (${searchShortcutLabel})`}
+              >
+                {searchShortcutLabel}
+              </span>
             )}
 
-            {showSearchDropdown && searchQuery.trim().length > 0 && (
+            {!isSpotlightOpen && showSearchDropdown && searchQuery.trim().length > 0 && (
               <div className="mz-global-search-dropdown">
                 <div className="mz-global-search-header">
                   <span>Results for &ldquo;{searchQuery.trim()}&rdquo;</span>
@@ -736,6 +765,88 @@ const Progress = () => {
               </div>
             )}
           </div>
+
+          <SpotlightSearchModal
+            isOpen={isSpotlightOpen}
+            onClose={() => setIsSpotlightOpen(false)}
+            searchQuery={searchQuery}
+            onSearchChange={(val) => setSearchQuery(val)}
+            onClear={() => setSearchQuery("")}
+            placeholder="Search learning tracks, recent activity..."
+            resultCount={filteredTracks.length + filteredActivity.length}
+            ariaLabel="Progress Spotlight Search"
+            renderResults={() => (
+              <div className="mz-global-search-dropdown">
+                <div className="mz-global-search-header">
+                  <span>Results for &ldquo;{searchQuery.trim()}&rdquo;</span>
+                  <span className="mz-global-search-esc"><kbd>ESC</kbd> to dismiss</span>
+                </div>
+
+                {filteredTracks.length === 0 && filteredActivity.length === 0 ? (
+                  <div className="mz-global-search-empty">
+                    <p>No results found for &ldquo;{searchQuery}&rdquo;</p>
+                    <small>Try searching for Python, React, Cloud, or recent activity</small>
+                  </div>
+                ) : (
+                  <>
+                    {filteredTracks.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Learning Tracks ({filteredTracks.length})
+                        </div>
+                        {filteredTracks.map((tr) => (
+                          <div
+                            key={tr.key || tr.id || tr.title}
+                            className="mz-global-search-item"
+                            onClick={() => {
+                              setIsSpotlightOpen(false);
+                              setShowSearchDropdown(false);
+                            }}
+                          >
+                            <span className="mz-global-search-item-icon">📊</span>
+                            <div className="mz-global-search-item-content">
+                              <div className="mz-global-search-item-title">{tr.title}</div>
+                              <div className="mz-global-search-item-sub">
+                                Progress: {tr.percentage}% • {tr.completedLessons || 0}/{tr.totalLessons || 0} Lessons
+                              </div>
+                            </div>
+                            <span className="mz-global-search-item-action">View Track →</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {filteredActivity.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Recent Activity ({filteredActivity.length})
+                        </div>
+                        {filteredActivity.slice(0, 5).map((act, idx) => (
+                          <div
+                            key={act.id || idx}
+                            className="mz-global-search-item"
+                            onClick={() => {
+                              setIsSpotlightOpen(false);
+                              setShowSearchDropdown(false);
+                            }}
+                          >
+                            <span className="mz-global-search-item-icon">⚡</span>
+                            <div className="mz-global-search-item-content">
+                              <div className="mz-global-search-item-title">{act.title}</div>
+                              <div className="mz-global-search-item-sub">
+                                {act.category || "Activity"} • {act.duration || act.timeSpent || ""}
+                              </div>
+                            </div>
+                            <span className="mz-global-search-item-action">Details →</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          />
 
           {/* Right Header Actions */}
           <div className="mz-p-topbar-right">

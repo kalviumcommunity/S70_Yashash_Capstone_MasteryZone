@@ -337,7 +337,7 @@ export default function FeaturedVideosSlider({
   const [activeVideoModal, setActiveVideoModal] = useState(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(true);
-  const [scrollProgress, setScrollProgress] = useState(0);
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
 
   // Mouse Drag to Scroll State
   const isDownRef = useRef(false);
@@ -378,7 +378,7 @@ export default function FeaturedVideosSlider({
     });
   }, [rawVideos, selectedCategory]);
 
-  // Update scroll navigation buttons & progress
+  // Update scroll navigation buttons & active slide index
   const updateScrollState = useCallback(() => {
     const el = sliderRef.current;
     if (!el) return;
@@ -387,10 +387,24 @@ export default function FeaturedVideosSlider({
     setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 10);
 
     const maxScroll = scrollWidth - clientWidth;
-    if (maxScroll > 0) {
-      setScrollProgress(Math.min(100, Math.max(0, (scrollLeft / maxScroll) * 100)));
+    if (maxScroll > 0 && filteredVideos.length > 1) {
+      const ratio = Math.min(1, Math.max(0, scrollLeft / maxScroll));
+      const idx = Math.round(ratio * (filteredVideos.length - 1));
+      setActiveSlideIndex(idx);
     } else {
-      setScrollProgress(0);
+      setActiveSlideIndex(0);
+    }
+  }, [filteredVideos.length]);
+
+  const scrollToCard = useCallback((idx) => {
+    const el = sliderRef.current;
+    if (!el) return;
+    const cards = el.querySelectorAll(".fvs-card");
+    const targetCard = cards[idx];
+    if (targetCard) {
+      const targetLeft = Math.max(0, targetCard.offsetLeft - 8);
+      el.scrollTo({ left: targetLeft, behavior: "smooth" });
+      setActiveSlideIndex(idx);
     }
   }, []);
 
@@ -652,13 +666,60 @@ export default function FeaturedVideosSlider({
           ))}
       </div>
 
-      {/* Interactive Animated Scroll Progress Bar */}
-      <div className="fvs-progress-bar-wrap" aria-hidden="true">
-        <div
-          className="fvs-progress-indicator"
-          style={{ width: `${Math.max(12, scrollProgress)}%` }}
-        />
-      </div>
+      {/* Interactive Carousel Navigation Dock */}
+      {filteredVideos.length > 1 && (
+        <div className="fvs-interactive-dock" role="navigation" aria-label="Course slider pagination">
+          <div className="fvs-dock-counter" aria-live="polite">
+            <span className="fvs-dock-current">
+              {String(Math.min(activeSlideIndex + 1, filteredVideos.length)).padStart(2, "0")}
+            </span>
+            <span className="fvs-dock-sep">/</span>
+            <span className="fvs-dock-total">
+              {String(filteredVideos.length).padStart(2, "0")}
+            </span>
+          </div>
+
+          <div className="fvs-dock-dots" role="tablist" aria-label="Select featured video course">
+            {filteredVideos.map((course, idx) => {
+              const isActive = idx === activeSlideIndex;
+              return (
+                <button
+                  key={course.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={`Jump to ${course.title}`}
+                  className={`fvs-dock-dot ${isActive ? "active" : ""}`}
+                  onClick={() => scrollToCard(idx)}
+                >
+                  <span className="fvs-dock-tooltip">{course.title}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="fvs-dock-steppers">
+            <button
+              type="button"
+              className="fvs-dock-step-btn"
+              onClick={() => handleScroll("left")}
+              disabled={!canScrollLeft}
+              aria-label="Previous course"
+            >
+              <LuChevronLeft size={15} />
+            </button>
+            <button
+              type="button"
+              className="fvs-dock-step-btn"
+              onClick={() => handleScroll("right")}
+              disabled={!canScrollRight}
+              aria-label="Next course"
+            >
+              <LuChevronRight size={15} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ================= IN-PLATFORM VIDEO MODAL ================= */}
       {activeVideoModal && (

@@ -41,9 +41,14 @@ const AdminProctoring = () => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const fetchProctoring = async (selectedPage = page, selectedSearch = searchTerm, selectedStatus = statusFilter) => {
+  const fetchProctoring = async (
+    selectedPage = page,
+    selectedSearch = searchTerm,
+    selectedStatus = statusFilter,
+    { silent = false } = {}
+  ) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const token = localStorage.getItem("token");
       const params = new URLSearchParams({
         page: selectedPage,
@@ -54,7 +59,7 @@ const AdminProctoring = () => {
 
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/proctoring?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
-        cacheTtlMs: 2500,
+        cacheTtlMs: silent ? 1500 : 2500,
       });
       if (res.ok) {
         const json = await res.json();
@@ -63,10 +68,13 @@ const AdminProctoring = () => {
     } catch (err) {
       console.error("Proctoring fetch error:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
+  const latestQueryRef = useRef({ page, searchTerm, statusFilter });
+  latestQueryRef.current = { page, searchTerm, statusFilter };
+  const hasMountedRef = useRef(false);
   const prevFiltersRef = useRef({ searchTerm, statusFilter });
   useEffect(() => {
     if (prevFiltersRef.current.searchTerm !== searchTerm || prevFiltersRef.current.statusFilter !== statusFilter) {
@@ -76,15 +84,30 @@ const AdminProctoring = () => {
         return;
       }
     }
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      fetchProctoring(page, searchTerm, statusFilter);
+      return;
+    }
     const timer = setTimeout(() => {
       fetchProctoring(page, searchTerm, statusFilter);
-    }, 200);
+    }, 180);
     return () => clearTimeout(timer);
   }, [page, searchTerm, statusFilter]);
 
   useEffect(() => {
     // Setup real-time Socket.io listener for proctoring violations & sessions
     let socket;
+    let socketRefreshTimer = null;
+
+    const scheduleSilentRefresh = () => {
+      if (socketRefreshTimer) clearTimeout(socketRefreshTimer);
+      socketRefreshTimer = setTimeout(() => {
+        const { page: p, searchTerm: q, statusFilter: st } = latestQueryRef.current;
+        fetchProctoring(p, q, st, { silent: true });
+      }, 500);
+    };
+
     const handleConnect = () => {
       const token = localStorage.getItem("token");
       if (socket) socket.emit("join_admin_feed", { token });
@@ -101,12 +124,12 @@ const AdminProctoring = () => {
         },
         ...prev.slice(0, 4),
       ]);
-      // Auto refresh table state
-      fetchProctoring();
+      // Debounced silent background refresh so UI never flashes/lags during alert bursts
+      scheduleSilentRefresh();
     };
 
     const handleSessionUpdate = () => {
-      fetchProctoring();
+      scheduleSilentRefresh();
     };
 
     try {
@@ -127,6 +150,7 @@ const AdminProctoring = () => {
     }
 
     return () => {
+      if (socketRefreshTimer) clearTimeout(socketRefreshTimer);
       if (socket) {
         socket.off("connect", handleConnect);
         socket.off("PROCTORING_VIOLATION", handleViolation);

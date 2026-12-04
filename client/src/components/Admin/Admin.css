@@ -840,13 +840,13 @@
 /* ────────────────── 5. MIDDLE ROW: CHARTS & TELEMETRY ────────────────── */
 .mz-admin-middle-row {
   display: grid;
-  grid-template-columns: 2fr 1.05fr 0.95fr;
+  grid-template-columns: 2fr 1.05fr;
   gap: 20px;
 }
 
 @media (max-width: 1280px) {
   .mz-admin-middle-row {
-    grid-template-columns: 1.5fr 1fr 1fr;
+    grid-template-columns: 1.5fr 1fr;
   }
 }
 

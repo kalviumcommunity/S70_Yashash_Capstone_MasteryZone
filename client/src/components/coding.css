@@ -220,20 +220,44 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 14px;
-  background: rgba(37, 99, 235, 0.08);
-  border: 1px solid rgba(37, 99, 235, 0.25);
+  padding: 7px 15px;
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  border: 1px solid rgba(185, 28, 28, 0.85);
   border-radius: 20px;
-  color: var(--mz-c-accent-blue);
+  color: #ffffff;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  transition: all 0.2s ease;
+  box-shadow:
+    0 2px 10px rgba(220, 38, 38, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .mz-c-live-room-btn:hover {
-  background: rgba(37, 99, 235, 0.16);
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  border-color: #991b1b;
+  box-shadow:
+    0 6px 18px rgba(220, 38, 38, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
   transform: translateY(-1px);
+}
+
+.mz-c-live-room-btn:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.36);
+}
+
+.mz-c-live-room-btn .mz-c-live-dot {
+  background: #ffffff;
+  animation: mzLiveRedPulse 1.6s infinite;
+}
+
+@keyframes mzLiveRedPulse {
+  0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.85); }
+  70% { transform: scale(1.05); box-shadow: 0 0 0 6px rgba(255, 255, 255, 0); }
+  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
 }
 
 .mz-c-live-dot {

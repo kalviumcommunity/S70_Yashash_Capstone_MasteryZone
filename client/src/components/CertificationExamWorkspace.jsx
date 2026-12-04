@@ -431,7 +431,7 @@ export default function CertificationExamWorkspace({
   const [micStream, setMicStream] = useState(null);
   const [batteryInfo, setBatteryInfo] = useState({ percentage: 82, charging: false });
   const [proctoringViewMode, setProctoringViewMode] = useState("dual"); // "dual" | "camera" | "screen"
-  const [procMicVolume, setProcMicVolume] = useState(15);
+  const procEqContainerRef = useRef(null);
 
   // Full-Screen and Dynamic Workspace Layout
   const [isFullscreen, setIsFullscreen] = useState(Boolean(
@@ -594,7 +594,6 @@ export default function CertificationExamWorkspace({
   useEffect(() => {
     if (!micStream) return;
     let isCancelled = false;
-    let lastUpdate = 0;
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
@@ -606,21 +605,28 @@ export default function CertificationExamWorkspace({
         source.connect(analyser);
 
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
-        const updateLevel = () => {
-          if (isCancelled || !analyser) return;
-          const now = Date.now();
-          if (now - lastUpdate > 150) {
-            analyser.getByteFrequencyData(dataArray);
-            let sum = 0;
-            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-            const avg = sum / dataArray.length;
-            const vol = Math.min(100, Math.round((avg / 128) * 100));
-            setProcMicVolume((prev) => (Math.abs(prev - vol) > 3 ? vol : prev));
-            lastUpdate = now;
+        const eqBaseHeights = [
+          4, 6, 10, 14, 8, 12, 16, 18, 14, 10, 8, 14, 16, 12, 18, 16, 12, 10, 14, 16,
+          12, 8, 10, 14, 12, 8, 6, 4,
+        ];
+        let lastVol = -1;
+        animFrameRef.current = setInterval(() => {
+          if (isCancelled || !analyser || document.hidden) return;
+          analyser.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+          const avg = sum / dataArray.length;
+          const vol = Math.min(100, Math.round((avg / 128) * 100));
+          if (Math.abs(vol - lastVol) > 2 && procEqContainerRef.current) {
+            lastVol = vol;
+            const scale = 0.6 + (vol / 100) * 0.8;
+            const bars = procEqContainerRef.current.children;
+            for (let i = 0; i < bars.length && i < eqBaseHeights.length; i++) {
+              const h = Math.min(18, Math.max(4, Math.round(eqBaseHeights[i] * scale)));
+              bars[i].style.height = `${h}px`;
+            }
           }
-          animFrameRef.current = requestAnimationFrame(updateLevel);
-        };
-        updateLevel();
+        }, 180);
       }
     } catch (err) {
       console.warn("Audio meter setup note:", err);
@@ -628,7 +634,7 @@ export default function CertificationExamWorkspace({
 
     return () => {
       isCancelled = true;
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      if (animFrameRef.current) clearInterval(animFrameRef.current);
       if (audioContextRef.current && audioContextRef.current.state !== "closed") {
         audioContextRef.current.close().catch(() => {});
       }
@@ -2792,15 +2798,12 @@ export default function CertificationExamWorkspace({
                   <span>Audio Detected</span>
                 </div>
               </div>
-              <div className="mz-proc-equalizer-bars">
+              <div className="mz-proc-equalizer-bars" ref={procEqContainerRef}>
                 {[
                   4, 6, 10, 14, 8, 12, 16, 18, 14, 10, 8, 14, 16, 12, 18, 16, 12, 10, 14, 16,
                   12, 8, 10, 14, 12, 8, 6, 4,
                 ].map((baseH, bIdx) => {
-                  const dynamicH = Math.min(
-                    18,
-                    Math.max(4, Math.round(baseH * (0.6 + (procMicVolume / 100) * 0.8)))
-                  );
+                  const dynamicH = Math.min(18, Math.max(4, Math.round(baseH * 0.72)));
                   return (
                     <span
                       key={bIdx}

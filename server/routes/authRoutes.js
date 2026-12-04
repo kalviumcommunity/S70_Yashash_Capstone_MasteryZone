@@ -21,6 +21,7 @@ const { pushAdminNotification } = require('../utils/adminNotificationService');
 const { logActivityAndBroadcast } = require("../utils/activityLogger");
 const { getJwtSecret } = require('../config/jwtConfig');
 const { attachAuthCookies, clearAuthCookies, generateCsrfToken, getCsrfCookieOptions } = require('../utils/authCookies');
+const CHALLENGES_CATALOG = require('../data/challengesCatalog');
 const router = express.Router();
 
 // Short-lived per-user /me response cache (10s TTL)
@@ -942,6 +943,7 @@ router.get('/me', verifyToken, async (req, res) => {
         solvedChallengesCount: Math.max(solvedChallengesCount, activityData.totalProblemsSolved),
         challengesSolved: solvedChallenges,
         totalCodingXp,
+        totalAvailableChallenges: Array.isArray(CHALLENGES_CATALOG) ? CHALLENGES_CATALOG.length : 235,
       }
     };
 

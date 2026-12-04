@@ -228,16 +228,13 @@
   height: 12px;
   border-radius: 2.5px;
   cursor: pointer;
-  transition: transform 0.15s ease, outline 0.15s ease, filter 0.15s ease;
+  transition: outline 0.15s ease;
   position: relative;
   outline: 1px solid rgba(0, 0, 0, 0.04);
 }
 
 .mz-heatmap-cell:hover {
-  transform: scale(1.35);
-  z-index: 10;
-  outline: 1.5px solid var(--mz-text-primary);
-  filter: brightness(1.1);
+  outline: 1px solid var(--mz-text-primary);
 }
 
 /* Light Theme LeetCode / GitHub Cell Shades */

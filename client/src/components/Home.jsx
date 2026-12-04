@@ -6,6 +6,8 @@ import NotificationBell from "./NotificationBell.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 import FeaturedLearningCarousel from "./FeaturedLearningCarousel.jsx";
 import UserProfileDropdown from "./UserProfileDropdown.jsx";
+import SpotlightSearchModal from "./SpotlightSearchModal.jsx";
+import { getSearchShortcutLabel, matchesSpotlightShortcut } from "../utils/osShortcut.js";
 import { getRecordingStreamUrl } from "../utils/recordingMedia.js";
 import { performGlobalLogout } from "../utils/sessionAuth.js";
 import { deduplicatedFetch } from "../utils/apiClient.js";
@@ -1229,21 +1231,22 @@ const Home = () => {
   const fileInputRef = useRef(null);
   const dropdownRef = useRef(null);
   const searchInputRef = useRef(null);
+  const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
+  const searchShortcutLabel = useMemo(() => getSearchShortcutLabel(), []);
 
-  // Global ⌘K / Ctrl+K keyboard shortcut to focus search
+  // Strict OS-aware Cmd+K (macOS) / Ctrl+K (Windows/Linux) shortcut to open centered Spotlight search
   useEffect(() => {
     const handleGlobalSearchKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (matchesSpotlightShortcut(e)) {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        if (searchQuery.trim()) {
-          setShowSearchDropdown(true);
-        }
+        e.stopPropagation();
+        setShowSearchDropdown(false);
+        setIsSpotlightOpen(true);
       }
     };
     window.addEventListener("keydown", handleGlobalSearchKey);
     return () => window.removeEventListener("keydown", handleGlobalSearchKey);
-  }, [searchQuery]);
+  }, []);
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -1999,11 +2002,20 @@ const Home = () => {
                   </button>
                 </>
               ) : (
-                <span className="mz-search-shortcut-pill">⌘K</span>
+                <span
+                  className="mz-search-shortcut-pill"
+                  onClick={() => {
+                    setShowSearchDropdown(false);
+                    setIsSpotlightOpen(true);
+                  }}
+                  title={`Open Spotlight Search (${searchShortcutLabel})`}
+                >
+                  {searchShortcutLabel}
+                </span>
               )}
             </div>
 
-            {showSearchDropdown && searchQuery.trim().length > 0 && (
+            {!isSpotlightOpen && showSearchDropdown && searchQuery.trim().length > 0 && (
               <div className="mz-global-search-dropdown">
                 <div className="mz-global-search-header">
                   <span>Results for &ldquo;{searchQuery.trim()}&rdquo;</span>
@@ -2222,6 +2234,273 @@ const Home = () => {
               </div>
             )}
           </div>
+
+          <SpotlightSearchModal
+            isOpen={isSpotlightOpen}
+            onClose={() => {
+              setIsSpotlightOpen(false);
+              setActiveSearchIndex(-1);
+            }}
+            searchQuery={searchQuery}
+            onSearchChange={(val) => {
+              setSearchQuery(val);
+              setActiveSearchIndex(-1);
+            }}
+            onClear={() => {
+              setSearchQuery("");
+              setActiveSearchIndex(-1);
+            }}
+            placeholder="Search tracks, DSA challenges, projects, recordings..."
+            resultCount={totalHomeResults}
+            ariaLabel="Universal Spotlight Search"
+            onKeyDown={(e) => {
+              const all = homeSearchResults.allItems || [];
+              if (!searchQuery.trim() || all.length === 0) return;
+
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setActiveSearchIndex((prev) => (prev < all.length - 1 ? prev + 1 : 0));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActiveSearchIndex((prev) => (prev > 0 ? prev - 1 : all.length - 1));
+              } else if (e.key === "Enter" && activeSearchIndex >= 0 && activeSearchIndex < all.length) {
+                e.preventDefault();
+                const selected = all[activeSearchIndex];
+                setIsSpotlightOpen(false);
+                setShowSearchDropdown(false);
+                if (selected.resultType === "track") {
+                  if (selected.route) navigate(selected.route);
+                } else if (selected.resultType === "challenge") {
+                  navigate(selected.route || "/coding?tab=challenges");
+                } else if (selected.resultType === "project") {
+                  navigate(`/project/${selected.id}`);
+                } else if (selected.resultType === "recording") {
+                  navigate("/recordings");
+                  setActivePlayingRecording(selected);
+                } else if (selected.resultType === "page") {
+                  if (selected.route) navigate(selected.route);
+                }
+              }
+            }}
+            renderResults={() => (
+              <div className="mz-global-search-dropdown">
+                <div className="mz-global-search-header">
+                  <span>Results for &ldquo;{searchQuery.trim()}&rdquo;</span>
+                  <span className="mz-global-search-esc">
+                    <kbd>ESC</kbd> to dismiss
+                  </span>
+                </div>
+
+                {totalHomeResults === 0 ? (
+                  <div className="mz-global-search-empty">
+                    <p>No results found for &ldquo;{searchQuery}&rdquo;</p>
+                    <small>Try searching for Python, Subarray Sum, Docker, Fast API, Trees, or Recordings</small>
+                  </div>
+                ) : (
+                  <>
+                    {homeSearchResults.interests.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Tracks & Skills ({homeSearchResults.interests.length})
+                        </div>
+                        {homeSearchResults.interests.map((card) => {
+                          const itemIdx = (homeSearchResults.allItems || []).findIndex(
+                            (x) => x.id === card.id && x.resultType === "track"
+                          );
+                          const isSelected = itemIdx === activeSearchIndex;
+                          return (
+                            <div
+                              key={card.id}
+                              className={`mz-global-search-item ${isSelected ? "active" : ""}`}
+                              onClick={() => {
+                                setIsSpotlightOpen(false);
+                                setShowSearchDropdown(false);
+                                if (card.route) navigate(card.route);
+                              }}
+                            >
+                              <span className="mz-global-search-item-icon mz-icon-track">
+                                <LuBookOpen size={16} />
+                              </span>
+                              <div className="mz-global-search-item-content">
+                                <div className="mz-global-search-item-title">
+                                  {highlightMatch(card.title, searchQuery)}
+                                </div>
+                                <div className="mz-global-search-item-sub">
+                                  {(card.tags || []).slice(0, 3).join(" • ")}
+                                </div>
+                              </div>
+                              <span className="mz-global-search-item-action">
+                                Go to Track <LuArrowRight size={12} />
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {homeSearchResults.challenges.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          DSA Challenges ({homeSearchResults.challenges.length})
+                        </div>
+                        {homeSearchResults.challenges.map((ch) => {
+                          const itemIdx = (homeSearchResults.allItems || []).findIndex(
+                            (x) => x.id === ch.id && x.resultType === "challenge"
+                          );
+                          const isSelected = itemIdx === activeSearchIndex;
+                          return (
+                            <div
+                              key={ch.id}
+                              className={`mz-global-search-item ${isSelected ? "active" : ""}`}
+                              onClick={() => {
+                                setIsSpotlightOpen(false);
+                                setShowSearchDropdown(false);
+                                navigate(ch.route || "/coding?tab=challenges");
+                              }}
+                            >
+                              <span className="mz-global-search-item-icon mz-icon-challenge">
+                                <LuCodeXml size={16} />
+                              </span>
+                              <div className="mz-global-search-item-content">
+                                <div className="mz-global-search-item-title">
+                                  {highlightMatch(ch.title, searchQuery)}
+                                </div>
+                                <div className="mz-global-search-item-sub">
+                                  {ch.topic} • {ch.difficulty || "Algorithmic"}
+                                </div>
+                              </div>
+                              <span className="mz-global-search-item-action">
+                                Solve Challenge <LuArrowRight size={12} />
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {homeSearchResults.projects.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Production Projects ({homeSearchResults.projects.length})
+                        </div>
+                        {homeSearchResults.projects.map((proj) => {
+                          const itemIdx = (homeSearchResults.allItems || []).findIndex(
+                            (x) => x.id === proj.id && x.resultType === "project"
+                          );
+                          const isSelected = itemIdx === activeSearchIndex;
+                          return (
+                            <div
+                              key={proj.id}
+                              className={`mz-global-search-item ${isSelected ? "active" : ""}`}
+                              onClick={() => {
+                                setIsSpotlightOpen(false);
+                                setShowSearchDropdown(false);
+                                navigate(`/project/${proj.id}`);
+                              }}
+                            >
+                              <span className="mz-global-search-item-icon mz-icon-project">
+                                <LuFolderGit2 size={16} />
+                              </span>
+                              <div className="mz-global-search-item-content">
+                                <div className="mz-global-search-item-title">
+                                  {highlightMatch(proj.title, searchQuery)}
+                                </div>
+                                <div className="mz-global-search-item-sub">
+                                  {proj.domain || "Software Project"}
+                                </div>
+                              </div>
+                              <span className="mz-global-search-item-action">
+                                Open Project <LuArrowRight size={12} />
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {homeSearchResults.recordings.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Recordings ({homeSearchResults.recordings.length})
+                        </div>
+                        {homeSearchResults.recordings.map((rec) => {
+                          const itemIdx = (homeSearchResults.allItems || []).findIndex(
+                            (x) => x.id === rec.id && x.resultType === "recording"
+                          );
+                          const isSelected = itemIdx === activeSearchIndex;
+                          return (
+                            <div
+                              key={rec.id}
+                              className={`mz-global-search-item ${isSelected ? "active" : ""}`}
+                              onClick={() => {
+                                setIsSpotlightOpen(false);
+                                setShowSearchDropdown(false);
+                                navigate("/recordings");
+                                setActivePlayingRecording(rec);
+                              }}
+                            >
+                              <span className="mz-global-search-item-icon mz-icon-recording">
+                                <LuVideo size={16} />
+                              </span>
+                              <div className="mz-global-search-item-content">
+                                <div className="mz-global-search-item-title">
+                                  {highlightMatch(rec.title, searchQuery)}
+                                </div>
+                                <div className="mz-global-search-item-sub">
+                                  Host: {rec.hostName || "Host"}
+                                </div>
+                              </div>
+                              <span className="mz-global-search-item-action">
+                                Watch <LuPlay size={11} />
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {homeSearchResults.pages.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Platform Navigation ({homeSearchResults.pages.length})
+                        </div>
+                        {homeSearchResults.pages.map((p) => {
+                          const itemIdx = (homeSearchResults.allItems || []).findIndex(
+                            (x) => x.id === p.id && x.resultType === "page"
+                          );
+                          const isSelected = itemIdx === activeSearchIndex;
+                          return (
+                            <div
+                              key={p.id}
+                              className={`mz-global-search-item ${isSelected ? "active" : ""}`}
+                              onClick={() => {
+                                setIsSpotlightOpen(false);
+                                setShowSearchDropdown(false);
+                                if (p.route) navigate(p.route);
+                              }}
+                            >
+                              <span className="mz-global-search-item-icon mz-icon-cert">
+                                <LuSparkles size={16} />
+                              </span>
+                              <div className="mz-global-search-item-content">
+                                <div className="mz-global-search-item-title">
+                                  {highlightMatch(p.title, searchQuery)}
+                                </div>
+                                <div className="mz-global-search-item-sub">{p.sub}</div>
+                              </div>
+                              <span className="mz-global-search-item-action">
+                                Go to Page <LuArrowRight size={12} />
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          />
 
           <div className="mz-topbar-right">
             {/* Quick Log Activity Button */}
@@ -2872,69 +3151,46 @@ const Home = () => {
                         }}
                         data-testid={`recording-card-${rec.recordingId}`}
                       >
-                        {/* Video Thumbnail Area */}
+                        {/* Video Cover Thumbnail Area (Instant Branded Cover — Zero Background Video Load) */}
                         <div
-                          style={{
-                            position: "relative",
-                            height: 140,
-                            background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            cursor: "pointer",
-                          }}
+                          className="mz-rec-card-cover"
                           onClick={() => setActivePlayingRecording(rec)}
                         >
-                          <div
-                            style={{
-                              width: 46,
-                              height: 46,
-                              borderRadius: "50%",
-                              background: "rgba(37, 99, 235, 0.95)",
-                              color: "#ffffff",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-                            }}
-                          >
+                          {/* Lightweight Pure-CSS/SVG Preview Art (zero network or decoder lag) */}
+                          <div className="mz-rec-cover-art" aria-hidden="true">
+                            <div className="mz-rec-cover-window">
+                              <div className="mz-rec-cover-win-bar">
+                                <span />
+                                <span />
+                                <span />
+                              </div>
+                              <div className="mz-rec-cover-win-lines">
+                                <span style={{ width: "68%" }} />
+                                <span style={{ width: "86%" }} />
+                                <span style={{ width: "54%" }} />
+                                <span style={{ width: "74%" }} />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mz-rec-cover-scrim" />
+
+                          <div className="mz-rec-cover-play">
                             <LuPlay size={22} style={{ marginLeft: 2 }} />
                           </div>
 
-                          <span
-                            style={{
-                              position: "absolute",
-                              bottom: 8,
-                              right: 8,
-                              background: "rgba(0, 0, 0, 0.85)",
-                              color: "#ffffff",
-                              padding: "3px 8px",
-                              borderRadius: 6,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 4,
-                            }}
-                          >
-                            <LuClock size={11} /> {durationStr}
+                          <span className="mz-rec-cover-status">
+                            {rec.status || "Ready"}
                           </span>
 
-                          <span
-                            style={{
-                              position: "absolute",
-                              top: 8,
-                              left: 8,
-                              background: "rgba(34, 197, 94, 0.9)",
-                              color: "#ffffff",
-                              padding: "2px 7px",
-                              borderRadius: 4,
-                              fontSize: 10,
-                              fontWeight: 800,
-                              textTransform: "uppercase",
-                            }}
-                          >
-                            {rec.status || "Ready"}
+                          <span className="mz-rec-cover-badge">
+                            {rec.recordingType === "Proctoring" || /proctor/i.test(rec.title || "")
+                              ? "Proctoring Recording"
+                              : "Session Recording"}
+                          </span>
+
+                          <span className="mz-rec-cover-duration">
+                            <LuClock size={11} /> {durationStr}
                           </span>
                         </div>
 
@@ -4544,71 +4800,41 @@ const Home = () => {
       {/* ================= IN-BROWSER VIDEO PLAYBACK MODAL ================= */}
       {activePlayingRecording && (
         <div
-          className="mz-modal-backdrop"
-          style={{ zIndex: 99999, background: "rgba(15, 23, 42, 0.88)" }}
+          className="mz-rec-modal-backdrop"
           onClick={() => setActivePlayingRecording(null)}
           data-testid="home-video-player-modal"
         >
           <div
-            className="mz-modal-box"
-            style={{
-              maxWidth: 880,
-              width: "94%",
-              maxHeight: "92vh",
-              overflowY: "auto",
-              padding: 22,
-              background: "#0f172a",
-              color: "#ffffff",
-              border: "1px solid #334155",
-              borderRadius: 16,
-            }}
+            className="mz-rec-modal-dialog"
             onClick={(e) => e.stopPropagation()}
           >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                marginBottom: 14,
-              }}
-            >
+            <div className="mz-rec-modal-header">
               <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#f8fafc" }}>
+                <div className="mz-rec-modal-title-row">
+                  <h3 className="mz-rec-modal-title">
                     {activePlayingRecording.title}
                   </h3>
                   <button
                     type="button"
+                    className="mz-rec-rename-btn"
                     onClick={() => {
                       setRenameModalRecording(activePlayingRecording);
                       setRenameInput(activePlayingRecording.title);
-                    }}
-                    style={{
-                      border: "1px solid #334155",
-                      background: "#1e293b",
-                      color: "#38bdf8",
-                      padding: "4px 8px",
-                      borderRadius: 6,
-                      fontSize: 12,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 4,
                     }}
                     title="Rename Recording"
                   >
                     <LuPencil size={12} /> Rename
                   </button>
                 </div>
-                <p style={{ margin: "4px 0 0", fontSize: 12, color: "#94a3b8", display: "flex", alignItems: "center", gap: 8 }}>
-                  <span>Host: {activePlayingRecording.hostName} • {(() => {
-                    const unique = Array.from(new Set((activePlayingRecording.participantNames || []).map((n) => String(n || "").trim()).filter(Boolean)));
-                    const count = unique.length > 0 ? unique.length : (activePlayingRecording.participantsCount || 1);
-                    return `${count} participant${count === 1 ? "" : "s"}`;
-                  })()}</span>
-                  <span>•</span>
-                  <span style={{ color: "#38bdf8", fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}>
+                <p className="mz-rec-modal-meta">
+                  <span>
+                    Host: {activePlayingRecording.hostName} • {(() => {
+                      const unique = Array.from(new Set((activePlayingRecording.participantNames || []).map((n) => String(n || "").trim()).filter(Boolean)));
+                      const count = unique.length > 0 ? unique.length : (activePlayingRecording.participantsCount || 1);
+                      return `${count} participant${count === 1 ? "" : "s"}`;
+                    })()}
+                  </span>
+                  <span className="mz-rec-duration-pill">
                     <LuClock size={12} />
                     Exact Duration: {(() => {
                       const t = Math.max(0, Math.round(activePlayingRecording.durationSeconds || 0));
@@ -4624,37 +4850,23 @@ const Home = () => {
               </div>
               <button
                 type="button"
+                className="mz-rec-close-btn"
                 onClick={() => setActivePlayingRecording(null)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: "#94a3b8",
-                  cursor: "pointer",
-                }}
+                aria-label="Close recording player"
               >
-                <LuX size={22} />
+                <LuX size={19} />
               </button>
             </div>
 
-            <div
-              style={{
-                borderRadius: 12,
-                overflow: "hidden",
-                background: "#000000",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                marginBottom: 12,
-              }}
-            >
-              <React.Suspense fallback={<div style={{ color: "#94a3b8", fontSize: "0.85rem", padding: "40px" }}>Loading recording player...</div>}>
+            <div className="mz-rec-video-stage">
+              <React.Suspense fallback={<div style={{ color: "#94a3b8", fontSize: "0.85rem", padding: "48px" }}>Loading recording player...</div>}>
                 <RecordingVideo
                   ref={videoPlayerRef}
                   recording={activePlayingRecording}
                   controls
-                  preload="metadata"
+                  preload="auto"
                   playsInline
-                  errorStyle={{ borderRadius: 12 }}
+                  errorStyle={{ borderRadius: 14 }}
                   onLoadedMetadata={(e) => {
                     if (e.target.duration && isFinite(e.target.duration) && e.target.duration > 0) {
                       const d = Math.round(e.target.duration);
@@ -4670,7 +4882,7 @@ const Home = () => {
                   onTimeUpdate={() => {
                     if (videoPlayerRef.current) {
                       const now = Date.now();
-                      if (!videoSeekThrottleRef.current || now - videoSeekThrottleRef.current > 1500) {
+                      if (!videoSeekThrottleRef.current || now - videoSeekThrottleRef.current > 2000) {
                         videoSeekThrottleRef.current = now;
                         const uId = user?._id || user?.id || user?.userId || "guest";
                         try {
@@ -4693,47 +4905,27 @@ const Home = () => {
                       } catch {}
                     }
                   }}
-                  style={{ width: "100%", maxHeight: 420, outline: "none" }}
+                  style={{ width: "100%", maxHeight: 480, outline: "none", transform: "translateZ(0)" }}
                   data-testid="home-video-player-element"
                 />
               </React.Suspense>
             </div>
 
             {/* Video Controls Toolbar: Speed, Duration, Sharing, Bookmarks */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 10,
-                padding: "10px 0",
-                borderBottom: "1px solid #1e293b",
-                marginBottom: 14,
-              }}
-            >
+            <div className="mz-rec-modal-toolbar">
               {/* Playback Speed Switcher */}
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "#94a3b8", fontWeight: 600 }}>Speed:</span>
+              <div className="mz-rec-speed-group">
+                <span className="mz-rec-speed-label">Speed:</span>
                 {[0.5, 1, 1.25, 1.5, 2].map((spd) => (
                   <button
                     key={spd}
                     type="button"
+                    className={`mz-rec-speed-btn ${playbackSpeed === spd ? "active" : ""}`}
                     onClick={() => {
                       setPlaybackSpeed(spd);
                       if (videoPlayerRef.current) {
                         videoPlayerRef.current.playbackRate = spd;
                       }
-                    }}
-                    style={{
-                      padding: "3px 8px",
-                      borderRadius: 4,
-                      border: "none",
-                      fontSize: 11,
-                      fontWeight: 700,
-                      background: playbackSpeed === spd ? "#2563eb" : "#1e293b",
-                      color: "#ffffff",
-                      cursor: "pointer",
                     }}
                   >
                     {spd}x
@@ -4742,41 +4934,18 @@ const Home = () => {
               </div>
 
               {/* Action Buttons */}
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div className="mz-rec-actions-group">
                 <button
                   type="button"
+                  className="mz-rec-share-btn"
                   onClick={() => handleShareRecording(activePlayingRecording)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
-                    padding: "5px 10px",
-                    background: "#1e293b",
-                    color: "#f8fafc",
-                    border: "1px solid #334155",
-                    borderRadius: 6,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
                 >
                   <LuShare2 size={13} /> Share Link
                 </button>
                 <a
                   href={getRecordingStreamUrl(activePlayingRecording, { download: true })}
                   download={`${activePlayingRecording.title}.webm`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
-                    padding: "5px 10px",
-                    background: "#2563eb",
-                    color: "#ffffff",
-                    borderRadius: 6,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    textDecoration: "none",
-                  }}
+                  className="mz-rec-download-btn"
                   data-testid="home-modal-download-btn"
                 >
                   <LuDownload size={13} /> Download
@@ -4785,68 +4954,46 @@ const Home = () => {
             </div>
 
             {/* Chapters & Bookmarks Row */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+            <div className="mz-rec-panels-grid">
               {/* Chapters List */}
-              <div
-                style={{
-                  background: "#1e293b",
-                  borderRadius: 8,
-                  padding: "10px 12px",
-                  fontSize: 12,
-                }}
-              >
-                <div style={{ fontWeight: 700, color: "#93c5fd", marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>
-                  <LuClock size={13} /> Chapters
+              <div className="mz-rec-panel-card">
+                <div className="mz-rec-panel-title chapters">
+                  <LuClock size={14} /> Chapters
                 </div>
                 {activePlayingRecording.chapters && activePlayingRecording.chapters.length > 0 ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {activePlayingRecording.chapters.map((ch, idx) => {
                       const m = Math.floor(ch.timestampSeconds / 60);
                       const s = ch.timestampSeconds % 60;
                       return (
                         <div
                           key={idx}
+                          className="mz-rec-item-row"
                           onClick={() => {
                             if (videoPlayerRef.current) {
                               videoPlayerRef.current.currentTime = ch.timestampSeconds;
                             }
                           }}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 6,
-                            padding: "4px 6px",
-                            borderRadius: 4,
-                            cursor: "pointer",
-                            background: "rgba(255,255,255,0.04)",
-                          }}
                         >
-                          <span style={{ color: "#38bdf8", fontWeight: 700, fontFamily: "monospace" }}>
+                          <span className="mz-rec-item-time">
                             {String(m).padStart(2, "0")}:{String(s).padStart(2, "0")}
                           </span>
-                          <span style={{ color: "#cbd5e1" }}>{ch.title}</span>
+                          <span className="mz-rec-item-text">{ch.title}</span>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <span style={{ color: "#64748b" }}>No chapters set</span>
+                  <span className="mz-rec-panel-empty">No chapters set</span>
                 )}
               </div>
 
               {/* Bookmarks & Add Bookmark */}
-              <div
-                style={{
-                  background: "#1e293b",
-                  borderRadius: 8,
-                  padding: "10px 12px",
-                  fontSize: 12,
-                }}
-              >
-                <div style={{ fontWeight: 700, color: "#86efac", marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>
-                  <LuBookmark size={13} /> Saved Bookmarks
+              <div className="mz-rec-panel-card">
+                <div className="mz-rec-panel-title bookmarks">
+                  <LuBookmark size={14} /> Saved Bookmarks
                 </div>
-                <div style={{ maxHeight: 90, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4, marginBottom: 8 }}>
+                <div style={{ maxHeight: 100, overflowY: "auto", display: "flex", flexDirection: "column", gap: 6 }}>
                   {activePlayingRecording.bookmarks && activePlayingRecording.bookmarks.length > 0 ? (
                     activePlayingRecording.bookmarks.map((bm, idx) => {
                       const m = Math.floor(bm.timestampSeconds / 60);
@@ -4854,64 +5001,35 @@ const Home = () => {
                       return (
                         <div
                           key={idx}
+                          className="mz-rec-item-row"
                           onClick={() => {
                             if (videoPlayerRef.current) {
                               videoPlayerRef.current.currentTime = bm.timestampSeconds;
                             }
                           }}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 6,
-                            padding: "3px 6px",
-                            borderRadius: 4,
-                            cursor: "pointer",
-                            background: "rgba(255,255,255,0.04)",
-                          }}
                         >
-                          <span style={{ color: "#4ade80", fontWeight: 700, fontFamily: "monospace" }}>
+                          <span className="mz-rec-item-time bm">
                             {String(m).padStart(2, "0")}:{String(s).padStart(2, "0")}
                           </span>
-                          <span style={{ color: "#cbd5e1" }}>{bm.note}</span>
+                          <span className="mz-rec-item-text">{bm.note}</span>
                         </div>
                       );
                     })
                   ) : (
-                    <span style={{ color: "#64748b" }}>No custom bookmarks yet</span>
+                    <span className="mz-rec-panel-empty">No custom bookmarks yet</span>
                   )}
                 </div>
 
                 {/* Add Bookmark Form */}
-                <form onSubmit={handleAddBookmark} style={{ display: "flex", gap: 6 }}>
+                <form onSubmit={handleAddBookmark} className="mz-rec-bookmark-form">
                   <input
                     type="text"
+                    className="mz-rec-bookmark-input"
                     placeholder="Bookmark note at current second..."
                     value={newBookmarkNote}
                     onChange={(e) => setNewBookmarkNote(e.target.value)}
-                    style={{
-                      flex: 1,
-                      padding: "4px 8px",
-                      borderRadius: 4,
-                      border: "1px solid #334155",
-                      background: "#0f172a",
-                      color: "#ffffff",
-                      fontSize: 11,
-                      outline: "none",
-                    }}
                   />
-                  <button
-                    type="submit"
-                    style={{
-                      padding: "4px 8px",
-                      borderRadius: 4,
-                      border: "none",
-                      background: "#16a34a",
-                      color: "#ffffff",
-                      fontSize: 11,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
+                  <button type="submit" className="mz-rec-bookmark-save">
                     + Save
                   </button>
                 </form>

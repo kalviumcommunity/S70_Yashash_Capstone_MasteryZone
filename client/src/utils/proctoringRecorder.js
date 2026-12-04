@@ -290,7 +290,7 @@ export class ProctoringStreamRecorder {
     this.startedAt = new Date();
 
     try {
-      const options = pickedMime ? { mimeType: pickedMime, videoBitsPerSecond: 600000 } : { videoBitsPerSecond: 600000 };
+      const options = pickedMime ? { mimeType: pickedMime, videoBitsPerSecond: 1800000 } : { videoBitsPerSecond: 1800000 };
       this.recorder = new MediaRecorder(combinedStream, options);
       this.recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {

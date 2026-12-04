@@ -367,8 +367,8 @@ input:-webkit-autofill:active {
   left: 0;
   right: 0;
   width: 100%;
-  min-width: 480px;
-  max-width: 640px;
+  min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
   max-height: 440px;
   overflow-y: auto;

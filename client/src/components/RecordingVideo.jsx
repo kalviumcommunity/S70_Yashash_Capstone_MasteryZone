@@ -1,17 +1,211 @@
-import React, { forwardRef } from "react";
+import React, { forwardRef, useCallback, useEffect, useRef, useState } from "react";
+import { LuPlay, LuPause, LuVolume2, LuVolumeX, LuMaximize } from "react-icons/lu";
 import { useRecordingPlayback } from "../utils/recordingMedia";
+
+const formatMediaTime = (sec) => {
+  if (!Number.isFinite(sec) || sec < 0) return "00:00";
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+};
 
 /**
  * Drop-in <video> for recorded meetings / proctoring sessions.
- * Handles authenticated streaming, WebM→MP4 fallback for Safari/iOS, MediaRecorder
- * "Infinity" duration repair, loading/converting state, and a retry path.
- * All standard <video> props are forwarded; user-supplied handlers still run.
+ * Features:
+ * - Authenticated streaming + WebM→MP4 fallback
+ * - Accurate duration & live scrubber sync (immune to WebM Infinity duration jumps)
+ * - High-contrast custom control bar with black progress line & red scrubber dot
+ * - Smooth click-and-drag seeking with zero React re-render lag during playback
  */
 const RecordingVideo = forwardRef(function RecordingVideo(
-  { recording, onLoadedMetadata, onError, style, wrapperStyle, errorStyle, ...videoProps },
-  ref
+  {
+    recording,
+    controls = true,
+    onLoadedMetadata,
+    onTimeUpdate,
+    onPlay,
+    onPause,
+    onEnded,
+    onError,
+    style,
+    wrapperStyle,
+    errorStyle,
+    ...videoProps
+  },
+  forwardedRef
 ) {
   const pb = useRecordingPlayback(recording);
+
+  const internalVideoRef = useRef(null);
+  const containerRef = useRef(null);
+  const trackRef = useRef(null);
+  const fillLineRef = useRef(null);
+  const redDotRef = useRef(null);
+  const currentTimeTextRef = useRef(null);
+  const durationTextRef = useRef(null);
+  const isDraggingRef = useRef(false);
+  const rafRef = useRef(null);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(Boolean(videoProps.muted));
+
+  const fallbackDuration = Math.max(0, Number(recording?.durationSeconds || recording?.duration || 0));
+
+  const setVideoRef = useCallback(
+    (node) => {
+      internalVideoRef.current = node;
+      if (typeof forwardedRef === "function") {
+        forwardedRef(node);
+      } else if (forwardedRef) {
+        forwardedRef.current = node;
+      }
+    },
+    [forwardedRef]
+  );
+
+  const getEffectiveDuration = useCallback(
+    (video) => {
+      if (!video) return fallbackDuration;
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        return video.duration;
+      }
+      try {
+        if (video.seekable && video.seekable.length > 0) {
+          const end = video.seekable.end(video.seekable.length - 1);
+          if (Number.isFinite(end) && end > 0) return end;
+        }
+      } catch {}
+      return fallbackDuration;
+    },
+    [fallbackDuration]
+  );
+
+  const syncVisualProgress = useCallback(
+    (forcedTime = null) => {
+      const video = internalVideoRef.current;
+      if (!video || video.__mzDurationFixing) return;
+
+      const dur = getEffectiveDuration(video);
+      const rawTime = forcedTime !== null ? forcedTime : (Number.isFinite(video.currentTime) ? video.currentTime : 0);
+      const clampedTime = dur > 0 ? Math.min(dur, Math.max(0, rawTime)) : Math.max(0, rawTime);
+      const pct = dur > 0 ? Math.min(100, Math.max(0, (clampedTime / dur) * 100)) : 0;
+
+      if (fillLineRef.current) {
+        fillLineRef.current.style.width = `${pct}%`;
+      }
+      if (redDotRef.current) {
+        redDotRef.current.style.left = `${pct}%`;
+      }
+      if (currentTimeTextRef.current) {
+        currentTimeTextRef.current.textContent = formatMediaTime(clampedTime);
+      }
+      if (durationTextRef.current) {
+        durationTextRef.current.textContent = formatMediaTime(dur);
+      }
+    },
+    [getEffectiveDuration]
+  );
+
+  // Smooth 60fps direct-DOM scrubber sync while playing (0 React re-renders per frame)
+  useEffect(() => {
+    if (!isPlaying) {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      return undefined;
+    }
+    const tick = () => {
+      if (!isDraggingRef.current) {
+        syncVisualProgress();
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [isPlaying, syncVisualProgress]);
+
+  // Initialize duration label immediately when recording changes
+  useEffect(() => {
+    if (durationTextRef.current) {
+      durationTextRef.current.textContent = formatMediaTime(fallbackDuration);
+    }
+    if (currentTimeTextRef.current) {
+      currentTimeTextRef.current.textContent = "00:00";
+    }
+    if (fillLineRef.current) fillLineRef.current.style.width = "0%";
+    if (redDotRef.current) redDotRef.current.style.left = "0%";
+    setIsPlaying(false);
+  }, [pb.src, fallbackDuration]);
+
+  const seekFromClientX = useCallback(
+    (clientX) => {
+      const track = trackRef.current;
+      const video = internalVideoRef.current;
+      if (!track || !video) return;
+      const rect = track.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      const dur = getEffectiveDuration(video);
+      if (dur > 0) {
+        const targetTime = ratio * dur;
+        try {
+          video.currentTime = targetTime;
+        } catch {}
+        syncVisualProgress(targetTime);
+      }
+    },
+    [getEffectiveDuration, syncVisualProgress]
+  );
+
+  const handleTrackPointerDown = (e) => {
+    e.preventDefault();
+    isDraggingRef.current = true;
+    seekFromClientX(e.clientX);
+
+    const handleMove = (moveEv) => {
+      if (!isDraggingRef.current) return;
+      seekFromClientX(moveEv.clientX);
+    };
+    const handleUp = () => {
+      isDraggingRef.current = false;
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+    };
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+  };
+
+  const togglePlay = () => {
+    const video = internalVideoRef.current;
+    if (!video) return;
+    if (video.paused || video.ended) {
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  };
+
+  const toggleMute = () => {
+    const video = internalVideoRef.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    setIsMuted(video.muted);
+  };
+
+  const toggleFullscreen = () => {
+    const el = containerRef.current || internalVideoRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      el.requestFullscreen?.().catch(() => {});
+    }
+  };
 
   if (!recording) return null;
 
@@ -29,7 +223,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
           ...errorStyle,
         }}
       >
-        <h4 style={{ margin: 0, fontSize: 15, color: "#ffffff" }}>This recording couldn't be played</h4>
+        <h4 style={{ margin: 0, fontSize: 15, color: "#ffffff" }}>This recording couldn&apos;t be played</h4>
         <p style={{ margin: "6px 0 14px", fontSize: 13, color: "#94a3b8" }}>
           Your session may have expired, or the file is still being processed. Retry, or sign in again.
         </p>
@@ -99,82 +293,288 @@ const RecordingVideo = forwardRef(function RecordingVideo(
   const recHost = recording?.hostName || recording?.candidateName || "";
 
   return (
-    <div style={{ position: "relative", width: "100%", background: "#090d16", borderRadius: 8, overflow: "hidden", ...wrapperStyle }}>
-      <video
-        ref={ref}
-        src={pb.src}
-        controls
-        playsInline
-        preload="metadata"
-        {...videoProps}
-        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", ...style }}
-        onLoadedMetadata={(e) => {
-          pb.onLoadedMetadata(e);
-          onLoadedMetadata?.(e);
-        }}
-        onError={(e) => {
-          if (!pb.src) return;
-          onError?.(e);
-          pb.onError(e);
-        }}
-      />
+    <div
+      ref={containerRef}
+      style={{
+        position: "relative",
+        width: "100%",
+        background: "#090d16",
+        borderRadius: 12,
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        ...wrapperStyle,
+      }}
+    >
+      <div style={{ position: "relative", width: "100%", background: "#090d16" }}>
+        <video
+          ref={setVideoRef}
+          src={pb.src}
+          controls={false}
+          playsInline
+          preload="auto"
+          {...videoProps}
+          onClick={controls ? togglePlay : videoProps.onClick}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            display: "block",
+            cursor: controls ? "pointer" : "default",
+            transform: "translateZ(0)",
+            backfaceVisibility: "hidden",
+            ...style,
+          }}
+          onLoadedMetadata={(e) => {
+            pb.onLoadedMetadata(e);
+            syncVisualProgress();
+            onLoadedMetadata?.(e);
+          }}
+          onDurationChange={() => {
+            syncVisualProgress();
+          }}
+          onSeeked={() => {
+            syncVisualProgress();
+          }}
+          onTimeUpdate={(e) => {
+            if (!isDraggingRef.current) {
+              syncVisualProgress();
+            }
+            onTimeUpdate?.(e);
+          }}
+          onPlay={(e) => {
+            setIsPlaying(true);
+            onPlay?.(e);
+          }}
+          onPause={(e) => {
+            setIsPlaying(false);
+            syncVisualProgress();
+            onPause?.(e);
+          }}
+          onEnded={(e) => {
+            setIsPlaying(false);
+            syncVisualProgress(getEffectiveDuration(e.currentTarget));
+            onEnded?.(e);
+          }}
+          onError={(e) => {
+            if (!pb.src) return;
+            onError?.(e);
+            pb.onError(e);
+          }}
+        />
 
-      {/* Floating HUD Watermark & Session Identifier */}
-      <div
-        className="mz-rec-video-hud"
-        style={{
-          position: "absolute",
-          top: 12,
-          left: 12,
-          pointerEvents: "none",
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          background: "rgba(15, 23, 42, 0.75)",
-          backdropFilter: "blur(6px)",
-          padding: "5px 12px",
-          borderRadius: 6,
-          border: "1px solid rgba(255, 255, 255, 0.12)",
-          fontSize: 12,
-          color: "#e2e8f0",
-          zIndex: 5,
-          userSelect: "none",
-        }}
-      >
-        <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444", display: "inline-block" }} />
-        <span style={{ fontWeight: 700, color: "#ffffff", letterSpacing: 0.5 }}>REC</span>
-        <span style={{ color: "#64748b" }}>|</span>
-        <span style={{ fontWeight: 600, maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {recTitle}
-        </span>
-        {recHost && (
-          <>
-            <span style={{ color: "#64748b" }}>•</span>
-            <span style={{ color: "#94a3b8", fontSize: 11 }}>{recHost}</span>
-          </>
+        {/* Floating HUD Watermark & Session Identifier */}
+        <div
+          className="mz-rec-video-hud"
+          style={{
+            position: "absolute",
+            top: 12,
+            left: 12,
+            pointerEvents: "none",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            background: "rgba(15, 23, 42, 0.82)",
+            padding: "5px 12px",
+            borderRadius: 8,
+            border: "1px solid rgba(255, 255, 255, 0.14)",
+            fontSize: 12,
+            color: "#e2e8f0",
+            zIndex: 5,
+            userSelect: "none",
+          }}
+        >
+          <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444", display: "inline-block" }} />
+          <span style={{ fontWeight: 700, color: "#ffffff", letterSpacing: 0.5 }}>REC</span>
+          <span style={{ color: "#64748b" }}>|</span>
+          <span style={{ fontWeight: 600, maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {recTitle}
+          </span>
+          {recHost && (
+            <>
+              <span style={{ color: "#64748b" }}>•</span>
+              <span style={{ color: "#94a3b8", fontSize: 11 }}>{recHost}</span>
+            </>
+          )}
+        </div>
+
+        {(pb.status === "loading" || pb.isConverting) && (
+          <div
+            aria-live="polite"
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              pointerEvents: "none",
+              color: "#cbd5e1",
+              fontSize: 13,
+              fontWeight: 600,
+              background: "rgba(9, 13, 22, 0.45)",
+            }}
+          >
+            <span className="mz-rec-video-spinner" />
+            <span>{pb.isConverting ? "Optimizing video for your device…" : "Loading recording…"}</span>
+            <style>{`.mz-rec-video-spinner{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#818cf8;animation:mzRecSpin .8s linear infinite}@keyframes mzRecSpin{to{transform:rotate(360deg)}}`}</style>
+          </div>
         )}
       </div>
 
-      {(pb.status === "loading" || pb.isConverting) && (
+      {/* High-Contrast Custom Control Bar — Black Progress Line & Red Scrubber Dot */}
+      {controls && (
         <div
-          aria-live="polite"
           style={{
-            position: "absolute",
-            inset: 0,
             display: "flex",
-            flexDirection: "column",
             alignItems: "center",
-            justifyContent: "center",
-            gap: 10,
-            pointerEvents: "none",
-            color: "#cbd5e1",
-            fontSize: 13,
-            fontWeight: 600,
+            gap: 12,
+            padding: "10px 14px",
+            background: "#f8fafc",
+            borderTop: "1px solid #cbd5e1",
+            userSelect: "none",
           }}
         >
-          <span className="mz-rec-video-spinner" />
-          <span>{pb.isConverting ? "Optimizing video for your device…" : "Loading recording…"}</span>
-          <style>{`.mz-rec-video-spinner{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#818cf8;animation:mzRecSpin .8s linear infinite}@keyframes mzRecSpin{to{transform:rotate(360deg)}}`}</style>
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={isPlaying ? "Pause video" : "Play video"}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: "50%",
+              border: "none",
+              background: "#111827",
+              color: "#ffffff",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            {isPlaying ? <LuPause size={15} /> : <LuPlay size={15} style={{ marginLeft: 2 }} />}
+          </button>
+
+          {/* Accurate Time Readout */}
+          <div
+            style={{
+              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+              fontSize: 12,
+              fontWeight: 700,
+              color: "#0f172a",
+              whiteSpace: "nowrap",
+              flexShrink: 0,
+              minWidth: 88,
+            }}
+          >
+            <span ref={currentTimeTextRef}>00:00</span>
+            <span style={{ color: "#64748b", margin: "0 4px" }}>/</span>
+            <span ref={durationTextRef}>{formatMediaTime(fallbackDuration)}</span>
+          </div>
+
+          {/* Interactive Scrubber Track: Black Progress Line + Red Dot */}
+          <div
+            ref={trackRef}
+            onPointerDown={handleTrackPointerDown}
+            role="slider"
+            aria-label="Seek video timeline"
+            tabIndex={0}
+            style={{
+              position: "relative",
+              flex: 1,
+              height: 22,
+              display: "flex",
+              alignItems: "center",
+              cursor: "pointer",
+              touchAction: "none",
+            }}
+          >
+            {/* Track Background */}
+            <div
+              style={{
+                position: "relative",
+                width: "100%",
+                height: 6,
+                borderRadius: 999,
+                background: "#cbd5e1",
+              }}
+            >
+              {/* Solid Black Progress Line */}
+              <div
+                ref={fillLineRef}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  bottom: 0,
+                  width: "0%",
+                  borderRadius: 999,
+                  background: "#000000",
+                }}
+              />
+              {/* Red Scrubber Dot */}
+              <div
+                ref={redDotRef}
+                style={{
+                  position: "absolute",
+                  top: "50%",
+                  left: "0%",
+                  width: 14,
+                  height: 14,
+                  borderRadius: "50%",
+                  background: "#ef4444",
+                  border: "2px solid #ffffff",
+                  boxShadow: "0 1px 5px rgba(239, 68, 68, 0.55), 0 0 0 1px rgba(0,0,0,0.18)",
+                  transform: "translate(-50%, -50%)",
+                  pointerEvents: "none",
+                }}
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={isMuted ? "Unmute video" : "Mute video"}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 8,
+              border: "1px solid #cbd5e1",
+              background: "#ffffff",
+              color: "#111827",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            {isMuted ? <LuVolumeX size={15} /> : <LuVolume2 size={15} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label="Toggle fullscreen"
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 8,
+              border: "1px solid #cbd5e1",
+              background: "#ffffff",
+              color: "#111827",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <LuMaximize size={14} />
+          </button>
         </div>
       )}
     </div>

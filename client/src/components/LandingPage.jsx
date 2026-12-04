@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   LuBookOpen,
@@ -41,6 +41,46 @@ const LandingPage = () => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [tourModalOpen, setTourModalOpen] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [shouldRenderVideo, setShouldRenderVideo] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const isSmallMobile = window.matchMedia?.("(max-width: 768px)")?.matches;
+    const saveData = Boolean(navigator.connection?.saveData);
+    return !reducedMotion && !isSmallMobile && !saveData;
+  });
+  const bgVideoRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mobileQuery = window.matchMedia("(max-width: 768px)");
+
+    const updateVideoPreference = () => {
+      const saveData = Boolean(navigator.connection?.saveData);
+      setShouldRenderVideo(!motionQuery.matches && !mobileQuery.matches && !saveData);
+    };
+
+    updateVideoPreference();
+    motionQuery.addEventListener?.("change", updateVideoPreference);
+    mobileQuery.addEventListener?.("change", updateVideoPreference);
+    return () => {
+      motionQuery.removeEventListener?.("change", updateVideoPreference);
+      mobileQuery.removeEventListener?.("change", updateVideoPreference);
+    };
+  }, []);
+
+  useEffect(() => {
+    const videoEl = bgVideoRef.current;
+    if (!videoEl || !shouldRenderVideo || videoFailed) return;
+    videoEl.muted = true;
+    const playPromise = videoEl.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        // Fallback gracefully to poster/gradient if browser blocks autoplay
+      });
+    }
+  }, [shouldRenderVideo, videoFailed]);
 
   useEffect(() => {
     let isMounted = true;
@@ -173,6 +213,25 @@ const LandingPage = () => {
 
   return (
     <div className="mz-ref-landing">
+      {/* 4K Seamless Looping Animated Background Video */}
+      {shouldRenderVideo && !videoFailed && (
+        <div className="mz-bg-video-layer" aria-hidden="true">
+          <video
+            ref={bgVideoRef}
+            className="mz-bg-video"
+            src="/videos/mastery-zone-bg.mp4?v=2"
+            poster="/videos/mastery-zone-bg-poster.jpg?v=2"
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            onError={() => setVideoFailed(true)}
+          />
+          <div className="mz-bg-video-overlay" />
+        </div>
+      )}
+
       {/* Soft Ambient Radial Glows */}
       <div className="mz-ambient-glow glow-top" aria-hidden="true" />
       <div className="mz-ambient-glow glow-right" aria-hidden="true" />

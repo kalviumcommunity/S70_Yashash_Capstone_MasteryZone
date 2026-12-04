@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import UserProfileDropdown from "./UserProfileDropdown.jsx";
+import SpotlightSearchModal from "./SpotlightSearchModal.jsx";
+import { getSearchShortcutLabel, matchesSpotlightShortcut } from "../utils/osShortcut.js";
 import {
   LuSearch,
   LuX,
@@ -1241,13 +1243,17 @@ export default function Coding() {
     return () => document.removeEventListener("mousedown", handleGlobalClick);
   }, []);
 
-  // Keyboard shortcut ⌘K / Ctrl+K for search
+  const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
+  const searchShortcutLabel = useMemo(() => getSearchShortcutLabel(), []);
+
+  // Strict OS-aware Cmd+K (macOS) / Ctrl+K (Windows/Linux) shortcut for centered Spotlight search
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (matchesSpotlightShortcut(e)) {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        setShowSearchDropdown(true);
+        e.stopPropagation();
+        setShowSearchDropdown(false);
+        setIsSpotlightOpen(true);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -2139,12 +2145,21 @@ export default function Coding() {
                 <LuX size={15} />
               </button>
             ) : (
-              <span className="mz-c-search-shortcut">⌘K</span>
+              <span
+                className="mz-c-search-shortcut"
+                onClick={() => {
+                  setShowSearchDropdown(false);
+                  setIsSpotlightOpen(true);
+                }}
+                title={`Open Spotlight Search (${searchShortcutLabel})`}
+              >
+                {searchShortcutLabel}
+              </span>
             )}
           </div>
 
           {/* Search Results Dropdown Overlay */}
-          {showSearchDropdown && searchQuery.trim().length > 0 && (
+          {!isSpotlightOpen && showSearchDropdown && searchQuery.trim().length > 0 && (
             <div className="mz-c-search-dropdown" data-testid="coding-search-dropdown">
               <div className="mz-c-search-dropdown-header">
                 <div className="mz-c-search-header-left">
@@ -2287,6 +2302,164 @@ export default function Coding() {
             </div>
           )}
         </div>
+
+        <SpotlightSearchModal
+          isOpen={isSpotlightOpen}
+          onClose={() => setIsSpotlightOpen(false)}
+          searchQuery={searchQuery}
+          onSearchChange={(val) => setSearchQuery(val)}
+          onClear={() => setSearchQuery("")}
+          placeholder="Search challenges (#1, Two Sum), learning tracks, or projects..."
+          resultCount={totalResultsCount}
+          ariaLabel="Coding Spotlight Search"
+          renderResults={() => (
+            <div className="mz-c-search-dropdown" data-testid="coding-spotlight-dropdown">
+              <div className="mz-c-search-dropdown-header">
+                <div className="mz-c-search-header-left">
+                  <span className="mz-c-search-match-text">
+                    Results for <strong>"{searchQuery}"</strong>
+                  </span>
+                  <span className="mz-c-search-count-pill">{totalResultsCount} found</span>
+                  {searchResults.isQuestionNumMatch && (
+                    <span className="mz-c-search-qnum-tag">Question #{searchResults.qNum}</span>
+                  )}
+                </div>
+                <span className="mz-c-search-hint">Press ESC to dismiss</span>
+              </div>
+
+              {totalResultsCount === 0 ? (
+                <div className="mz-c-search-empty-state">
+                  <LuCode size={32} style={{ color: "#94a3b8", marginBottom: "8px" }} />
+                  <p>No matching resources found for "{searchQuery}"</p>
+                  <small>Try searching question numbers like "1", "#22" or topics like "Two Sum", "Python", "Graph"</small>
+                </div>
+              ) : (
+                <>
+                  {searchResults.matchedChallenges.length > 0 && (
+                    <div className="mz-c-search-group">
+                      <div className="mz-c-search-group-title">
+                        <LuCode className="mz-c-group-icon" size={13} />
+                        Algorithmic Coding Challenges ({searchResults.matchedChallenges.length})
+                      </div>
+                      {searchResults.matchedChallenges.map((ch) => (
+                        <div
+                          key={ch.id}
+                          className="mz-c-search-result-item mz-c-search-challenge-item"
+                          onClick={() => {
+                            setIsSpotlightOpen(false);
+                            handleOpenChallenge(ch);
+                          }}
+                        >
+                          <div className="mz-c-result-icon-box mz-c-result-box-code">
+                            <TechBrandIcon type={ch.starterLanguage || "python"} size={16} />
+                          </div>
+                          <div className="mz-c-result-content">
+                            <div className="mz-c-result-title-row">
+                              <span className="mz-c-result-qnum-tag">#{ch.questionNumber}</span>
+                              <span className="mz-c-result-title">{ch.title}</span>
+                              <span
+                                style={{
+                                  fontSize: "10.5px",
+                                  fontWeight: 700,
+                                  padding: "2px 7px",
+                                  borderRadius: "10px",
+                                  background:
+                                    ch.difficulty?.toLowerCase() === "easy"
+                                      ? "rgba(16,185,129,0.12)"
+                                      : ch.difficulty?.toLowerCase() === "hard"
+                                      ? "rgba(239,68,68,0.12)"
+                                      : "rgba(245,158,11,0.12)",
+                                  color:
+                                    ch.difficulty?.toLowerCase() === "easy"
+                                      ? "#10b981"
+                                      : ch.difficulty?.toLowerCase() === "hard"
+                                      ? "#ef4444"
+                                      : "#f59e0b",
+                                }}
+                              >
+                                {ch.difficulty || "Medium"}
+                              </span>
+                            </div>
+                            <span className="mz-c-result-sub">{ch.category || "Algorithmic Problem"}</span>
+                          </div>
+                          <button
+                            className="mz-c-btn-solve"
+                            style={{ padding: "5px 12px", fontSize: "11px" }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setIsSpotlightOpen(false);
+                              handleOpenChallenge(ch);
+                            }}
+                          >
+                            Solve Challenge
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {searchResults.matchedTracks.length > 0 && (
+                    <div className="mz-c-search-group">
+                      <div className="mz-c-search-group-title">
+                        <LuBookOpen className="mz-c-group-icon" size={13} />
+                        Learning Paths & Tracks ({searchResults.matchedTracks.length})
+                      </div>
+                      {searchResults.matchedTracks.map((tr) => (
+                        <div
+                          key={tr.id}
+                          className="mz-c-search-result-item"
+                          onClick={() => {
+                            handleSelectTrack(tr.id);
+                            setActiveTab("learning_path");
+                            setShowSearchDropdown(false);
+                            setIsSpotlightOpen(false);
+                          }}
+                        >
+                          <div className="mz-c-result-icon-box mz-c-result-box-track">
+                            <TechBrandIcon type={tr.id} size={16} />
+                          </div>
+                          <div className="mz-c-result-content">
+                            <span className="mz-c-result-title">{tr.title}</span>
+                            <span className="mz-c-result-sub">{tr.subtitle}</span>
+                          </div>
+                          <LuArrowRight size={14} style={{ color: "#94a3b8" }} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {searchResults.matchedProjects.length > 0 && (
+                    <div className="mz-c-search-group">
+                      <div className="mz-c-search-group-title">
+                        <LuFolderGit2 className="mz-c-group-icon" size={13} />
+                        Practical Engineering Projects ({searchResults.matchedProjects.length})
+                      </div>
+                      {searchResults.matchedProjects.map((pr) => (
+                        <div
+                          key={pr.id}
+                          className="mz-c-search-result-item"
+                          onClick={() => {
+                            setIsSpotlightOpen(false);
+                            handleOpenProject(pr);
+                          }}
+                        >
+                          <div className="mz-c-result-icon-box mz-c-result-box-project">
+                            <LuLayers size={16} />
+                          </div>
+                          <div className="mz-c-result-content">
+                            <span className="mz-c-result-title">{pr.title}</span>
+                            <span className="mz-c-result-sub">{pr.domain}</span>
+                          </div>
+                          <LuArrowRight size={14} style={{ color: "#94a3b8" }} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        />
 
         {/* Right: + Live Meet, Notification Bell, User Avatar */}
         <div className="mz-c-nav-right">

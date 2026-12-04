@@ -8,6 +8,8 @@ import UserProfileDropdown from "./UserProfileDropdown.jsx";
 import RecordingVideo from "./RecordingVideo.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 import LeetCodeActivityCalendar from "./LeetCodeActivityCalendar.jsx";
+import SpotlightSearchModal from "./SpotlightSearchModal.jsx";
+import { getSearchShortcutLabel, matchesSpotlightShortcut } from "../utils/osShortcut.js";
 import logoIcon from "../assets/logo_icon_transparent.png";
 import { getExploredTracks, isTrackExplored } from "../utils/trackExploration";
 import { performGlobalLogout } from "../utils/sessionAuth.js";
@@ -138,13 +140,29 @@ const Profile = () => {
     solvedChallengesCount: 0,
     totalCodingXp: 0,
     challengesSolved: [],
+    totalAvailableChallenges: 235,
   });
   const [isLoading, setIsLoading] = useState(true);
 
   // Search & Navigation
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
+  const searchShortcutLabel = useMemo(() => getSearchShortcutLabel(), []);
   const searchContainerRef = useRef(null);
+
+  useEffect(() => {
+    const handleSpotlightKey = (e) => {
+      if (matchesSpotlightShortcut(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowSearchDropdown(false);
+        setIsSpotlightOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleSpotlightKey);
+    return () => window.removeEventListener("keydown", handleSpotlightKey);
+  }, []);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
@@ -804,11 +822,20 @@ const Profile = () => {
                   </button>
                 </>
               ) : (
-                <span className="mz-search-shortcut-pill">⌘K</span>
+                <span
+                  className="mz-search-shortcut-pill"
+                  onClick={() => {
+                    setShowSearchDropdown(false);
+                    setIsSpotlightOpen(true);
+                  }}
+                  title={`Open Spotlight Search (${searchShortcutLabel})`}
+                >
+                  {searchShortcutLabel}
+                </span>
               )}
             </div>
 
-            {showSearchDropdown && searchQuery.trim().length > 0 && (
+            {!isSpotlightOpen && showSearchDropdown && searchQuery.trim().length > 0 && (
               <div className="mz-global-search-dropdown">
                 <div className="mz-global-search-header">
                   <span>Results for &ldquo;{searchQuery.trim()}&rdquo;</span>
@@ -910,6 +937,122 @@ const Profile = () => {
               </div>
             )}
           </div>
+
+          <SpotlightSearchModal
+            isOpen={isSpotlightOpen}
+            onClose={() => setIsSpotlightOpen(false)}
+            searchQuery={searchQuery}
+            onSearchChange={(val) => setSearchQuery(val)}
+            onClear={() => setSearchQuery("")}
+            placeholder="Search features, profile settings, credentials..."
+            resultCount={totalProfileResults}
+            ariaLabel="Profile Spotlight Search"
+            renderResults={() => (
+              <div className="mz-global-search-dropdown">
+                <div className="mz-global-search-header">
+                  <span>Results for &ldquo;{searchQuery.trim()}&rdquo;</span>
+                  <span className="mz-global-search-esc"><kbd>ESC</kbd> to dismiss</span>
+                </div>
+
+                {totalProfileResults === 0 ? (
+                  <div className="mz-global-search-empty">
+                    <p>No results found for &ldquo;{searchQuery}&rdquo;</p>
+                    <small>Try searching for Coding, Progress, Certifications, or Settings</small>
+                  </div>
+                ) : (
+                  <>
+                    {profileSearchResults.links.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Navigation & Features ({profileSearchResults.links.length})
+                        </div>
+                        {profileSearchResults.links.map((link) => (
+                          <div
+                            key={link.id}
+                            className="mz-global-search-item"
+                            onClick={() => {
+                              setIsSpotlightOpen(false);
+                              setShowSearchDropdown(false);
+                              if (link.action) link.action();
+                              else if (link.route) navigate(link.route);
+                            }}
+                          >
+                            <span className="mz-global-search-item-icon mz-icon-project">{link.icon}</span>
+                            <div className="mz-global-search-item-content">
+                              <div className="mz-global-search-item-title">{link.title}</div>
+                              <div className="mz-global-search-item-sub">{link.sub}</div>
+                            </div>
+                            <span className="mz-global-search-item-action">Go to Page →</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {profileSearchResults.interests.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Enrolled Interests ({profileSearchResults.interests.length})
+                        </div>
+                        {profileSearchResults.interests.map((interest, idx) => {
+                          const name = typeof interest === "string" ? interest : interest.name;
+                          return (
+                            <div
+                              key={idx}
+                              className="mz-global-search-item"
+                              onClick={() => {
+                                setIsSpotlightOpen(false);
+                                setShowSearchDropdown(false);
+                              }}
+                            >
+                              <span className="mz-global-search-item-icon mz-icon-track">
+                                <LuTarget size={15} />
+                              </span>
+                              <div className="mz-global-search-item-content">
+                                <div className="mz-global-search-item-title">{name}</div>
+                                <div className="mz-global-search-item-sub">Enrolled Interest</div>
+                              </div>
+                              <span className="mz-global-search-item-action">View Track →</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {profileSearchResults.challenges.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Solved Challenges ({profileSearchResults.challenges.length})
+                        </div>
+                        {profileSearchResults.challenges.map((ch, idx) => {
+                          const title = typeof ch === "string" ? ch : ch.title;
+                          return (
+                            <div
+                              key={idx}
+                              className="mz-global-search-item"
+                              onClick={() => {
+                                setIsSpotlightOpen(false);
+                                setShowSearchDropdown(false);
+                                navigate("/coding");
+                              }}
+                            >
+                              <span className="mz-global-search-item-icon mz-icon-challenge">
+                                <LuCircleCheck size={15} />
+                              </span>
+                              <div className="mz-global-search-item-content">
+                                <div className="mz-global-search-item-title">{title}</div>
+                                <div className="mz-global-search-item-sub">Solved & Verified</div>
+                              </div>
+                              <span className="mz-global-search-item-action">Open Sandbox →</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          />
 
           <div className="mz-topbar-right">
             <ThemeToggle />
@@ -1549,7 +1692,7 @@ const Profile = () => {
                       className="mz-btn-view-all-challenges"
                       onClick={() => navigate("/coding")}
                     >
-                      <span>Open Coding Arena (65 Challenges)</span>
+                      <span>Open Coding Arena ({stats.totalAvailableChallenges || 235} Challenges)</span>
                       <LuChevronRight size={14} />
                     </button>
                   </div>
@@ -1564,7 +1707,7 @@ const Profile = () => {
                       className="mz-btn-start-challenges"
                       onClick={() => navigate("/coding")}
                     >
-                      <span>Start Solving (65 Available)</span>
+                      <span>Start Solving ({stats.totalAvailableChallenges || 235} Available)</span>
                       <LuChevronRight size={14} />
                     </button>
                   </div>

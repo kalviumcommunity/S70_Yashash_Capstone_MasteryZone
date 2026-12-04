@@ -368,7 +368,8 @@ export default function AssessmentSecurityGate({
   // 2. Microphone Signal states
   const [micActive, setMicActive] = useState(false);
   const [micStream, setMicStream] = useState(null);
-  const [micVolume, setMicVolume] = useState(0);
+  const micTextRef = useRef(null);
+  const micBarRef = useRef(null);
   const [isMicLoading, setIsMicLoading] = useState(false);
   const [micPhase, setMicPhase] = useState("unverified");
   const [micMeta, setMicMeta] = useState(null);
@@ -581,7 +582,11 @@ export default function AssessmentSecurityGate({
         cancelAnimationFrame(animFrameRef.current);
         animFrameRef.current = null;
       }
-      setMicVolume(0);
+      if (micTextRef.current) {
+        micTextRef.current.textContent = "0% — Silent";
+        micTextRef.current.style.color = "#64748b";
+      }
+      if (micBarRef.current) micBarRef.current.style.width = "0%";
       return undefined;
     }
 
@@ -600,8 +605,8 @@ export default function AssessmentSecurityGate({
     const renderAudioMeter = (now) => {
       if (!analyserRef.current) return;
 
-      // Throttle audio frame updates to ~25fps (every 40ms) to preserve CPU cycles on localhost
-      if (now - lastGateAudioUpdate >= 40) {
+      // Throttle audio frame updates to ~15fps (every 66ms) with direct DOM updates (zero React re-renders)
+      if (now - lastGateAudioUpdate >= 66) {
         lastGateAudioUpdate = now;
 
         analyserRef.current.getByteTimeDomainData(timeData);
@@ -619,7 +624,14 @@ export default function AssessmentSecurityGate({
         const cleanPercent = rms < 0.01 ? 0 : Math.min(100, Math.round(rms * 280));
         if (Math.abs(cleanPercent - lastCleanPercent) >= 2 || (cleanPercent === 0 && lastCleanPercent !== 0)) {
           lastCleanPercent = cleanPercent;
-          setMicVolume(cleanPercent);
+          if (micTextRef.current) {
+            micTextRef.current.textContent =
+              cleanPercent > 0 ? `${cleanPercent}% (Audio Detected)` : "0% — Silent";
+            micTextRef.current.style.color = cleanPercent > 0 ? "#059669" : "#64748b";
+          }
+          if (micBarRef.current) {
+            micBarRef.current.style.width = `${cleanPercent}%`;
+          }
         }
 
         const canvas = waveformCanvasRef.current;
@@ -774,7 +786,11 @@ export default function AssessmentSecurityGate({
       micStreamRef.current = null;
       setMicStream(null);
       setMicActive(false);
-      setMicVolume(0);
+      if (micTextRef.current) {
+        micTextRef.current.textContent = "0% — Silent";
+        micTextRef.current.style.color = "#64748b";
+      }
+      if (micBarRef.current) micBarRef.current.style.width = "0%";
       setMicPhase("unverified");
       setMicMeta(null);
       if (reasonMessage) setMicError(reasonMessage);
@@ -2115,17 +2131,19 @@ export default function AssessmentSecurityGate({
                                 Live Audio Input Level
                               </span>
                               <span
+                                ref={micTextRef}
                                 className="mz-audio-meter-val"
-                                style={{ color: micVolume > 0 ? "#059669" : "#64748b" }}
+                                style={{ color: "#64748b" }}
                               >
-                                {micVolume > 0 ? `${micVolume}% (Audio Detected)` : "0% — Silent"}
+                                0% — Silent
                               </span>
                             </div>
 
                             <div className="mz-audio-level-track">
                               <div
+                                ref={micBarRef}
                                 className="mz-audio-level-fill"
-                                style={{ width: `${micVolume}%` }}
+                                style={{ width: "0%" }}
                               />
                             </div>
 

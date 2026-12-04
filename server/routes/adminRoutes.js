@@ -4087,33 +4087,24 @@ router.get("/proctoring/session/:sessionId", async (req, res) => {
     const Recording = require("../models/Recording");
     const { getFileFromGridFS } = require("../config/recordingStorage");
 
-    // Lookup user details
-    let candidateUser = null;
-    if (session.userId && mongoose.Types.ObjectId.isValid(session.userId)) {
-      candidateUser = await User.findById(session.userId)
-        .select("fullName username email avatar role createdAt")
-        .lean();
-    }
-
-    // Strict Session Linking ONLY — never match broadly by { userId } alone
-    let linkedAttempt = await CertificationAttempt.findOne({
-      proctoringSessionId: session.sessionId,
-    }).lean();
-
-    if (!linkedAttempt) {
-      linkedAttempt = await ModuleAssessmentAttempt.findOne({
-        sessionId: session.sessionId,
-      }).lean();
-    }
-
-    // ─── 1. Genuine Recording Verification (Disk + GridFS + DB Recording) ───
+    // Parallelize independent lookups (user, certification/module attempts, recording) for fast audit load
     const recordingsDir = getRecordingsDir();
-    const linkedRecording = await Recording.findOne({
-      $or: [
-        ...(session.recordingId ? [{ recordingId: session.recordingId }] : []),
-        { meetingId: session.sessionId, recordingType: "Proctoring" },
-      ],
-    }).lean();
+    const [candidateUser, certAttempt, modAttempt, linkedRecording] = await Promise.all([
+      session.userId && mongoose.Types.ObjectId.isValid(session.userId)
+        ? User.findById(session.userId)
+            .select("fullName username email avatar role createdAt")
+            .lean()
+        : Promise.resolve(null),
+      CertificationAttempt.findOne({ proctoringSessionId: session.sessionId }).lean(),
+      ModuleAssessmentAttempt.findOne({ sessionId: session.sessionId }).lean(),
+      Recording.findOne({
+        $or: [
+          ...(session.recordingId ? [{ recordingId: session.recordingId }] : []),
+          { meetingId: session.sessionId, recordingType: "Proctoring" },
+        ],
+      }).lean(),
+    ]);
+    const linkedAttempt = certAttempt || modAttempt || null;
 
     let resolvedUrl = session.recordingUrl || linkedRecording?.streamUrl || linkedRecording?.fileUrl || "";
     let resolvedFileSize = session.recordingFileSize || linkedRecording?.fileSize || 0;

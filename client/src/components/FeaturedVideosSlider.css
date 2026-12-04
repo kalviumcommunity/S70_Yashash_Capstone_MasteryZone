@@ -462,22 +462,150 @@
   transform: translateY(-1px);
 }
 
-/* Interactive Animated Scroll Progress Bar */
-.fvs-progress-bar-wrap {
-  width: 100%;
-  height: 4px;
-  background: var(--mz-c-border, #e2e8f0);
-  border-radius: 4px;
-  margin-top: 14px;
-  overflow: hidden;
+/* Interactive Carousel Navigation Dock (Replaces static purple progress line) */
+.fvs-interactive-dock {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--mz-c-card-bg, #ffffff);
+  border: 1px solid var(--mz-c-border, #e2e8f0);
+  box-shadow: 0 6px 20px -8px rgba(15, 23, 42, 0.08);
 }
 
-.fvs-progress-indicator {
-  height: 100%;
-  background: linear-gradient(90deg, #2563eb 0%, #7c3aed 100%);
-  border-radius: 4px;
-  transition: width 0.25s ease-out;
-  box-shadow: 0 0 8px rgba(37, 99, 235, 0.5);
+.fvs-dock-counter {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(98, 87, 245, 0.08);
+  color: #4f46e5;
+  flex-shrink: 0;
+}
+
+.fvs-dock-sep,
+.fvs-dock-total {
+  color: var(--mz-c-text-secondary, #64748b);
+  font-weight: 600;
+}
+
+.fvs-dock-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.fvs-dock-dot {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--mz-c-border, #cbd5e1);
+  cursor: pointer;
+  transition:
+    width 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 0.22s ease,
+    transform 0.2s ease,
+    box-shadow 0.22s ease;
+}
+
+.fvs-dock-dot:hover {
+  background: #818cf8;
+  transform: scale(1.25);
+}
+
+.fvs-dock-dot.active {
+  width: 30px;
+  background: linear-gradient(90deg, #6257f5 0%, #3b82f6 100%);
+  box-shadow: 0 3px 10px rgba(98, 87, 245, 0.42);
+}
+
+.fvs-dock-dot.active:hover {
+  transform: scale(1.06);
+}
+
+.fvs-dock-tooltip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 5px 10px;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  z-index: 20;
+}
+
+.fvs-dock-dot:hover .fvs-dock-tooltip,
+.fvs-dock-dot:focus-visible .fvs-dock-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.fvs-dock-steppers {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fvs-dock-step-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--mz-c-border, #e2e8f0);
+  background: var(--mz-c-bg, #f8fafc);
+  color: var(--mz-c-text-primary, #1e293b);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.fvs-dock-step-btn:hover:not(:disabled) {
+  background: #4f46e5;
+  color: #ffffff;
+  border-color: #4f46e5;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(79, 70, 229, 0.28);
+}
+
+.fvs-dock-step-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .fvs-interactive-dock {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .fvs-dock-tooltip {
+    display: none;
+  }
 }
 
 /* ==========================================================================

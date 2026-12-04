@@ -1,0 +1,366 @@
+/* =========================================================================
+   CENTERED SPOTLIGHT SEARCH MODAL (Cmd+K on macOS / Ctrl+K on Windows)
+   ========================================================================= */
+
+.mz-spotlight-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 999999;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: min(20vh, 170px);
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-bottom: 24px;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  animation: mzSpotlightBackdropIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.mz-spotlight-overlay.is-closing {
+  animation: mzSpotlightBackdropOut 0.12s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.mz-theme-dark .mz-spotlight-overlay,
+[data-theme="dark"] .mz-spotlight-overlay {
+  background: rgba(2, 6, 23, 0.68);
+}
+
+/* Container defines the exact shared width for BOTH input box and filter suggestions */
+.mz-spotlight-container {
+  width: min(620px, calc(100vw - 32px));
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  box-sizing: border-box;
+  animation: mzSpotlightBoxIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.mz-spotlight-container.is-closing {
+  animation: mzSpotlightBoxOut 0.12s cubic-bezier(0.32, 0, 0.67, 0) forwards;
+}
+
+/* Floating Search Bar */
+.mz-spotlight-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 56px;
+  padding: 0 14px 0 18px;
+  background: var(--mz-surface, #ffffff);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  border-radius: 14px;
+  box-shadow:
+    0 24px 60px -12px rgba(15, 23, 42, 0.28),
+    0 8px 24px -6px rgba(15, 23, 42, 0.14),
+    0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+  box-sizing: border-box;
+  transition:
+    border-color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mz-spotlight-bar:focus-within {
+  border-color: rgba(37, 99, 235, 0.55);
+  box-shadow:
+    0 28px 68px -12px rgba(15, 23, 42, 0.32),
+    0 0 0 4px rgba(37, 99, 235, 0.14),
+    0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+}
+
+.mz-theme-dark .mz-spotlight-bar,
+[data-theme="dark"] .mz-spotlight-bar {
+  background: var(--mz-surface, #0f172a);
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow:
+    0 28px 70px -12px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+}
+
+.mz-theme-dark .mz-spotlight-bar:focus-within,
+[data-theme="dark"] .mz-spotlight-bar:focus-within {
+  border-color: rgba(96, 165, 250, 0.65);
+  box-shadow:
+    0 28px 70px -12px rgba(0, 0, 0, 0.72),
+    0 0 0 4px rgba(59, 130, 246, 0.22),
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+}
+
+.mz-spotlight-icon {
+  flex-shrink: 0;
+  color: var(--mz-text-muted, #64748b);
+  margin-right: 12px;
+  transition: color 0.2s ease, transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mz-spotlight-bar:focus-within .mz-spotlight-icon {
+  color: #2563eb;
+  transform: scale(1.06);
+}
+
+.mz-theme-dark .mz-spotlight-bar:focus-within .mz-spotlight-icon,
+[data-theme="dark"] .mz-spotlight-bar:focus-within .mz-spotlight-icon {
+  color: #60a5fa;
+}
+
+.mz-spotlight-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--mz-input-text, #0f172a);
+  font-family: inherit;
+  letter-spacing: -0.01em;
+}
+
+.mz-spotlight-input::placeholder {
+  color: var(--mz-input-placeholder, #94a3b8);
+  font-weight: 400;
+}
+
+.mz-theme-dark .mz-spotlight-input,
+[data-theme="dark"] .mz-spotlight-input {
+  color: var(--mz-text, #f8fafc);
+}
+
+.mz-spotlight-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: 10px;
+}
+
+.mz-spotlight-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+  white-space: nowrap;
+}
+
+.mz-theme-dark .mz-spotlight-count,
+[data-theme="dark"] .mz-spotlight-count {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+}
+
+.mz-spotlight-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: var(--mz-surface-muted, #e2e8f0);
+  color: var(--mz-text-muted, #475569);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.mz-spotlight-clear-btn:hover {
+  background: #cbd5e1;
+  color: #0f172a;
+  transform: scale(1.08);
+}
+
+.mz-theme-dark .mz-spotlight-clear-btn,
+[data-theme="dark"] .mz-spotlight-clear-btn {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+
+.mz-theme-dark .mz-spotlight-clear-btn:hover,
+[data-theme="dark"] .mz-spotlight-clear-btn:hover {
+  background: rgba(148, 163, 184, 0.3);
+  color: #ffffff;
+}
+
+.mz-spotlight-esc-btn {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--mz-border, #cbd5e1);
+  background: var(--mz-surface-subtle, #f8fafc);
+  color: var(--mz-text-muted, #64748b);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.mz-spotlight-esc-btn:hover {
+  background: var(--mz-surface-muted, #e2e8f0);
+  color: var(--mz-text, #0f172a);
+}
+
+.mz-theme-dark .mz-spotlight-esc-btn,
+[data-theme="dark"] .mz-spotlight-esc-btn {
+  background: rgba(30, 41, 59, 0.9);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #94a3b8;
+}
+
+.mz-theme-dark .mz-spotlight-esc-btn:hover,
+[data-theme="dark"] .mz-spotlight-esc-btn:hover {
+  background: rgba(51, 65, 85, 0.95);
+  color: #f8fafc;
+}
+
+/* Filter Suggestions Panel — strictly 100% of the search input box width */
+.mz-spotlight-suggestions {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 10px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--mz-surface, #ffffff);
+  border: 1.5px solid rgba(148, 163, 184, 0.24);
+  box-shadow:
+    0 24px 55px -12px rgba(15, 23, 42, 0.28),
+    0 8px 20px -6px rgba(15, 23, 42, 0.12);
+  animation: mzSpotlightSuggestionsIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: top center;
+}
+
+.mz-theme-dark .mz-spotlight-suggestions,
+[data-theme="dark"] .mz-spotlight-suggestions {
+  background: var(--mz-surface, #0f172a);
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow: 0 28px 65px -12px rgba(0, 0, 0, 0.7);
+}
+
+/* Ensure inner dropdowns inherit the exact 100% width of the spotlight input box */
+.mz-spotlight-suggestions .mz-global-search-dropdown,
+.mz-spotlight-suggestions .mz-c-search-dropdown {
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  max-height: min(56vh, 440px) !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation: none !important;
+}
+
+/* Make shortcut pills clickable triggers across navbars */
+.mz-search-shortcut-pill,
+.mz-c-search-shortcut,
+.mz-spotlight-trigger-pill {
+  pointer-events: auto !important;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s ease;
+}
+
+.mz-search-shortcut-pill:hover,
+.mz-c-search-shortcut:hover,
+.mz-spotlight-trigger-pill:hover {
+  border-color: #93c5fd;
+  color: #2563eb;
+  transform: translateY(-0.5px);
+}
+
+/* Keyframes */
+@keyframes mzSpotlightBackdropIn {
+  from {
+    opacity: 0;
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+  }
+  to {
+    opacity: 1;
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+  }
+}
+
+@keyframes mzSpotlightBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes mzSpotlightBoxIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mzSpotlightBoxOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.94);
+  }
+}
+
+@keyframes mzSpotlightSuggestionsIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 640px) {
+  .mz-spotlight-overlay {
+    padding-top: 12vh;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .mz-spotlight-bar {
+    height: 50px;
+    padding: 0 10px 0 14px;
+  }
+
+  .mz-spotlight-input {
+    font-size: 14.5px;
+  }
+}

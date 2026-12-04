@@ -30,8 +30,6 @@ export default function LeetCodeActivityCalendar({
 }) {
   const [activityData, setActivityData] = useState(initialData || null);
   const [isLoading, setIsLoading] = useState(!initialData);
-  const [hoveredCell, setHoveredCell] = useState(null);
-  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
   const [selectedDayDetail, setSelectedDayDetail] = useState(null);
 
   const clientTimezone = useMemo(() => {
@@ -176,20 +174,6 @@ export default function LeetCodeActivityCalendar({
 
     return { weeks: generatedWeeks, monthPositions: monthsPos };
   }, [activityData, clientTimezone]);
-
-  const handleCellMouseEnter = (e, cell) => {
-    if (cell.isFuture) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    setTooltipPos({
-      x: rect.left + rect.width / 2,
-      y: rect.top - 8,
-    });
-    setHoveredCell(cell);
-  };
-
-  const handleCellMouseLeave = () => {
-    setHoveredCell(null);
-  };
 
   const handleCellClick = (cell) => {
     if (cell.isFuture) return;
@@ -341,8 +325,6 @@ export default function LeetCodeActivityCalendar({
                       data-date={cell.dateStr}
                       data-count={cell.count}
                       onClick={() => handleCellClick(cell)}
-                      onMouseEnter={(e) => handleCellMouseEnter(e, cell)}
-                      onMouseLeave={handleCellMouseLeave}
                       style={{
                         visibility: cell.isFuture ? "hidden" : "visible",
                         border: cell.isToday ? "1.5px solid var(--mz-accent-amber, #f59e0b)" : undefined,
@@ -400,28 +382,7 @@ export default function LeetCodeActivityCalendar({
         </div>
       </div>
 
-      {/* 5. Tooltip Element */}
-      {hoveredCell && (
-        <div
-          className="mz-heatmap-tooltip"
-          style={{
-            left: `${tooltipPos.x}px`,
-            top: `${tooltipPos.y}px`,
-          }}
-        >
-          {hoveredCell.count === 0 ? (
-            <span>No activity on {formatDateDisplay(hoveredCell.dateStr)}</span>
-          ) : (
-            <span>
-              <strong>{hoveredCell.count}</strong> {hoveredCell.count === 1 ? "submission" : "submissions"}
-              {hoveredCell.solvedCount > 0 && ` (${hoveredCell.solvedCount} solved)`} on{" "}
-              {formatDateDisplay(hoveredCell.dateStr)}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* 6. Day Detail Modal */}
+      {/* 5. Day Detail Modal */}
       {selectedDayDetail && (
         <div
           className="mz-day-detail-modal-backdrop"

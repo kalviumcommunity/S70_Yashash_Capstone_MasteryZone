@@ -96,7 +96,8 @@ export default function ProctoredAssessmentWorkspace({
   const [cameraStream, setCameraStream] = useState(null);
   const [micActive, setMicActive] = useState(false);
   const [micStream, setMicStream] = useState(null);
-  const [micVolume, setMicVolume] = useState(0);
+  const micTextRef = useRef(null);
+  const micBarRef = useRef(null);
   const [screenShareActive, setScreenShareActive] = useState(false);
   const [screenStream, setScreenStream] = useState(null);
   const [displaySurface, setDisplaySurface] = useState("monitor");
@@ -326,7 +327,8 @@ export default function ProctoredAssessmentWorkspace({
       } catch {}
     }
     if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
+      clearInterval(animFrameRef.current);
+      animFrameRef.current = null;
     }
     try {
       if (document.fullscreenElement || document.webkitFullscreenElement) {
@@ -639,15 +641,18 @@ export default function ProctoredAssessmentWorkspace({
             analyser.fftSize = 256;
             source.connect(analyser);
             const dataArray = new Uint8Array(analyser.frequencyBinCount);
-            const pollMic = () => {
+            if (animFrameRef.current) clearInterval(animFrameRef.current);
+            animFrameRef.current = setInterval(() => {
               if (!audioContextRef.current || audioContextRef.current.state === "closed") return;
+              if (document.hidden) return;
               analyser.getByteFrequencyData(dataArray);
-              const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+              let sum = 0;
+              for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+              const avg = sum / dataArray.length;
               const vol = Math.min(100, Math.round((avg / 255) * 100 * 3));
-              setMicVolume(vol);
-              animFrameRef.current = requestAnimationFrame(pollMic);
-            };
-            animFrameRef.current = requestAnimationFrame(pollMic);
+              if (micTextRef.current) micTextRef.current.textContent = `${vol}%`;
+              if (micBarRef.current) micBarRef.current.style.width = `${vol}%`;
+            }, 180);
           }
         } catch { /* audio context setup failed */ }
       }
@@ -1252,10 +1257,10 @@ export default function ProctoredAssessmentWorkspace({
                 <div className="mz-exam-hud-card">
                   <div className="mz-exam-hud-card-title">
                     <span>MIC TELEMETRY</span>
-                    <span>{micVolume}%</span>
+                    <span ref={micTextRef}>0%</span>
                   </div>
                   <div className="mz-gate-audio-track">
-                    <div className="mz-gate-audio-fill" style={{ width: `${micVolume}%` }} />
+                    <div ref={micBarRef} className="mz-gate-audio-fill" style={{ width: "0%" }} />
                   </div>
                 </div>
 

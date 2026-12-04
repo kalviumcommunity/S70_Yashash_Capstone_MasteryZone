@@ -1198,7 +1198,8 @@ export default function MasteryZoneCompilerWorkspace({
   const [batteryInfo, setBatteryInfo] = useState({ percentage: 100, charging: false, supported: true });
   const [isProctoringCollapsed, setIsProctoringCollapsed] = useState(false);
   const [proctoringViewMode, setProctoringViewMode] = useState("dual"); // "dual" | "webcam" | "screen" - Default to "dual" so camera & screen are immediately visible
-  const [procMicVolume, setProcMicVolume] = useState(0);
+  const procMicLabelRef = useRef(null);
+  const procMicBarRef = useRef(null);
   const [violationsCount, setViolationsCount] = useState(0);
   const [isTerminated, setIsTerminated] = useState(false);
   const [isSubmittedReadOnly, setIsSubmittedReadOnly] = useState(false);
@@ -2137,29 +2138,28 @@ export default function MasteryZoneCompilerWorkspace({
           source.connect(analyser);
 
           const dataArray = new Uint8Array(analyser.frequencyBinCount);
-          let lastMeterUpdate = 0;
           let lastVolume = -1;
-          const updateAudioLevel = (now) => {
-            if (!analyser) return;
-            // Throttle state update to ~15fps (every ~66ms) to eliminate React re-render churn during active coding
-            if (now - lastMeterUpdate >= 66) {
-              lastMeterUpdate = now;
-              analyser.getByteFrequencyData(dataArray);
-              let sum = 0;
-              for (let i = 0; i < dataArray.length; i++) {
-                sum += dataArray[i];
+          procAnimFrameRef.current = setInterval(() => {
+            if (!analyser || document.hidden) return;
+            analyser.getByteFrequencyData(dataArray);
+            let sum = 0;
+            for (let i = 0; i < dataArray.length; i++) {
+              sum += dataArray[i];
+            }
+            const avg = sum / dataArray.length;
+            const vol = Math.min(100, Math.round((avg / 128) * 100));
+            if (Math.abs(vol - lastVolume) >= 2 || (vol === 0 && lastVolume !== 0)) {
+              lastVolume = vol;
+              if (procMicLabelRef.current) {
+                const detected = vol > 5;
+                procMicLabelRef.current.textContent = detected ? "Audio Signal Detected" : "Quiet";
+                procMicLabelRef.current.style.color = detected ? "#166534" : "#64748b";
               }
-              const avg = sum / dataArray.length;
-              const vol = Math.min(100, Math.round((avg / 128) * 100));
-              // Only call setState if volume delta is noticeable to prevent unnecessary DOM reflows
-              if (Math.abs(vol - lastVolume) >= 3 || (vol === 0 && lastVolume !== 0)) {
-                lastVolume = vol;
-                setProcMicVolume(vol);
+              if (procMicBarRef.current) {
+                procMicBarRef.current.style.width = `${Math.min(100, Math.max(4, vol))}%`;
               }
             }
-            procAnimFrameRef.current = requestAnimationFrame(updateAudioLevel);
-          };
-          procAnimFrameRef.current = requestAnimationFrame(updateAudioLevel);
+          }, 180);
         }
       } catch (err) {
         console.warn("Audio meter setup error:", err);
@@ -2167,7 +2167,7 @@ export default function MasteryZoneCompilerWorkspace({
     }
 
     return () => {
-      if (procAnimFrameRef.current) cancelAnimationFrame(procAnimFrameRef.current);
+      if (procAnimFrameRef.current) clearInterval(procAnimFrameRef.current);
       if (procAudioContextRef.current && procAudioContextRef.current.state !== "closed") {
         procAudioContextRef.current.close().catch(() => {});
       }
@@ -3948,19 +3948,21 @@ export default function MasteryZoneCompilerWorkspace({
                         <span>Microphone Signal</span>
                       </div>
                       <span
+                        ref={procMicLabelRef}
                         style={{
                           fontSize: "10.5px",
-                          color: procMicVolume > 5 ? "#166534" : "#64748b",
+                          color: "#64748b",
                           fontWeight: 700,
                         }}
                       >
-                        {procMicVolume > 5 ? "Audio Signal Detected" : "Quiet"}
+                        Quiet
                       </span>
                     </div>
                     <div className="mz-proc-audio-track">
                       <div
+                        ref={procMicBarRef}
                         className="mz-proc-audio-bar"
-                        style={{ width: `${Math.min(100, Math.max(4, procMicVolume))}%` }}
+                        style={{ width: "4%" }}
                       />
                     </div>
                   </div>
