@@ -11,6 +11,7 @@ import logoIcon from "../assets/logo_icon_transparent.png";
 import heroIllustration from "../assets/interests_hero_illustration.png";
 import { performGlobalLogout } from "../utils/sessionAuth.js";
 import { deduplicatedFetch, invalidateCachePattern } from "../utils/apiClient.js";
+import { getItemTicketId } from "../utils/ticketId.js";
 
 import {
   LuHouse,
@@ -116,6 +117,7 @@ const Progress = () => {
   // Authentication & Real Dashboard State (Strictly Zero Fake Data)
   const [dashboardData, setDashboardData] = useState(null);
   const [assessmentReports, setAssessmentReports] = useState([]);
+  const [reportTicketSearch, setReportTicketSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -455,6 +457,33 @@ const Progress = () => {
     );
   }, [recentActivity, searchQuery]);
 
+  const filteredAssessmentReports = useMemo(() => {
+    const q = (reportTicketSearch || "").trim().toLowerCase();
+    if (!q) return assessmentReports;
+    return assessmentReports.filter((rep) => {
+      const tkt = getItemTicketId(rep).toLowerCase();
+      return (
+        tkt.includes(q) ||
+        String(rep.sessionId || "").toLowerCase().includes(q) ||
+        String(rep.attemptId || "").toLowerCase().includes(q) ||
+        String(rep.assessmentTitle || rep.questionTitle || "").toLowerCase().includes(q)
+      );
+    });
+  }, [assessmentReports, reportTicketSearch]);
+
+  const topSearchReports = useMemo(() => {
+    const q = (searchQuery || "").trim().toLowerCase();
+    if (!q) return [];
+    return assessmentReports.filter((rep) => {
+      const tkt = getItemTicketId(rep).toLowerCase();
+      return (
+        tkt.includes(q) ||
+        String(rep.sessionId || "").toLowerCase().includes(q) ||
+        String(rep.assessmentTitle || rep.questionTitle || "").toLowerCase().includes(q)
+      );
+    });
+  }, [assessmentReports, searchQuery]);
+
   // Overall progress percentage adjustment based on filter
   const displayOverallPercent = useMemo(() => {
     const base = overallProgress.percentage || 0;
@@ -702,7 +731,7 @@ const Progress = () => {
                   <span className="mz-global-search-esc"><kbd>ESC</kbd> to dismiss</span>
                 </div>
 
-                {filteredTracks.length === 0 && filteredActivity.length === 0 ? (
+                {filteredTracks.length === 0 && filteredActivity.length === 0 && topSearchReports.length === 0 ? (
                   <div className="mz-global-search-empty">
                     <p>No results found for &ldquo;{searchQuery}&rdquo;</p>
                     <small>Try searching for Python, React, Cloud, or recent activity</small>
@@ -732,6 +761,38 @@ const Progress = () => {
                             <span className="mz-global-search-item-action">View Track →</span>
                           </div>
                         ))}
+                      </div>
+                    )}
+
+                    {topSearchReports.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Assessment Reports by Ticket ID ({topSearchReports.length})
+                        </div>
+                        {topSearchReports.slice(0, 5).map((rep) => {
+                          const tkt = getItemTicketId(rep);
+                          return (
+                            <div
+                              key={rep.id || rep.sessionId}
+                              className="mz-global-search-item"
+                              onClick={() => {
+                                setShowSearchDropdown(false);
+                                navigate(rep.reportUrl || `/assessment-report/${rep.sessionId}`);
+                              }}
+                            >
+                              <span className="mz-global-search-item-icon">🎫</span>
+                              <div className="mz-global-search-item-content">
+                                <div className="mz-global-search-item-title">
+                                  {rep.assessmentTitle || rep.questionTitle}
+                                </div>
+                                <div className="mz-global-search-item-sub">
+                                  Ticket ID: {tkt} • {rep.percentage ?? rep.score ?? 0}%
+                                </div>
+                              </div>
+                              <span className="mz-global-search-item-action">Open Report →</span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
 
@@ -782,7 +843,7 @@ const Progress = () => {
                   <span className="mz-global-search-esc"><kbd>ESC</kbd> to dismiss</span>
                 </div>
 
-                {filteredTracks.length === 0 && filteredActivity.length === 0 ? (
+                {filteredTracks.length === 0 && filteredActivity.length === 0 && topSearchReports.length === 0 ? (
                   <div className="mz-global-search-empty">
                     <p>No results found for &ldquo;{searchQuery}&rdquo;</p>
                     <small>Try searching for Python, React, Cloud, or recent activity</small>
@@ -813,6 +874,38 @@ const Progress = () => {
                             <span className="mz-global-search-item-action">View Track →</span>
                           </div>
                         ))}
+                      </div>
+                    )}
+
+                    {topSearchReports.length > 0 && (
+                      <div className="mz-global-search-group">
+                        <div className="mz-global-search-group-title">
+                          Assessment Reports by Ticket ID ({topSearchReports.length})
+                        </div>
+                        {topSearchReports.slice(0, 5).map((rep) => {
+                          const tkt = getItemTicketId(rep);
+                          return (
+                            <div
+                              key={rep.id || rep.sessionId}
+                              className="mz-global-search-item"
+                              onClick={() => {
+                                setShowSearchDropdown(false);
+                                navigate(rep.reportUrl || `/assessment-report/${rep.sessionId}`);
+                              }}
+                            >
+                              <span className="mz-global-search-item-icon">🎫</span>
+                              <div className="mz-global-search-item-content">
+                                <div className="mz-global-search-item-title">
+                                  {rep.assessmentTitle || rep.questionTitle}
+                                </div>
+                                <div className="mz-global-search-item-sub">
+                                  Ticket ID: {tkt} • {rep.percentage ?? rep.score ?? 0}%
+                                </div>
+                              </div>
+                              <span className="mz-global-search-item-action">Open Report →</span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
 
@@ -1463,14 +1556,37 @@ const Progress = () => {
               </button>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "14px" }}>
-              {assessmentReports.length > 0 ? (
-                assessmentReports.slice(0, 6).map((rep) => {
+            <div style={{ marginTop: "14px", marginBottom: "10px", display: "flex", alignItems: "center", gap: "10px" }}>
+              <div style={{ position: "relative", flex: 1 }}>
+                <LuSearch size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "var(--mz-text-muted)" }} />
+                <input
+                  type="text"
+                  value={reportTicketSearch}
+                  onChange={(e) => setReportTicketSearch(e.target.value)}
+                  placeholder="Search report by Ticket ID (e.g. MZ-TKT-...) or assessment title..."
+                  style={{
+                    width: "100%",
+                    padding: "9px 14px 9px 36px",
+                    borderRadius: "10px",
+                    border: "1.5px solid var(--mz-border)",
+                    background: "var(--mz-surface)",
+                    color: "var(--mz-text-primary)",
+                    fontSize: "13px",
+                    outline: "none",
+                  }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
+              {filteredAssessmentReports.length > 0 ? (
+                filteredAssessmentReports.slice(0, 12).map((rep) => {
                   const isPass = Boolean(rep.passed || (rep.score !== undefined && rep.score >= 80));
                   const subjKey = (rep.subjectKey || "coding").toUpperCase();
                   const totalQ = rep.totalQuestions || 10;
                   const marksObt = rep.marksObtained !== undefined ? rep.marksObtained : rep.score;
                   const totalM = rep.totalMarks || totalQ;
+                  const ticketId = getItemTicketId(rep);
 
                   return (
                     <div
@@ -1501,6 +1617,11 @@ const Progress = () => {
                             <span style={{ fontSize: "11px", fontWeight: 700, padding: "2px 8px", borderRadius: "4px", background: isPass ? "var(--mz-green-bg)" : "var(--mz-red-bg)", color: isPass ? "var(--mz-green-text)" : "var(--mz-red-text)" }}>
                               {isPass ? "PASSED" : "EVALUATED"}
                             </span>
+                            {ticketId && (
+                              <span style={{ fontSize: "11px", fontWeight: 800, padding: "2px 8px", borderRadius: "4px", background: "rgba(37, 99, 235, 0.08)", color: "#2563eb", fontFamily: "ui-monospace, monospace" }}>
+                                {ticketId}
+                              </span>
+                            )}
                           </div>
                           <h4 style={{ margin: 0, fontSize: "14.5px", fontWeight: 700, color: "var(--mz-text-primary)" }}>
                             {rep.assessmentTitle || rep.questionTitle}

@@ -19,6 +19,7 @@ import {
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
 import AdminPagination from "./AdminPagination.jsx";
 import { deduplicatedFetch } from "../../utils/apiClient";
+import { getAssessmentTicketId } from "../../utils/ticketId";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -180,7 +181,8 @@ const AdminProctoring = () => {
         s.candidateDetails?.fullName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         s.candidateDetails?.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         s.assessmentTitle?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.sessionId?.toLowerCase().includes(searchTerm.toLowerCase());
+        s.sessionId?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        getAssessmentTicketId(s.sessionId).toLowerCase().includes(searchTerm.toLowerCase());
 
       if (!matchSearch) return false;
 

@@ -46,6 +46,7 @@ import MasteryZoneGlobalLoader from "./MasteryZoneGlobalLoader";
 import EvaluatingResultsLoader from "./EvaluatingResultsLoader";
 import { useTheme } from "../context/ThemeContext";
 import ThemeToggle from "./ThemeToggle";
+import { getAssessmentTicketId } from "../utils/ticketId.js";
 
 const API_BASE = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "";
 
@@ -123,7 +124,17 @@ export default function AssessmentReportPage() {
         if (!listStr) continue;
         const list = JSON.parse(listStr);
         if (!Array.isArray(list)) continue;
-        const matched = list.find((r) => r && (r.sessionId === rawId || r.attemptId === rawId || String(r.id) === rawId || `attempt_${r.attemptId}` === rawId));
+        const matched = list.find((r) => {
+          if (!r) return false;
+          const sid = r.sessionId || r.attemptId || String(r.id || "");
+          return (
+            r.sessionId === rawId ||
+            r.attemptId === rawId ||
+            String(r.id) === rawId ||
+            `attempt_${r.attemptId}` === rawId ||
+            getAssessmentTicketId(sid) === rawId.toUpperCase()
+          );
+        });
         if (matched) return formatLocalReport(matched, uObj, rawId);
       }
     } catch {}
@@ -960,12 +971,27 @@ function formatLocalReport(matched, uObj, rawId) {
             <button
               type="button"
               className="mz-session-chip"
+              onClick={() => {
+                const tkt = report.ticketId || getAssessmentTicketId(report.sessionId || report.attemptId || sessionId);
+                navigator.clipboard?.writeText(tkt).catch(() => {});
+                setCopiedId("ticket");
+                setTimeout(() => setCopiedId(false), 1800);
+              }}
+              title="Click to copy Assessment Ticket ID"
+              style={{ background: "rgba(37, 99, 235, 0.08)", borderColor: "rgba(37, 99, 235, 0.28)", color: "#1d4ed8", fontWeight: 700 }}
+            >
+              <span>Ticket ID: {report.ticketId || getAssessmentTicketId(report.sessionId || report.attemptId || sessionId)}</span>
+              {copiedId === "ticket" ? <Check size={12} color="#10b981" /> : <Copy size={12} />}
+            </button>
+            <button
+              type="button"
+              className="mz-session-chip"
               onClick={handleCopySessionId}
               title="Click to copy Session ID"
             >
               <Lock size={12} color="#4F46E5" />
               <span>Session ID: {report.sessionId}</span>
-              {copiedId ? <Check size={12} color="#10b981" /> : <Copy size={12} />}
+              {copiedId === true ? <Check size={12} color="#10b981" /> : <Copy size={12} />}
             </button>
           </div>
         </div>

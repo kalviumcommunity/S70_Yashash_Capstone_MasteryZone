@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import "./AssessmentSubmissionFlow.css";
 import EvaluatingResultsLoader from "./EvaluatingResultsLoader";
+import { getAssessmentTicketId } from "../utils/ticketId";
 import {
   LuRefreshCw,
   LuCircleCheck,
@@ -237,6 +238,25 @@ export default function AssessmentSubmissionFlow({
               </button>
             </div>
           )}
+
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "6px 14px",
+              borderRadius: "999px",
+              background: "rgba(37, 99, 235, 0.08)",
+              border: "1px solid rgba(37, 99, 235, 0.25)",
+              color: "#1d4ed8",
+              fontSize: "12.5px",
+              fontWeight: 700,
+              marginBottom: "14px",
+              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+            }}
+          >
+            <span>Ticket ID: {data.ticketId || getAssessmentTicketId(resolvedSessionId)}</span>
+          </div>
 
           <div className="mz-report-ready-actions">
             <button

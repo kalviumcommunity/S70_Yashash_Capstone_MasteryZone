@@ -4688,9 +4688,15 @@ router.get("/reports", async (req, res) => {
         };
       });
 
-      allReports = [...certReports, ...assessReports, ...mcqReports, ...projectReports, ...codingReports, ...challengeReports].sort(
-        (a, b) => new Date(b.date) - new Date(a.date)
-      );
+      allReports = [...certReports, ...assessReports, ...mcqReports, ...projectReports, ...codingReports, ...challengeReports]
+        .map((r) => {
+          const sid = r.sessionId || r.attemptId || (r.reportUrl ? String(r.reportUrl).replace(/^.*\/assessment-report\//, "") : r.id);
+          return {
+            ...r,
+            ticketId: r.ticketId || require("../utils/ticketId").getAssessmentTicketId(sid),
+          };
+        })
+        .sort((a, b) => new Date(b.date) - new Date(a.date));
 
       setAdminCache(cacheKey, {
         allReports,
@@ -4722,6 +4728,8 @@ router.get("/reports", async (req, res) => {
           (r.email && r.email.toLowerCase().includes(q)) ||
           (r.title && r.title.toLowerCase().includes(q)) ||
           (r.verificationCode && r.verificationCode.toLowerCase().includes(q)) ||
+          (r.ticketId && r.ticketId.toLowerCase().includes(q)) ||
+          (r.sessionId && String(r.sessionId).toLowerCase().includes(q)) ||
           (r.id && String(r.id).toLowerCase().includes(q))
         );
       });

@@ -8,6 +8,7 @@ import EvaluatingResultsLoader from "./EvaluatingResultsLoader";
 import ThemeToggle from "./ThemeToggle.jsx";
 import { captureVideoSnapshot } from "../utils/proctoringRecorder";
 import { deduplicatedFetch } from "../utils/apiClient";
+import { getAssessmentTicketId } from "../utils/ticketId";
 import "./proctoredAssessment.css";
 
 // Functional icons from react-icons/lu
@@ -1544,6 +1545,12 @@ export default function ProctoredAssessmentWorkspace({
                       <span className="mz-summary-label">Cutoff (8/10):</span>
                       <span className={`mz-summary-badge ${savedReportData.marksObtained >= 8 ? "pass" : "fail"}`}>
                         {savedReportData.marksObtained >= 8 ? "Cutoff Met (Passed)" : "Cutoff Not Met (<8/10)"}
+                      </span>
+                    </div>
+                    <div className="mz-summary-row">
+                      <span className="mz-summary-label">Assessment Ticket ID:</span>
+                      <span className="mz-summary-value" style={{ fontFamily: "ui-monospace, monospace", color: "#2563eb", fontWeight: 800 }}>
+                        {savedReportData.ticketId || getAssessmentTicketId(savedReportData.resolvedSessionId || savedReportData.sessionId || savedReportData.attemptId)}
                       </span>
                     </div>
                     <div className="mz-summary-row">

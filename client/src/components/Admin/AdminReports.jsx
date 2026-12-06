@@ -28,6 +28,7 @@ import {
 } from "react-icons/lu";
 import { toast } from "react-toastify";
 import AdminPagination from "./AdminPagination.jsx";
+import { getItemTicketId } from "../../utils/ticketId.js";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
 import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient";
 
@@ -1048,6 +1049,9 @@ const AdminReports = () => {
                               }}
                             >
                               {r.title}
+                            </span>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: "#2563eb", fontFamily: "ui-monospace, monospace", display: "block", marginTop: 2 }}>
+                              Ticket: {r.ticketId || getItemTicketId(r)}
                             </span>
                             {isMcq && (
                               <span style={{ fontSize: 11, color: "var(--mz-text-muted)" }}>
