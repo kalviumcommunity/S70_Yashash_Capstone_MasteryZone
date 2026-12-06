@@ -1033,8 +1033,10 @@ export default function CertificationExamWorkspace({
         const token = localStorage.getItem("token") || sessionStorage.getItem("token");
         if (attemptId && token) {
           const snapshot = await captureVideoSnapshot(
-            procScreenVideoRef.current || procCameraVideoRef.current,
-            screenStreamRef.current || cameraStreamRef.current
+            procScreenVideoRef.current,
+            screenStreamRef.current,
+            procCameraVideoRef.current,
+            cameraStreamRef.current
           ).catch(() => ({ captured: false }));
           const res = await fetch(`${API_BASE}/api/certifications/attempt/${attemptId}/proctoring-event`, {
             method: "POST",

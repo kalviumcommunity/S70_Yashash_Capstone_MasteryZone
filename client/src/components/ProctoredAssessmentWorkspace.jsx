@@ -421,8 +421,10 @@ export default function ProctoredAssessmentWorkspace({
 
       // Capture real screenshot from active screen or camera stream at the exact violation moment
       captureVideoSnapshot(
-        examScreenRef.current || examCameraRef.current,
-        streamsRef.current.screenStream || streamsRef.current.cameraStream
+        examScreenRef.current,
+        streamsRef.current.screenStream,
+        examCameraRef.current,
+        streamsRef.current.cameraStream
       ).then((snap) => {
         if (snap?.captured && snap.imageBase64) {
           setViolationsLog((pl) =>

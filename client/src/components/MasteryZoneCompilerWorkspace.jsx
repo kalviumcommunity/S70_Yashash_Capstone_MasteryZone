@@ -1930,8 +1930,10 @@ export default function MasteryZoneCompilerWorkspace({
 
         // Capture genuine violation screenshot only if a live video stream exists
         const snapshot = await captureVideoSnapshot(
-          procScreenRef.current || procCameraRef.current,
-          screenStreamRef.current || cameraStreamRef.current
+          procScreenRef.current,
+          screenStreamRef.current,
+          procCameraRef.current,
+          cameraStreamRef.current
         );
         if (snapshot.captured && snapshot.imageBase64) {
           uploadViolationEvidence({

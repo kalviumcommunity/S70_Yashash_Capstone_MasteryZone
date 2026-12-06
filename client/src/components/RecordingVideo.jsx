@@ -1,5 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useRef, useState } from "react";
-import { LuPlay, LuPause, LuVolume2, LuVolumeX, LuMaximize } from "react-icons/lu";
+import { LuPlay, LuPause, LuVolume2, LuVolumeX, LuMaximize, LuMinimize } from "react-icons/lu";
 import { useRecordingPlayback } from "../utils/recordingMedia";
 
 const formatMediaTime = (sec) => {
@@ -53,6 +53,8 @@ const RecordingVideo = forwardRef(function RecordingVideo(
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(Boolean(videoProps.muted));
+  const [isBuffering, setIsBuffering] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const fallbackDuration = Math.max(0, Number(recording?.durationSeconds || recording?.duration || 0));
 
@@ -140,7 +142,29 @@ const RecordingVideo = forwardRef(function RecordingVideo(
     if (fillLineRef.current) fillLineRef.current.style.width = "0%";
     if (redDotRef.current) redDotRef.current.style.left = "0%";
     setIsPlaying(false);
+    setIsBuffering(Boolean(pb.src));
   }, [pb.src, fallbackDuration]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
+      setIsFullscreen(Boolean(fsEl && (fsEl === containerRef.current || fsEl === internalVideoRef.current)));
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    document.addEventListener("mozfullscreenchange", onFsChange);
+    document.addEventListener("MSFullscreenChange", onFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+      document.removeEventListener("mozfullscreenchange", onFsChange);
+      document.removeEventListener("MSFullscreenChange", onFsChange);
+    };
+  }, []);
 
   const seekFromClientX = useCallback(
     (clientX) => {
@@ -200,10 +224,32 @@ const RecordingVideo = forwardRef(function RecordingVideo(
   const toggleFullscreen = () => {
     const el = containerRef.current || internalVideoRef.current;
     if (!el) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {});
+    const fsEl =
+      document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      document.mozFullScreenElement ||
+      document.msFullscreenElement;
+    if (fsEl) {
+      const exitFn =
+        document.exitFullscreen ||
+        document.webkitExitFullscreen ||
+        document.mozCancelFullScreen ||
+        document.msExitFullscreen;
+      if (exitFn) exitFn.call(document)?.catch?.(() => {});
     } else {
-      el.requestFullscreen?.().catch(() => {});
+      const reqFn =
+        el.requestFullscreen ||
+        el.webkitRequestFullscreen ||
+        el.mozRequestFullScreen ||
+        el.msRequestFullscreen;
+      if (reqFn) {
+        Promise.resolve(reqFn.call(el)).catch(() => {
+          const vid = internalVideoRef.current;
+          if (vid && vid.webkitEnterFullscreen) {
+            try { vid.webkitEnterFullscreen(); } catch {}
+          }
+        });
+      }
     }
   };
 
@@ -293,40 +339,67 @@ const RecordingVideo = forwardRef(function RecordingVideo(
   const recHost = recording?.hostName || recording?.candidateName || "";
 
   return (
-    <div
-      ref={containerRef}
-      style={{
-        position: "relative",
-        width: "100%",
-        background: "#090d16",
-        borderRadius: 12,
-        overflow: "hidden",
-        display: "flex",
-        flexDirection: "column",
-        ...wrapperStyle,
-      }}
-    >
-      <div style={{ position: "relative", width: "100%", background: "#090d16" }}>
+      <div
+        ref={containerRef}
+        style={{
+          position: isFullscreen ? "fixed" : "relative",
+          inset: isFullscreen ? 0 : undefined,
+          width: isFullscreen ? "100vw" : "100%",
+          height: isFullscreen ? "100vh" : undefined,
+          background: "#000000",
+          borderRadius: isFullscreen ? 0 : 12,
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+          zIndex: isFullscreen ? 9999 : undefined,
+          ...wrapperStyle,
+        }}
+      >
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          flex: isFullscreen ? 1 : undefined,
+          minHeight: isFullscreen ? 0 : undefined,
+          display: isFullscreen ? "flex" : "block",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "#000000",
+        }}
+      >
         <video
           ref={setVideoRef}
           src={pb.src}
           controls={false}
           playsInline
-          preload="auto"
+          preload="metadata"
           {...videoProps}
           onClick={controls ? togglePlay : videoProps.onClick}
+          onDoubleClick={controls ? toggleFullscreen : undefined}
           style={{
             width: "100%",
-            height: "100%",
+            height: isFullscreen ? "100%" : "auto",
             objectFit: "contain",
             display: "block",
             cursor: controls ? "pointer" : "default",
-            transform: "translateZ(0)",
-            backfaceVisibility: "hidden",
             ...style,
+            ...(isFullscreen ? { maxHeight: "100%", maxWidth: "100%", height: "100%" } : {}),
           }}
+          onLoadStart={() => setIsBuffering(true)}
+          onWaiting={() => setIsBuffering(true)}
+          onSeeking={() => setIsBuffering(true)}
+          onLoadedData={() => {
+            setIsBuffering(false);
+            syncVisualProgress();
+          }}
+          onCanPlay={() => {
+            setIsBuffering(false);
+            syncVisualProgress();
+          }}
+          onPlaying={() => setIsBuffering(false)}
           onLoadedMetadata={(e) => {
             pb.onLoadedMetadata(e);
+            setIsBuffering(false);
             syncVisualProgress();
             onLoadedMetadata?.(e);
           }}
@@ -334,6 +407,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
             syncVisualProgress();
           }}
           onSeeked={() => {
+            setIsBuffering(false);
             syncVisualProgress();
           }}
           onTimeUpdate={(e) => {
@@ -358,6 +432,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
           }}
           onError={(e) => {
             if (!pb.src) return;
+            setIsBuffering(false);
             onError?.(e);
             pb.onError(e);
           }}
@@ -398,7 +473,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
           )}
         </div>
 
-        {(pb.status === "loading" || pb.isConverting) && (
+        {(pb.status === "loading" || pb.isConverting || isBuffering) && (
           <div
             aria-live="polite"
             style={{
@@ -408,17 +483,20 @@ const RecordingVideo = forwardRef(function RecordingVideo(
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              gap: 10,
+              gap: 12,
               pointerEvents: "none",
-              color: "#cbd5e1",
-              fontSize: 13,
+              color: "#ffffff",
+              fontSize: 13.5,
               fontWeight: 600,
-              background: "rgba(9, 13, 22, 0.45)",
+              background: "rgba(0, 0, 0, 0.45)",
+              zIndex: 6,
             }}
           >
             <span className="mz-rec-video-spinner" />
-            <span>{pb.isConverting ? "Optimizing video for your device…" : "Loading recording…"}</span>
-            <style>{`.mz-rec-video-spinner{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#818cf8;animation:mzRecSpin .8s linear infinite}@keyframes mzRecSpin{to{transform:rotate(360deg)}}`}</style>
+            <span style={{ color: "#ffffff", textShadow: "0 1px 4px rgba(0,0,0,0.6)" }}>
+              {pb.isConverting ? "Optimizing video for playback…" : "Loading recording…"}
+            </span>
+            <style>{`.mz-rec-video-spinner{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,0.28);border-top-color:#ffffff;animation:mzRecSpin .75s linear infinite}@keyframes mzRecSpin{to{transform:rotate(360deg)}}`}</style>
           </div>
         )}
       </div>
@@ -573,7 +651,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
               flexShrink: 0,
             }}
           >
-            <LuMaximize size={14} />
+            {isFullscreen ? <LuMinimize size={14} /> : <LuMaximize size={14} />}
           </button>
         </div>
       )}

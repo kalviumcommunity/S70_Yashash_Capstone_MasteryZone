@@ -290,7 +290,7 @@ async function validateMediaIntegrity(filePath, buffer, expectedDuration = null,
   return inspectMediaBinary(checkBuf, expectedDuration);
 }
 
-const MAX_RECORDING_SIZE = 100 * 1024 * 1024; // 100 MB Limit
+const MAX_RECORDING_SIZE = 500 * 1024 * 1024; // 500 MB Limit for long-format proctoring videos
 
 /**
  * Streams incoming upload payload directly into a secure temporary file on disk.
@@ -396,7 +396,9 @@ function streamUploadToTempFile(req, targetDir, fileName) {
 
       bb.on("file", (name, fileStream, info) => {
         fileFound = true;
-        if (info && info.mimeType) mimeType = info.mimeType;
+        if (info && info.mimeType && String(info.mimeType).toLowerCase().startsWith("video/")) {
+          mimeType = info.mimeType;
+        }
         writeStream = fs.createWriteStream(tempFilePath);
 
         fileStream.on("data", (chunk) => {
@@ -411,6 +413,9 @@ function streamUploadToTempFile(req, targetDir, fileName) {
               writeStream.destroy();
               cleanupTemp();
               return reject({ status: 400, message: "Invalid video media format. Only genuine WebM and MP4 video recordings are supported." });
+            }
+            if (!mimeType || !String(mimeType).toLowerCase().startsWith("video/")) {
+              mimeType = isMp4 ? "video/mp4" : "video/webm";
             }
           }
           if (totalBytes > MAX_RECORDING_SIZE) {
@@ -955,22 +960,26 @@ router.post(
         return res.status(400).json({ error: mediaCheck.error || "Corrupted proctoring media file." });
       }
 
-      const ext = mimeType.includes("mp4") ? "mp4" : "webm";
+      const rawMime = String(req.body?.mimeType || uploadResult.mimeType || "").toLowerCase();
+      const effectiveMimeType = rawMime.startsWith("video/") ? rawMime : "video/webm";
+      const ext = effectiveMimeType.includes("mp4") ? "mp4" : "webm";
       const fileName = `${recordingId}.${ext}`;
       const filePath = path.join(targetDir, fileName);
 
       fs.renameSync(tempFilePath, filePath);
       createdFilePath = filePath;
 
-      // Persist in MongoDB Atlas GridFS for durability across restarts/redeploys
+      // Persist in MongoDB Atlas GridFS asynchronously so upload completes immediately for long-format videos
       try {
         const { saveFileToGridFS } = require("../config/recordingStorage");
-        await saveFileToGridFS(fileName, filePath, {
+        void saveFileToGridFS(fileName, filePath, {
           recordingId,
           proctoringSessionId: sessionId,
           hostUserId: ownerId || reqUserId,
-          mimeType,
+          mimeType: effectiveMimeType,
           durationSeconds: parsedDuration,
+        }).catch((gridErr) => {
+          console.warn("[Proctoring Recording] GridFS backup warning:", gridErr.message);
         });
       } catch (gridErr) {
         console.warn("[Proctoring Recording] GridFS backup warning:", gridErr.message);

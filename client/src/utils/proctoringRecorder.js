@@ -122,7 +122,12 @@ export const collectLiveDeviceTelemetry = ({
  * Captures a real JPEG frame from an active <video> element or MediaStream.
  * Never fabricates a frame if stream is inactive or video dimensions are 0.
  */
-export const captureVideoSnapshot = async (videoElement, fallbackStream = null) => {
+export const captureVideoSnapshot = async (
+  videoElement,
+  fallbackStream = null,
+  secondaryVideoElement = null,
+  secondaryStream = null
+) => {
   try {
     if (videoElement && videoElement.videoWidth > 0 && videoElement.videoHeight > 0 && videoElement.readyState >= 2) {
       const canvas = document.createElement("canvas");
@@ -140,35 +145,70 @@ export const captureVideoSnapshot = async (videoElement, fallbackStream = null) 
 
     if (fallbackStream) {
       const liveTrack = fallbackStream.getVideoTracks?.().find((t) => t.readyState === "live");
-      if (!liveTrack) {
-        return { captured: false, reason: "No live video track available" };
-      }
-      const tempVideo = document.createElement("video");
-      tempVideo.muted = true;
-      tempVideo.playsInline = true;
-      tempVideo.srcObject = new MediaStream([liveTrack]);
-      await tempVideo.play().catch(() => {});
-      await new Promise((r) => setTimeout(r, 120));
-
-      if (tempVideo.videoWidth > 0 && tempVideo.videoHeight > 0) {
-        const canvas = document.createElement("canvas");
-        const maxWidth = 960;
-        const scale = Math.min(1, maxWidth / tempVideo.videoWidth);
-        canvas.width = Math.round(tempVideo.videoWidth * scale);
-        canvas.height = Math.round(tempVideo.videoHeight * scale);
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(tempVideo, 0, 0, canvas.width, canvas.height);
-        tempVideo.srcObject = null;
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-        if (dataUrl && dataUrl.length > 500) {
-          return { captured: true, imageBase64: dataUrl };
+      if (liveTrack) {
+        // Fast hardware frame grab via ImageCapture (works even in backgrounded/hidden tabs)
+        if (typeof window !== "undefined" && typeof window.ImageCapture === "function") {
+          try {
+            const ic = new window.ImageCapture(liveTrack);
+            const bitmap = await ic.grabFrame();
+            if (bitmap && bitmap.width > 0 && bitmap.height > 0) {
+              const canvas = document.createElement("canvas");
+              const maxWidth = 960;
+              const scale = Math.min(1, maxWidth / bitmap.width);
+              canvas.width = Math.round(bitmap.width * scale);
+              canvas.height = Math.round(bitmap.height * scale);
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+              try { bitmap.close?.(); } catch {}
+              const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+              if (dataUrl && dataUrl.length > 500) {
+                return { captured: true, imageBase64: dataUrl };
+              }
+            }
+          } catch {}
         }
+
+        const tempVideo = document.createElement("video");
+        tempVideo.muted = true;
+        tempVideo.playsInline = true;
+        tempVideo.srcObject = new MediaStream([liveTrack]);
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 450);
+          tempVideo.onloadeddata = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          tempVideo.play().catch(() => {});
+        });
+
+        if (tempVideo.videoWidth > 0 && tempVideo.videoHeight > 0) {
+          const canvas = document.createElement("canvas");
+          const maxWidth = 960;
+          const scale = Math.min(1, maxWidth / tempVideo.videoWidth);
+          canvas.width = Math.round(tempVideo.videoWidth * scale);
+          canvas.height = Math.round(tempVideo.videoHeight * scale);
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(tempVideo, 0, 0, canvas.width, canvas.height);
+          tempVideo.srcObject = null;
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+          if (dataUrl && dataUrl.length > 500) {
+            return { captured: true, imageBase64: dataUrl };
+          }
+        }
+        tempVideo.srcObject = null;
       }
-      tempVideo.srcObject = null;
+    }
+
+    // Automatic fallback to secondary source (e.g., camera when screen share is paused/unavailable)
+    if (secondaryVideoElement || secondaryStream) {
+      return await captureVideoSnapshot(secondaryVideoElement, secondaryStream, null, null);
     }
 
     return { captured: false, reason: "Video stream dimensions unavailable at violation timestamp" };
   } catch (err) {
+    if (secondaryVideoElement || secondaryStream) {
+      return await captureVideoSnapshot(secondaryVideoElement, secondaryStream, null, null);
+    }
     return { captured: false, reason: err?.message || "Browser blocked frame capture" };
   }
 };
@@ -290,14 +330,16 @@ export class ProctoringStreamRecorder {
     this.startedAt = new Date();
 
     try {
-      const options = pickedMime ? { mimeType: pickedMime, videoBitsPerSecond: 1800000 } : { videoBitsPerSecond: 1800000 };
+      const options = pickedMime
+        ? { mimeType: pickedMime, videoBitsPerSecond: 550000, audioBitsPerSecond: 48000 }
+        : { videoBitsPerSecond: 550000, audioBitsPerSecond: 48000 };
       this.recorder = new MediaRecorder(combinedStream, options);
       this.recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {
           this.chunks.push(e.data);
         }
       };
-      this.recorder.start(5000);
+      this.recorder.start(3000);
       this.isRecording = true;
 
       await this.updateStatus("recording", {
@@ -353,7 +395,7 @@ export class ProctoringStreamRecorder {
       return null;
     }
 
-    await this.updateStatus("uploading");
+    void this.updateStatus("uploading");
 
     try {
       const token = localStorage.getItem("token");

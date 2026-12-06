@@ -76,6 +76,17 @@ const AdminProctoringAuditDetail = () => {
   };
 
   useEffect(() => {
+    const recStatus = data?.recording?.status;
+    if (recStatus !== "uploading" && recStatus !== "processing" && recStatus !== "recording") {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      fetchSessionDetails();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [data?.recording?.status, sessionId]);
+
+  useEffect(() => {
     if (!sessionId) return;
     fetchSessionDetails();
 
@@ -693,7 +704,14 @@ const AdminProctoringAuditDetail = () => {
             <div style={{ background: "#0f172a", borderRadius: 12, overflow: "hidden", position: "relative" }}>
               <RecordingVideo
                 id="proctoring-video-player"
-                recording={{ url: recording.url, recordingId: recording.recordingId || sessionId }}
+                recording={{
+                  url: recording.url,
+                  recordingId: recording.recordingId || sessionId,
+                  durationSeconds: recording.durationSeconds || session?.durationSeconds || 0,
+                  mimeType: recording.mimeType || "video/webm",
+                  title: session?.assessmentTitle || "Proctoring Stream",
+                  candidateName: session?.candidate?.fullName || "",
+                }}
                 controls
                 playsInline
                 style={{ width: "100%", maxHeight: 520, display: "block" }}
@@ -712,7 +730,7 @@ const AdminProctoringAuditDetail = () => {
                 }}
               >
                 <span>
-                  MIME: <code style={{ color: "#38bdf8" }}>{recording.mimeType || "video/webm"}</code> • Size:{" "}
+                  MIME: <code style={{ color: "#38bdf8" }}>{(recording.mimeType && recording.mimeType.startsWith("video/")) ? recording.mimeType : "video/webm"}</code> • Size:{" "}
                   <strong style={{ color: "#e2e8f0" }}>
                     {recording.fileSize ? `${(recording.fileSize / (1024 * 1024)).toFixed(2)} MB` : "Unknown"}
                   </strong> • Duration:{" "}
