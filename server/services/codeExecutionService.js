@@ -1412,6 +1412,85 @@ function normalizeCodeForRemoteSandbox(lang, code, options = {}) {
   return normalizedCode;
 }
 
+const WANDBOX_COMPILER_MAP = {
+  python: "cpython-3.15.2",
+  py: "cpython-3.15.2",
+  javascript: "nodejs-20.17.0",
+  js: "nodejs-20.17.0",
+  node: "nodejs-20.17.0",
+  cpp: "gcc-13.2.0",
+  "c++": "gcc-13.2.0",
+  c: "gcc-13.2.0-c",
+  java: "openjdk-jdk-22+36",
+};
+
+async function executeViaWandbox(lang, code, stdin = "", timeoutMs = 5000, options = {}) {
+  const normLang = String(lang || "").toLowerCase().trim();
+  const compiler = WANDBOX_COMPILER_MAP[normLang];
+  if (!compiler) return null;
+
+  const startTime = Date.now();
+  const normalizedCode = normalizeCodeForRemoteSandbox(normLang, code, options);
+  const payload = JSON.stringify({
+    code: String(normalizedCode || ""),
+    compiler,
+    stdin: String(stdin || ""),
+  });
+
+  const wandboxUrl = new URL(process.env.WANDBOX_API_URL || "https://wandbox.org/api/compile.json");
+  const resp = await judge0HttpRequest(
+    wandboxUrl,
+    "POST",
+    { "Content-Type": "application/json", Accept: "application/json" },
+    payload,
+    Math.max(timeoutMs + 6000, 12000)
+  );
+
+  if (!resp || typeof resp !== "object") {
+    throw new Error("Wandbox sandbox returned an empty response");
+  }
+
+  const compilerErr = String(resp.compiler_error || "").trim();
+  if (compilerErr && !resp.program_output && String(resp.status) !== "0") {
+    return {
+      output: "",
+      error: compilerErr,
+      duration: Date.now() - startTime,
+      exitCode: 1,
+      isCompileError: true,
+      engine: "Wandbox",
+    };
+  }
+
+  const exitCode = Number.isFinite(Number(resp.status)) ? Number(resp.status) : (resp.signal ? 1 : 0);
+  const stdout = String(resp.program_output || "");
+  const stderr = String(resp.program_error || "");
+  const isTimeout = /killed|time/i.test(String(resp.signal || ""));
+
+  return {
+    output: stdout,
+    error: exitCode !== 0 ? (stderr || compilerErr || (resp.signal ? `Terminated (${resp.signal})` : `Exited with code ${exitCode}`)) : (stderr || null),
+    duration: Date.now() - startTime,
+    exitCode,
+    isTimeout,
+    isRuntimeError: exitCode !== 0 && !isTimeout,
+    engine: "Wandbox",
+  };
+}
+
+async function executeViaRemoteFallback(lang, code, stdin = "", timeoutMs = 5000, options = {}) {
+  try {
+    const wb = await executeViaWandbox(lang, code, stdin, timeoutMs, options);
+    if (wb) return wb;
+  } catch (wbErr) {
+    console.warn("Wandbox remote fallback notice:", wbErr?.message);
+  }
+  if (process.env.PISTON_API_URL) {
+    return await executeViaPiston(lang, code, stdin, timeoutMs, options);
+  }
+  return null;
+}
+
 const PISTON_LANGUAGE_MAP = {
   python: { language: "python", version: "3.10.0", file: "main.py" },
   py: { language: "python", version: "3.10.0", file: "main.py" },
@@ -1987,20 +2066,20 @@ async function executeCode(paramsOrLang, maybeCode, maybeStdin = "", maybeTimeou
           exitCode: 1,
         };
       }
-      // Fallback to remote Piston isolated sandbox if Judge0 is temporarily unavailable
+      // Fallback to remote Wandbox/Piston isolated sandbox if Judge0 is temporarily unavailable
       try {
-        const pistonRes = await executeViaPiston(lang, code, stdin, timeoutMs, {
+        const remoteRes = await executeViaRemoteFallback(lang, code, stdin, timeoutMs, {
           ...options,
           files: Array.isArray(files) && files.length > 0 ? files : options?.files,
         });
-        if (pistonRes) {
+        if (remoteRes) {
           return {
-            ...pistonRes,
-            duration: pistonRes.duration || Date.now() - startTime,
+            ...remoteRes,
+            duration: remoteRes.duration || Date.now() - startTime,
           };
         }
-      } catch (pistonErr) {
-        console.warn("Piston remote fallback notice:", pistonErr?.message);
+      } catch (remoteErr) {
+        console.warn("Remote sandbox fallback notice:", remoteErr?.message);
       }
       if (isPublicUntrustedEnvironment() || !isLocalExecutionPermitted() || (j0Err && j0Err.isConfigError)) {
         return {
@@ -2318,6 +2397,63 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
           duration: 0,
         }));
       }
+
+      // Fallback to remote Wandbox/Piston isolated sandbox for batch test evaluation when Judge0 is unavailable
+      try {
+        const fallbackResults = new Array(testCases.length).fill(null);
+        const firstFallback = await executeViaRemoteFallback(lang, safeCode, testCases[0].input || "", 4000, options);
+        fallbackResults[0] = firstFallback;
+        if (firstFallback && firstFallback.isCompileError) {
+          for (let i = 1; i < testCases.length; i++) {
+            fallbackResults[i] = { ...firstFallback };
+          }
+        } else if (firstFallback && testCases.length > 1) {
+          const CONCURRENCY = 3;
+          for (let offset = 1; offset < testCases.length; offset += CONCURRENCY) {
+            const slice = testCases.slice(offset, offset + CONCURRENCY);
+            const batchRes = await Promise.all(
+              slice.map((tc) => executeViaRemoteFallback(lang, safeCode, tc.input || "", 4000, options))
+            );
+            for (let j = 0; j < batchRes.length; j++) {
+              fallbackResults[offset + j] = batchRes[j];
+            }
+          }
+        }
+        if (fallbackResults.every((r) => r !== null)) {
+          const results = testCases.map((tc, i) => {
+            const res = fallbackResults[i];
+            const actual = (res.output || "").trim().replace(/\r\n/g, "\n");
+            const expected = String(tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected || ""))
+              .trim()
+              .replace(/\r\n/g, "\n");
+            const passed =
+              res.exitCode === 0 &&
+              !res.error &&
+              !res.isTimeout &&
+              !res.isCompileError &&
+              !res.isRuntimeError &&
+              !res.isUnavailable &&
+              validateTestCaseOutput(actual, expected);
+            return {
+              passed,
+              actual,
+              expected,
+              error: res.error || (res.exitCode !== 0 ? (actual || "Runtime error") : ""),
+              duration: res.duration,
+              isTimeout: Boolean(res.isTimeout),
+              isCompileError: Boolean(res.isCompileError),
+              isRuntimeError: Boolean(res.isRuntimeError),
+            };
+          });
+          if (cacheKey && results.length > 0) {
+            batchEvaluationCache.set(cacheKey, results);
+          }
+          return results;
+        }
+      } catch (fbErr) {
+        console.warn("Batch remote fallback notice:", fbErr?.message);
+      }
+
       if (isPublicUntrustedEnvironment() || !isLocalExecutionPermitted() || (j0Err && j0Err.isConfigError)) {
         return testCases.map((tc) => ({
           passed: false,
