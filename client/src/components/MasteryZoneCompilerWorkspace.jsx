@@ -1380,7 +1380,7 @@ export default function MasteryZoneCompilerWorkspace({
   const handleConnectCamera = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+        video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
         audio: true,
       });
       setCameraStream(stream);
@@ -1697,7 +1697,7 @@ export default function MasteryZoneCompilerWorkspace({
 
       // 1. Camera & Mic first (does not cause window blur / screen picker drops)
       const cStream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+        video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
         audio: true,
       });
       setCameraStream(cStream);
@@ -2045,7 +2045,7 @@ export default function MasteryZoneCompilerWorkspace({
       const isCamLive = cStream && cStream.getVideoTracks && cStream.getVideoTracks().some((t) => t.readyState === "live");
       if (!isCamLive) {
         cStream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
           audio: true,
         });
         setCameraStream(cStream);

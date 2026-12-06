@@ -292,6 +292,7 @@ export class ProctoringStreamRecorder {
     this.mimeType = "video/webm";
     this.isRecording = false;
     this.hasUploaded = false;
+    this._canvasCleanup = null;
   }
 
   static pickSupportedMimeType() {
@@ -354,7 +355,63 @@ export class ProctoringStreamRecorder {
       return false;
     }
 
-    const tracks = [videoTrack];
+    let effectiveVideoTrack = videoTrack;
+    if (this.streamType === "camera" && typeof document !== "undefined") {
+      const settings = videoTrack.getSettings?.() || {};
+      const srcW = Number(settings.width || 0);
+      const srcH = Number(settings.height || 0);
+      const isAlreadyHdWidescreen = srcW >= 1280 && srcH >= 720 && Math.abs(srcW / srcH - 16 / 9) < 0.08;
+      if (!isAlreadyHdWidescreen) {
+        try {
+          const targetW = 1920;
+          const targetH = 1080;
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          const hiddenVideo = document.createElement("video");
+          hiddenVideo.muted = true;
+          hiddenVideo.playsInline = true;
+          hiddenVideo.srcObject = new MediaStream([videoTrack]);
+          hiddenVideo.play().catch(() => {});
+
+          let active = true;
+          let rafId = 0;
+          const drawFrame = () => {
+            if (!active) return;
+            const vw = hiddenVideo.videoWidth || srcW || 640;
+            const vh = hiddenVideo.videoHeight || srcH || 480;
+            if (vw > 0 && vh > 0 && ctx) {
+              const scale = Math.max(targetW / vw, targetH / vh);
+              const drawW = vw * scale;
+              const drawH = vh * scale;
+              const dx = (targetW - drawW) / 2;
+              const dy = (targetH - drawH) / 2;
+              ctx.drawImage(hiddenVideo, dx, dy, drawW, drawH);
+            }
+            rafId = requestAnimationFrame(drawFrame);
+          };
+          rafId = requestAnimationFrame(drawFrame);
+
+          const canvasStream = canvas.captureStream(24);
+          const canvasTrack = canvasStream.getVideoTracks()[0];
+          if (canvasTrack) {
+            effectiveVideoTrack = canvasTrack;
+            this._canvasCleanup = () => {
+              active = false;
+              if (rafId) cancelAnimationFrame(rafId);
+              try { canvasTrack.stop(); } catch {}
+              try { hiddenVideo.srcObject = null; } catch {}
+            };
+          } else {
+            active = false;
+            if (rafId) cancelAnimationFrame(rafId);
+          }
+        } catch {}
+      }
+    }
+
+    const tracks = [effectiveVideoTrack];
     const audioTrack =
       micStream?.getAudioTracks?.().find((t) => t.readyState === "live") ||
       (this.streamType === "camera"
@@ -376,9 +433,9 @@ export class ProctoringStreamRecorder {
     this.startedAt = new Date();
 
     try {
-      const options = pickedMime
-        ? { mimeType: pickedMime, videoBitsPerSecond: 550000, audioBitsPerSecond: 48000 }
-        : { videoBitsPerSecond: 550000, audioBitsPerSecond: 48000 };
+    const options = pickedMime
+        ? { mimeType: pickedMime, videoBitsPerSecond: this.streamType === "camera" ? 1200000 : 550000, audioBitsPerSecond: 48000 }
+        : { videoBitsPerSecond: this.streamType === "camera" ? 1200000 : 550000, audioBitsPerSecond: 48000 };
       this.recorder = new MediaRecorder(combinedStream, options);
       this.recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {
@@ -425,6 +482,11 @@ export class ProctoringStreamRecorder {
       }
       setTimeout(resolve, 2500);
     });
+
+    if (this._canvasCleanup) {
+      this._canvasCleanup();
+      this._canvasCleanup = null;
+    }
 
     if (this.chunks.length === 0) {
       await this.updateStatus("failed", {

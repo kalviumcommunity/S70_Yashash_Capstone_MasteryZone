@@ -1049,8 +1049,8 @@ export default function AssessmentSecurityGate({
 
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
           facingMode: "user",
         },
       });

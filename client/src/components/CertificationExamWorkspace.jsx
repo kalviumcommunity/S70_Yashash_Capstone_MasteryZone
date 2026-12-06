@@ -569,7 +569,7 @@ export default function CertificationExamWorkspace({
     try {
       if (!cameraStream) {
         const cStream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
           audio: true,
         });
         setCameraStream(cStream);
@@ -1114,7 +1114,7 @@ export default function CertificationExamWorkspace({
       if (!isCamLive) {
         try {
           cStream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+            video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
             audio: true,
           });
           setCameraStream(cStream);
