@@ -131,13 +131,15 @@ export const captureVideoSnapshot = async (
   try {
     if (videoElement && videoElement.videoWidth > 0 && videoElement.videoHeight > 0 && videoElement.readyState >= 2) {
       const canvas = document.createElement("canvas");
-      const maxWidth = 960;
+      const maxWidth = 1920;
       const scale = Math.min(1, maxWidth / videoElement.videoWidth);
       canvas.width = Math.round(videoElement.videoWidth * scale);
       canvas.height = Math.round(videoElement.videoHeight * scale);
       const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
       if (dataUrl && dataUrl.length > 500) {
         return { captured: true, imageBase64: dataUrl };
       }
@@ -153,14 +155,16 @@ export const captureVideoSnapshot = async (
             const bitmap = await ic.grabFrame();
             if (bitmap && bitmap.width > 0 && bitmap.height > 0) {
               const canvas = document.createElement("canvas");
-              const maxWidth = 960;
+              const maxWidth = 1920;
               const scale = Math.min(1, maxWidth / bitmap.width);
               canvas.width = Math.round(bitmap.width * scale);
               canvas.height = Math.round(bitmap.height * scale);
               const ctx = canvas.getContext("2d");
+              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingQuality = "high";
               ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
               try { bitmap.close?.(); } catch {}
-              const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+              const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
               if (dataUrl && dataUrl.length > 500) {
                 return { captured: true, imageBase64: dataUrl };
               }
@@ -183,14 +187,16 @@ export const captureVideoSnapshot = async (
 
         if (tempVideo.videoWidth > 0 && tempVideo.videoHeight > 0) {
           const canvas = document.createElement("canvas");
-          const maxWidth = 960;
+          const maxWidth = 1920;
           const scale = Math.min(1, maxWidth / tempVideo.videoWidth);
           canvas.width = Math.round(tempVideo.videoWidth * scale);
           canvas.height = Math.round(tempVideo.videoHeight * scale);
           const ctx = canvas.getContext("2d");
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
           ctx.drawImage(tempVideo, 0, 0, canvas.width, canvas.height);
           tempVideo.srcObject = null;
-          const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
           if (dataUrl && dataUrl.length > 500) {
             return { captured: true, imageBase64: dataUrl };
           }

@@ -893,7 +893,7 @@ const AdminProctoringAuditDetail = () => {
                             <img
                               src={evidenceUrl}
                               alt={`Evidence capture for ${v.type}`}
-                              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                              style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
                             />
                             <div
                               style={{
@@ -1369,11 +1369,11 @@ const AdminProctoringAuditDetail = () => {
             cursor: "zoom-out",
           }}
         >
-          <div style={{ maxWidth: "90%", maxHeight: "90%" }}>
+          <div style={{ maxWidth: "94vw", maxHeight: "90vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <img
               src={lightboxImg}
               alt="Violation evidence high resolution"
-              style={{ width: "100%", height: "auto", borderRadius: 8, boxShadow: "0 10px 40px rgba(0,0,0,0.5)" }}
+              style={{ maxWidth: "94vw", maxHeight: "90vh", width: "auto", height: "auto", objectFit: "contain", display: "block", borderRadius: 8, boxShadow: "0 10px 40px rgba(0,0,0,0.5)" }}
             />
           </div>
         </div>
