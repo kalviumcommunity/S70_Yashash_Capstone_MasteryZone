@@ -475,6 +475,34 @@ export default function ProctoredAssessmentWorkspace({
           "PAGE_RELOAD_ATTEMPT",
           "Screen switch or window blur detected. Navigating away from the proctored test environment is prohibited."
         );
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isViolationOverlayOpenRef.current || isReverifyingRef.current) return;
+
+      const target = e.target;
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+
+      const key = e.key || e.code;
+      if (key === "ArrowLeft" || e.keyCode === 37) {
+        e.preventDefault();
+        setCurrentQIndex((prev) => {
+          const nextIdx = Math.max(0, prev - 1);
+          setVisitedQuestions((v) => ({ ...v, [nextIdx]: true }));
+          return nextIdx;
+        });
+      } else if (key === "ArrowRight" || e.keyCode === 39) {
+        e.preventDefault();
+        setCurrentQIndex((prev) => {
+          const maxIdx = Math.max(0, (questions?.length || 1) - 1);
+          const nextIdx = Math.min(maxIdx, prev + 1);
+          setVisitedQuestions((v) => ({ ...v, [nextIdx]: true }));
+          return nextIdx;
+        });
       }
     };
 

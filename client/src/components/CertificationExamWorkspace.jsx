@@ -1276,7 +1276,7 @@ export default function CertificationExamWorkspace({
       }
     };
 
-    // 3. Intercept reload shortcut keys (F5, Ctrl+R, Cmd+R)
+    // 3. Intercept reload shortcut keys (F5, Ctrl+R, Cmd+R) and support ArrowLeft / ArrowRight navigation
     const handleKeyDown = (e) => {
       if (isSubmittedRef.current || isTerminated) return;
       if (
@@ -1289,6 +1289,33 @@ export default function CertificationExamWorkspace({
           "PAGE_RELOAD_ATTEMPT",
           "Screen switch or window blur detected. Navigating away from the proctored test environment is prohibited."
         );
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isFinalizingRef.current || showConfirmModalRef.current || isRecoveryModalOpenRef.current || isReverifyingRef.current) {
+        return;
+      }
+
+      const target = e.target;
+      const tag = target?.tagName?.toUpperCase();
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable ||
+        (typeof target?.closest === "function" && target.closest(".monaco-editor"))
+      ) {
+        return;
+      }
+
+      const key = e.key || e.code;
+      if (key === "ArrowLeft" || e.keyCode === 37) {
+        e.preventDefault();
+        setCurrentQuestionIndex((prev) => Math.max(0, prev - 1));
+      } else if (key === "ArrowRight" || e.keyCode === 39) {
+        e.preventDefault();
+        setCurrentQuestionIndex((prev) => Math.min(21, prev + 1));
       }
     };
 
