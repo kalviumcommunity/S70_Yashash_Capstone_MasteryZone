@@ -325,28 +325,18 @@ async function evaluateFullProject(project, rawFiles) {
         });
       }
     } else {
+      const rawResults = await Promise.all(
+        testCases.map((tc) => sandbox.runInput(tc.input))
+      );
+
       for (let i = 0; i < testCases.length; i++) {
         const tc = testCases[i];
+        const res = rawResults[i] || { output: "", error: "No execution result", exitCode: 1 };
 
-        if (runtimeUnavailableError || runtimeCompileError) {
-          testResults.push({
-            testIndex: i + 1,
-            name: tc.name,
-            input: tc.isHidden ? "[Hidden Edge-Case Input]" : tc.input,
-            expectedOutput: tc.isHidden ? "[Hidden Expected Output]" : (tc.expectedOutput || "").trim(),
-            actualOutput: "",
-            passed: false,
-            durationMs: 0,
-            isHidden: Boolean(tc.isHidden),
-            isEdgeCase: Boolean(tc.isEdgeCase),
-            error: runtimeUnavailableError || runtimeCompileError,
-          });
-          continue;
-        }
-
-        const res = await sandbox.runInput(tc.input);
         if (res.isUnavailable) {
-          runtimeUnavailableError = res.error || "Isolated execution sandbox (Judge0) is temporarily unavailable.";
+          if (!runtimeUnavailableError) {
+            runtimeUnavailableError = res.error || "Isolated execution sandbox is temporarily unavailable.";
+          }
           testResults.push({
             testIndex: i + 1,
             name: tc.name,
@@ -361,7 +351,7 @@ async function evaluateFullProject(project, rawFiles) {
           });
           continue;
         }
-        if (res.isCompileError) {
+        if (res.isCompileError && !runtimeCompileError) {
           runtimeCompileError = res.error || "Compilation Error";
         }
 
