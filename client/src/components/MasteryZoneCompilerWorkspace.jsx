@@ -463,8 +463,8 @@ export default function MasteryZoneCompilerWorkspace({
           if (data.attemptsCount !== undefined) setAttemptsCount(data.attemptsCount);
           if (data.bestScore !== undefined) setBestScore(data.bestScore);
 
-          // Restore Report Ready screen if assignment was already completed/submitted
-          if (!isRetakeRequested && (data.exercisePassed || (data.bestScore !== undefined && data.bestScore >= 80))) {
+          // Restore Report Ready screen ONLY for explicit assignment mode (never hijack Challenges or fresh retakes)
+          if (isAssignment && !isRetakeRequested && (data.exercisePassed || (data.bestScore !== undefined && data.bestScore >= 80))) {
             const attempts = Array.isArray(data.attempts) ? data.attempts : [];
             const lastAttempt = attempts.slice(-1)[0] || {};
             const scoreVal = (data.bestScore != null && data.bestScore > 0)
@@ -474,7 +474,7 @@ export default function MasteryZoneCompilerWorkspace({
                   : 100);
             const totalTests = lastAttempt.totalTests || 10;
             const passedTests = lastAttempt.passedTests !== undefined ? lastAttempt.passedTests : Math.round((scoreVal / 100) * totalTests);
-            const sid = data.sessionId || data.latestSessionId || lastAttempt.sessionId || localStorage.getItem(`mz_report_sid_${questionId}`) || localStorage.getItem("mz_last_assessment_report_sid");
+            const sid = data.sessionId || data.latestSessionId || lastAttempt.sessionId || (questionId ? localStorage.getItem(`mz_report_sid_${questionId}`) : null);
 
             setSubmissionSummary({
               score: scoreVal,
@@ -487,6 +487,7 @@ export default function MasteryZoneCompilerWorkspace({
               submittedAt: lastAttempt.timestamp || new Date().toISOString(),
             });
             if (sid) setSubmissionReportSid(sid);
+            setIsFreshSubmission(false);
             setSubmissionFlowStage("ready");
             setIsSubmittedReadOnly(true);
           }
@@ -495,9 +496,9 @@ export default function MasteryZoneCompilerWorkspace({
       .catch(() => {});
   }, [historyUrl, questionId, isRetakeRequested]);
 
-  // Restore Report Ready screen from initialHistory if passed via props
+  // Restore Report Ready screen from initialHistory ONLY for explicit assignment mode (never hijack Challenges)
   useEffect(() => {
-    if (!initialHistory || isRetakeRequested) return;
+    if (!initialHistory || !isAssignment || isRetakeRequested) return;
     if (initialHistory.exercisePassed || (initialHistory.bestScore !== undefined && initialHistory.bestScore >= 80)) {
       const attempts = Array.isArray(initialHistory.attempts) ? initialHistory.attempts : [];
       const lastAttempt = attempts.slice(-1)[0] || {};
@@ -508,7 +509,7 @@ export default function MasteryZoneCompilerWorkspace({
             : 100);
       const totalTests = lastAttempt.totalTests || 10;
       const passedTests = lastAttempt.passedTests !== undefined ? lastAttempt.passedTests : Math.round((scoreVal / 100) * totalTests);
-      const sid = initialHistory.sessionId || initialHistory.latestSessionId || lastAttempt.sessionId || localStorage.getItem(`mz_report_sid_${questionId}`) || localStorage.getItem("mz_last_assessment_report_sid");
+      const sid = initialHistory.sessionId || initialHistory.latestSessionId || lastAttempt.sessionId || (questionId ? localStorage.getItem(`mz_report_sid_${questionId}`) : null);
 
       setSubmissionSummary({
         score: scoreVal,
@@ -521,10 +522,11 @@ export default function MasteryZoneCompilerWorkspace({
         submittedAt: lastAttempt.timestamp || new Date().toISOString(),
       });
       if (sid) setSubmissionReportSid(sid);
+      setIsFreshSubmission(false);
       setSubmissionFlowStage("ready");
       setIsSubmittedReadOnly(true);
     }
-  }, [initialHistory, questionId]);
+  }, [initialHistory, questionId, isAssignment, isRetakeRequested]);
 
   // Actual test cases: all test cases visible with input & expected output (solutions)
   const effectiveTestCases = useMemo(() => {
@@ -1205,6 +1207,7 @@ export default function MasteryZoneCompilerWorkspace({
   const [isSubmittedReadOnly, setIsSubmittedReadOnly] = useState(false);
   const [submissionSuccessData, setSubmissionSuccessData] = useState(null);
   const [submissionFlowStage, setSubmissionFlowStage] = useState(null); // null | "preparing" | "ready" | "error"
+  const [isFreshSubmission, setIsFreshSubmission] = useState(false);
   const [submissionSummary, setSubmissionSummary] = useState(null);
   const [submissionReportSid, setSubmissionReportSid] = useState(null);
   const [submissionError, setSubmissionError] = useState(null);
@@ -1632,7 +1635,15 @@ export default function MasteryZoneCompilerWorkspace({
         }
 
         setProctoredSessionId(routeSessionId);
-        setProctoringStage("active");
+        setSubmissionFlowStage(null);
+    setIsFreshSubmission(false);
+    setIsSubmittedReadOnly(false);
+    isSubmittedRef.current = false;
+    setIsSubmitting(false);
+    setSubmissionSuccessData(null);
+    setSubmissionReportSid(null);
+    setSubmissionSummary(null);
+    setProctoringStage("active");
 
         // Broadcast to supervisor gate tab
         try {
@@ -1775,6 +1786,14 @@ export default function MasteryZoneCompilerWorkspace({
         localStorage.setItem("mz_active_proctored_session", gateData.sessionId);
       } catch {}
     }
+    setSubmissionFlowStage(null);
+    setIsFreshSubmission(false);
+    setIsSubmittedReadOnly(false);
+    isSubmittedRef.current = false;
+    setIsSubmitting(false);
+    setSubmissionSuccessData(null);
+    setSubmissionReportSid(null);
+    setSubmissionSummary(null);
     setProctoringStage("active");
 
     // Immediately play streams on workspace video preview elements
@@ -3083,10 +3102,10 @@ export default function MasteryZoneCompilerWorkspace({
         testResults: submittedTestResults,
       };
 
-      // Save report summary permanently to localStorage for instantaneous 0ms retrieval
+      // Save report summary strictly scoped to this user & question (never use global cross-attempt fallback)
       try {
         localStorage.removeItem("mz_assessment_reports");
-        localStorage.setItem("mz_last_assessment_report_sid", finalSid);
+        localStorage.removeItem("mz_last_assessment_report_sid");
         if (questionId) localStorage.setItem(`mz_report_sid_${questionId}`, finalSid);
         const rawUser = localStorage.getItem("user");
         let uId = "";
@@ -3211,12 +3230,13 @@ export default function MasteryZoneCompilerWorkspace({
         passedTests: finalPassed,
         totalTests: totalTestsCount,
       });
+      setIsFreshSubmission(true);
       setSubmissionFlowStage("ready");
       setIsSubmittedReadOnly(true);
       return;
     } catch (err) {
       toast.error(`Submission evaluated with note: ${err.message}`);
-      const fallbackSid = sid || proctoredSessionId || routeSessionId || localStorage.getItem("mz_last_assessment_report_sid") || `sub_${(questionId || problemData?.id || "assignment").replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now()}`;
+      const fallbackSid = sid || proctoredSessionId || routeSessionId || `sub_${(questionId || problemData?.id || "assignment").replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now()}`;
       setSubmissionReportSid(fallbackSid);
       setSubmissionError(err.message || "Failed to evaluate submission");
       setSubmissionFlowStage("error");
@@ -3369,7 +3389,7 @@ export default function MasteryZoneCompilerWorkspace({
       attemptNumber: attemptsCount || initialHistory?.attemptsCount || (historyList.length || 1),
       submittedAt: lastAttempt?.timestamp || new Date().toISOString(),
     };
-    const reportSid = submissionReportSid || proctoredSessionId || routeSessionId || submissionSuccessData?.sessionId || initialHistory?.sessionId || initialHistory?.latestSessionId || lastAttempt?.sessionId || (questionId ? localStorage.getItem(`mz_report_sid_${questionId}`) : null) || localStorage.getItem("mz_last_assessment_report_sid") || `sub_${(questionId || problemData?.id || "assignment").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+    const reportSid = submissionReportSid || proctoredSessionId || routeSessionId || submissionSuccessData?.sessionId || initialHistory?.sessionId || initialHistory?.latestSessionId || lastAttempt?.sessionId || (questionId ? localStorage.getItem(`mz_report_sid_${questionId}`) : null) || `sub_${(questionId || problemData?.id || "assignment").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 
     return (
       <AssessmentSubmissionFlow
@@ -3379,7 +3399,7 @@ export default function MasteryZoneCompilerWorkspace({
         summary={summaryData}
         sessionId={reportSid}
         reportUrl={`/assessment-report/${reportSid}`}
-        autoNavigate={true}
+        autoNavigate={isFreshSubmission}
         onViewReport={() => {
           setIsNavigatingToReport(true);
           navigate(`/assessment-report/${reportSid}`, { replace: true });
@@ -5329,7 +5349,6 @@ export default function MasteryZoneCompilerWorkspace({
                 routeSessionId ||
                 submissionSuccessData?.sessionId ||
                 (questionId ? localStorage.getItem(`mz_report_sid_${questionId}`) : null) ||
-                localStorage.getItem("mz_last_assessment_report_sid") ||
                 initialHistory?.sessionId ||
                 initialHistory?.latestSessionId ||
                 (submissionSuccessData?.reportUrl ? submissionSuccessData.reportUrl.replace("/assessment-report/", "") : null) ||
