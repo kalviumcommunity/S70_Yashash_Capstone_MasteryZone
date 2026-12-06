@@ -345,8 +345,13 @@ export default function ProctoredAssessmentWorkspace({
         }
       }
     } catch {}
+    setCameraActive(false);
+    setMicActive(false);
+    setScreenShareActive(false);
     setFullscreenActive(false);
   }, []);
+
+  const releaseAllMedia = cleanUpMediaStreams;
 
   // Component unmount ONLY
   useEffect(() => {
@@ -438,13 +443,13 @@ export default function ProctoredAssessmentWorkspace({
         if (next >= 5) {
           setIsTerminated(true);
           setIsViolationOverlayOpen(true);
-          releaseAllMedia();
+          cleanUpMediaStreams();
           toast.error("All 5 proctoring violation chances exhausted! Submitting exam now...");
           setTimeout(() => {
             if (handleSubmitExamRef.current) {
-              handleSubmitExamRef.current();
+              handleSubmitExamRef.current({ autoRedirect: true });
             }
-          }, 800);
+          }, 300);
         } else {
           setIsViolationOverlayOpen(true);
           toast.warn(`Proctoring alert: ${detail} (Violation ${next}/5)`);
@@ -775,21 +780,20 @@ export default function ProctoredAssessmentWorkspace({
   // -------------------------------------------------------------
   // SUBMISSION & RESULTS EVALUATION
   // -------------------------------------------------------------
-  const handleSubmitExam = async () => {
+  const handleSubmitExam = async (submitOpts = {}) => {
+    const autoRedirect = Boolean(submitOpts && submitOpts.autoRedirect);
     if (isSubmitting) return;
     setIsSubmitting(true);
     setIsConfirmSubmitOpen(false);
     isSubmittedRef.current = true;
     if (examTimerRef.current) clearInterval(examTimerRef.current);
 
-    // Immediately release camera, mic, screen share, and exit fullscreen
-    releaseAllMedia();
-
     // Immediately transition screen to results loading animation (no old exam visible)
     setStage("results_loading");
     setEvaluatingState("evaluating");
     setEvaluatingError(null);
 
+    // Immediately release camera, mic, screen share, and exit fullscreen
     cleanUpMediaStreams();
 
     const token = localStorage.getItem("token");
@@ -976,7 +980,8 @@ export default function ProctoredAssessmentWorkspace({
         timeSpentSeconds: timeSpent,
       });
       setEvaluatingState("report_ready");
-      if (resolvedSessionId) {
+      setIsSubmitting(false);
+      if (autoRedirect && resolvedSessionId) {
         navigate(`/assessment-report/${resolvedSessionId}`, {
           replace: true,
           state: { report: data.report || localRecord },
