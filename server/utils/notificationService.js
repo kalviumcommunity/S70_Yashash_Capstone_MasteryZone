@@ -88,16 +88,11 @@ async function pushNotification(
     }
     recentNotificationsCache.set(dedupKey, { timestamp: now, doc });
 
-    const unreadCount = await Notification.countDocuments({
-      userId: userObjId,
-      isRead: false,
-    });
-
+    // Emit immediately over Socket.IO without blocking on an extra countDocuments round-trip
     const io = resolveIo(ioOrApp);
     if (io) {
       io.to(`user_${userObjId.toString()}`).emit("new_notification", {
         notification: doc.toObject(),
-        unreadCount,
       });
     }
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { AdminTableSkeletonRows } from "./AdminSyncLoader.jsx";
 import { useSearchParams } from "react-router-dom";
 import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient";
 import {
@@ -576,6 +577,18 @@ const AdminHelpSupport = () => {
 
   const handleUpdateStatusOnly = async (statusToSet) => {
     if (!activeTicket) return;
+    const prevTicket = activeTicket;
+    const prevTickets = tickets;
+    const prevStatus = newStatus;
+
+    // Optimistically switch status immediately
+    setNewStatus(statusToSet);
+    const optimisticTicket = { ...activeTicket, status: statusToSet };
+    setActiveTicket(optimisticTicket);
+    setTickets((prev) =>
+      prev.map((t) => (t.ticketId === activeTicket.ticketId ? optimisticTicket : t))
+    );
+
     try {
       const token = localStorage.getItem("token");
       const res = await fetch(`${API_BASE}/api/support/admin/tickets/${activeTicket.ticketId}/status`, {
@@ -601,9 +614,15 @@ const AdminHelpSupport = () => {
         );
         fetchTickets(true);
       } else {
+        setNewStatus(prevStatus);
+        setActiveTicket(prevTicket);
+        setTickets(prevTickets);
         toast.error(data.message || "Failed to update status.");
       }
     } catch (err) {
+      setNewStatus(prevStatus);
+      setActiveTicket(prevTicket);
+      setTickets(prevTickets);
       console.error("Status update error:", err);
       toast.error("Network error while updating status.");
     }
@@ -1148,9 +1167,17 @@ const AdminHelpSupport = () => {
         }}
       >
         {loading ? (
-          <div style={{ textAlign: "center", padding: "60px 20px", color: "var(--mz-text-subtle)" }}>
-            <LuRefreshCw className="animate-spin" style={{ width: 28, height: 28, margin: "0 auto 10px" }} />
-            <div>Loading verified student tickets...</div>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+              <tbody>
+                <AdminTableSkeletonRows
+                  colSpan={6}
+                  rows={5}
+                  title="Syncing Support Tickets..."
+                  subtitle="Loading verified student help & support requests"
+                />
+              </tbody>
+            </table>
           </div>
         ) : filteredTickets.length === 0 ? (
           <div style={{ textAlign: "center", padding: "60px 20px", color: "var(--mz-text-muted)" }}>

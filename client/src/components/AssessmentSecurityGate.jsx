@@ -1067,16 +1067,6 @@ export default function AssessmentSecurityGate({
       };
 
       const settings = videoTrack.getSettings ? videoTrack.getSettings() : {};
-      let permState = "Granted";
-      if (navigator.permissions?.query) {
-        try {
-          const p = await navigator.permissions.query({ name: "camera" });
-          if (p?.state) {
-            permState = p.state.charAt(0).toUpperCase() + p.state.slice(1);
-          }
-        } catch {}
-      }
-
       const resolution =
         settings.width && settings.height ? `${settings.width}×${settings.height}` : null;
 
@@ -1085,7 +1075,7 @@ export default function AssessmentSecurityGate({
       setCameraActive(true);
       setCameraMeta({
         deviceLabel: sanitizeBrowserDeviceLabel(videoTrack.label, "Available"),
-        permission: permState,
+        permission: "Granted",
         resolution,
         status: "Connected",
         verifiedAt: formatVerificationTimestamp(),
@@ -1093,6 +1083,15 @@ export default function AssessmentSecurityGate({
 
       triggerSignalRestoration("camera", setCameraPhase);
       toast.success("Webcam connected and verified!", { toastId: "cam_ok" });
+
+      if (navigator.permissions?.query) {
+        navigator.permissions.query({ name: "camera" }).then((p) => {
+          if (p?.state) {
+            const permState = p.state.charAt(0).toUpperCase() + p.state.slice(1);
+            setCameraMeta((prev) => ({ ...prev, permission: permState }));
+          }
+        }).catch(() => {});
+      }
     } catch (err) {
       const msg = describeMediaPermissionError(err, "Camera");
       resetCameraState(msg);
@@ -1147,12 +1146,12 @@ export default function AssessmentSecurityGate({
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         if (audioContextRef.current && audioContextRef.current.state !== "closed") {
-          await audioContextRef.current.close().catch(() => {});
+          audioContextRef.current.close().catch(() => {});
         }
 
         const audioCtx = new AudioCtx();
         if (audioCtx.state === "suspended") {
-          await audioCtx.resume().catch(() => {});
+          audioCtx.resume().catch(() => {});
         }
         audioContextRef.current = audioCtx;
         const source = audioCtx.createMediaStreamSource(stream);
@@ -1359,12 +1358,25 @@ export default function AssessmentSecurityGate({
       const token = localStorage.getItem("token") || sessionStorage.getItem("token");
       let sid = launchedSessionId;
 
-      // Only invoke backend coding proctored session APIs if explicit coding problem metadata exists
+      if (!getActiveFullscreenElement()) {
+        try {
+          if (document.documentElement.requestFullscreen) {
+            await document.documentElement.requestFullscreen();
+          } else if (document.documentElement.webkitRequestFullscreen) {
+            await document.documentElement.webkitRequestFullscreen();
+          }
+        } catch {}
+      }
+
+      // Only invoke backend coding proctored session APIs if explicit coding problem metadata exists (bounded 1800ms timeout)
       const hasCodingProblem = Boolean(questionId || problemData?.id);
       if (hasCodingProblem) {
+        const controller = new AbortController();
+        const abortTimer = setTimeout(() => controller.abort(), 1800);
         try {
           const initRes = await fetch(`${API_BASE}/api/coding/proctored-session/init`, {
             method: "POST",
+            signal: controller.signal,
             headers: {
               "Content-Type": "application/json",
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -1392,22 +1404,14 @@ export default function AssessmentSecurityGate({
           }
         } catch (e) {
           console.warn("Coding proctored session init note:", e.message);
+        } finally {
+          clearTimeout(abortTimer);
         }
       }
 
       if (!sid) {
         sid = `mz_proc_${Date.now()}`;
         setLaunchedSessionId(sid);
-      }
-
-      if (!getActiveFullscreenElement()) {
-        try {
-          if (document.documentElement.requestFullscreen) {
-            await document.documentElement.requestFullscreen();
-          } else if (document.documentElement.webkitRequestFullscreen) {
-            await document.documentElement.webkitRequestFullscreen();
-          }
-        } catch {}
       }
 
       if (onStartAssessment) {

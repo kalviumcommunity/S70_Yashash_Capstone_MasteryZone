@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { AdminTableSkeletonRows } from "./AdminSyncLoader.jsx";
 import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient";
 import {
   LuSettings,
@@ -378,6 +379,11 @@ const AdminSettings = () => {
       return;
     }
 
+    const previousAdmins = adminsList;
+    setAdminsList((prev) =>
+      prev.map((a) => (a._id === admin._id ? { ...a, isSuspended: !a.isSuspended } : a))
+    );
+
     try {
       const token = localStorage.getItem("token");
       const res = await fetch(`${API_BASE}/api/admin/admins/${admin._id}/status`, {
@@ -387,13 +393,16 @@ const AdminSettings = () => {
 
       const json = await res.json();
       if (res.ok && json.success) {
+        invalidateCachePattern("/api/admin");
         toast.success(json.message);
         fetchAdmins();
         fetchSettingsAndAudit();
       } else {
+        setAdminsList(previousAdmins);
         toast.error(json.message || "Failed to update administrator status");
       }
     } catch (err) {
+      setAdminsList(previousAdmins);
       toast.error("Error toggling administrator status");
     }
   };
@@ -450,6 +459,9 @@ const AdminSettings = () => {
       return;
     }
 
+    const previousAdmins = adminsList;
+    setAdminsList((prev) => prev.filter((a) => a._id !== admin._id));
+
     try {
       const token = localStorage.getItem("token");
       const res = await fetch(`${API_BASE}/api/admin/admins/${admin._id}`, {
@@ -459,13 +471,16 @@ const AdminSettings = () => {
 
       const json = await res.json();
       if (res.ok && json.success) {
+        invalidateCachePattern("/api/admin");
         toast.success(json.message);
         fetchAdmins();
         fetchSettingsAndAudit();
       } else {
+        setAdminsList(previousAdmins);
         toast.error(json.message || "Failed to remove administrator");
       }
     } catch (err) {
+      setAdminsList(previousAdmins);
       toast.error("Error removing administrator");
     }
   };
@@ -1033,10 +1048,17 @@ const AdminSettings = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {adminsList.length === 0 ? (
+                      {loadingAdmins && adminsList.length === 0 ? (
+                        <AdminTableSkeletonRows
+                          colSpan={6}
+                          rows={3}
+                          title="Syncing Administrators..."
+                          subtitle="Fetching registered admin accounts and permissions"
+                        />
+                      ) : adminsList.length === 0 ? (
                         <tr>
                           <td colSpan="6" style={{ textAlign: "center", padding: "40px 0", color: "var(--mz-text-subtle)" }}>
-                            {loadingAdmins ? "Loading administrators..." : "No administrators registered yet."}
+                            No administrators registered yet.
                           </td>
                         </tr>
                       ) : (

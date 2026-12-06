@@ -6,6 +6,7 @@ import useNavigationLock from "../hooks/useNavigationLock";
 import MasteryZoneGlobalLoader from "./MasteryZoneGlobalLoader";
 import EvaluatingResultsLoader from "./EvaluatingResultsLoader";
 import ThemeToggle from "./ThemeToggle.jsx";
+import { captureVideoSnapshot } from "../utils/proctoringRecorder";
 import "./proctoredAssessment.css";
 
 // Functional icons from react-icons/lu
@@ -402,10 +403,30 @@ export default function ProctoredAssessmentWorkspace({
       const now = new Date();
       setRecoveryTimestamp(now);
 
+      const eventId = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const entry = {
-        type: detail || type,
-        timestamp: now.toLocaleTimeString(),
+        eventId,
+        type: type || "PROCTORING_VIOLATION",
+        detail: detail || type,
+        severity: "warning",
+        timestamp: now.toISOString(),
       };
+
+      // Capture real screenshot from active screen or camera stream at the exact violation moment
+      captureVideoSnapshot(
+        examScreenRef.current || examCameraRef.current,
+        streamsRef.current.screenStream || streamsRef.current.cameraStream
+      ).then((snap) => {
+        if (snap?.captured && snap.imageBase64) {
+          setViolationsLog((pl) =>
+            pl.map((item) =>
+              item.eventId === eventId
+                ? { ...item, screenshotBase64: snap.imageBase64, screenshotCaptured: true }
+                : item
+            )
+          );
+        }
+      }).catch(() => {});
 
       setViolationsCount((prev) => {
         const next = prev + 1;

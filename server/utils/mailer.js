@@ -2931,6 +2931,87 @@ async function sendMainAdminOtpEmail({ toEmail, otp, expiresMinutes = 10, req = 
 /**
  * Dispatches welcome email with initial temporary credentials to newly created Administrator
  */
+async function sendAdminTemporaryPasswordEmail({ to, candidateName, tempPassword, req = null }) {
+  try {
+    const escapeHtml = (val) =>
+      String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+    const clientUrl = getClientBaseUrl(req);
+    const loginUrl = `${clientUrl}/login`;
+    const safeName = escapeHtml(candidateName || "Learner");
+    const safeEmail = escapeHtml(to);
+    const safeTempPassword = escapeHtml(tempPassword);
+
+    const buttonHtml = renderBulletproofButton({
+      url: loginUrl,
+      label: "Sign In & Change Password",
+      gradient: "linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)",
+      bgColor: "#4f46e5",
+      showDirectLink: true,
+    });
+
+    const contentHtml = `
+      <div style="padding: 16px 0;">
+        <h2 style="margin: 0 0 12px; font-size: 20px; font-weight: 800; color: #0f172a;">
+          Temporary Password Set by Administrator
+        </h2>
+        <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #334155;">
+          Hello <strong>${safeName}</strong>,<br/>
+          An administrator has set a temporary password for your <strong>MasteryZone</strong> account (<strong>${safeEmail}</strong>).
+        </p>
+
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin-bottom: 20px;">
+          <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+            <tr>
+              <td style="padding: 6px 0; color: #64748b; font-weight: 600;">Account Email:</td>
+              <td style="padding: 6px 0; color: #0f172a; font-weight: 700; text-align: right;">${safeEmail}</td>
+            </tr>
+            <tr>
+              <td style="padding: 6px 0; color: #64748b; font-weight: 600;">Temporary Password:</td>
+              <td style="padding: 6px 0; text-align: right;">
+                <code style="background: #ede9fe; color: #5b21b6; padding: 4px 8px; border-radius: 6px; font-weight: 800; font-size: 14px;">${safeTempPassword}</code>
+              </td>
+            </tr>
+          </table>
+        </div>
+
+        <div style="padding: 12px 16px; background: #fef2f2; border-radius: 8px; border: 1px solid #fecaca; color: #991b1b; font-size: 12.5px; margin-bottom: 22px;">
+          ⚠️ <strong>Action Required Within 24 Hours:</strong> Please sign in using this temporary password and change your password within <strong>24 hours</strong> to keep your account secure.
+        </div>
+
+        ${buttonHtml}
+      </div>
+    `;
+
+    const html = wrapHtmlEmail({
+      title: "Temporary Password Issued",
+      preheader: "An administrator set a temporary password for your MasteryZone account. Change it within 24 hours.",
+      badgeText: "🔑 Temporary Password Issued",
+      badgeColor: "#4f46e5",
+      badgeBg: "#eef2ff",
+      contentHtml,
+    });
+
+    const mailOptions = {
+      from: getSenderAddress("Mastery Zone Security"),
+      to,
+      subject: "[MasteryZone] Temporary Password Set — Please Change Within 24 Hours",
+      html,
+    };
+
+    return await sendMailWithRetry(mailOptions, 1, { emailType: "admin_temp_password", bypassSettings: true });
+  } catch (err) {
+    const diag = diagnoseSmtpError(err);
+    console.error("sendAdminTemporaryPasswordEmail error:", err.message);
+    return { success: false, status: "failed", errorCode: diag.code, message: diag.message };
+  }
+}
+
 async function sendNewAdminWelcomeEmail({ adminEmail, adminName, tempPassword, permissions = [], loginUrl = null, req = null }) {
   try {
     const clientUrl = getClientBaseUrl(req);
@@ -3178,6 +3259,7 @@ async function sendSupportTicketResponseEmail({
   adminResponse,
   status = "In Progress",
   respondedBy = "MasteryZone Support Team",
+  attachments = [],
   ticketUrl = null,
   req = null,
 }) {
@@ -3241,8 +3323,21 @@ async function sendSupportTicketResponseEmail({
 
           <div style="margin-top: 16px; padding: 14px 16px; background: #f8fafc; border-left: 4px solid #4f46e5; border-radius: 6px; font-size: 13.5px; color: #1e293b; line-height: 1.6;">
             <strong>Administrator Message:</strong><br/>
-            ${(adminResponse || "").replace(/\n/g, "<br/>")}
+            ${adminResponse ? String(adminResponse).replace(/\n/g, "<br/>") : "<em>Administrator shared file attachment(s) on your ticket.</em>"}
           </div>
+          ${Array.isArray(attachments) && attachments.length > 0 ? `
+          <div style="margin-top: 14px; padding: 12px 16px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; font-size: 13px; color: #1e293b;">
+            <strong style="color: #3730a3;">📎 Attached Files (${attachments.length}):</strong>
+            <ul style="margin: 8px 0 0; padding-left: 18px; color: #334155;">
+              ${attachments.map((att) => {
+                const name = String(att.originalName || att.fileName || "Attachment").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                const kb = att.fileSize ? ` (${Math.max(1, Math.round(att.fileSize / 1024))} KB)` : "";
+                return `<li style="margin-bottom: 4px;"><strong>${name}</strong>${kb}</li>`;
+              }).join("")}
+            </ul>
+            <div style="margin-top: 8px; font-size: 12px; color: #475569;">Open your ticket below to view or download these attachments.</div>
+          </div>
+          ` : ""}
         </div>
 
         ${buttonHtml}
@@ -3265,7 +3360,12 @@ async function sendSupportTicketResponseEmail({
       html,
     };
 
-    return await sendMailWithRetry(mailOptions, 1, { emailType: "ticket_response", recordId: ticketId });
+    return await sendMailWithRetry(mailOptions, 1, {
+      emailType: "ticket_response",
+      recordId: ticketId,
+      bypassDedup: true,
+      bypassSettings: true,
+    });
   } catch (err) {
     const diag = diagnoseSmtpError(err);
     console.error("sendSupportTicketResponseEmail error:", err.message);
@@ -3973,6 +4073,7 @@ module.exports = {
   sendSubmissionEvaluationEmail,
   sendMainAdminOtpEmail,
   sendNewAdminWelcomeEmail,
+  sendAdminTemporaryPasswordEmail,
   sendAdminPasswordChangedEmail,
   sendSupportTicketSubmittedEmail,
   sendSupportTicketResponseEmail,

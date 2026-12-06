@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { AdminCardGridSkeleton } from "./AdminSyncLoader.jsx";
 import {
   LuVideo,
   LuPlay,
@@ -938,9 +939,13 @@ const AdminRecordings = () => {
       {/* Recordings Grid (Newest first) */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(350px, 1fr))", gap: 20 }}>
         {loading ? (
-          <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: "60px 20px", background: "var(--mz-surface)", borderRadius: 16, border: "1px solid var(--mz-border)", color: "var(--mz-text-subtle)" }}>
-            <LuRefreshCw className="animate-spin" style={{ width: 28, height: 28, color: "#6366f1", margin: "0 auto 12px" }} />
-            <div>Loading verified recordings from database...</div>
+          <div style={{ gridColumn: "1 / -1" }}>
+            <AdminCardGridSkeleton
+              title="Syncing Verified Recordings..."
+              subtitle="Fetching meeting, screen share, and proctoring video streams"
+              cards={6}
+              minCardWidth={320}
+            />
           </div>
         ) : filteredRecordings.length === 0 ? (
           <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: "60px 20px", background: "var(--mz-surface)", borderRadius: 16, border: "1px solid var(--mz-border)", color: "var(--mz-text-subtle)" }}>

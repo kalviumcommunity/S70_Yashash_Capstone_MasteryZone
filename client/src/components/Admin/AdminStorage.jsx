@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { AdminTableSkeletonRows } from "./AdminSyncLoader.jsx";
 import {
   LuDatabase,
   LuHardDrive,
@@ -140,11 +141,12 @@ const AdminStorage = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan="3" style={{ textAlign: "center", padding: "30px 0", color: "var(--mz-text-subtle)" }}>
-                    Loading database collections...
-                  </td>
-                </tr>
+                <AdminTableSkeletonRows
+                  colSpan={3}
+                  rows={5}
+                  title="Syncing Database Collections..."
+                  subtitle="Inspecting MongoDB collection counts and storage health"
+                />
               ) : collections.length === 0 ? (
                 <tr>
                   <td colSpan="3" style={{ textAlign: "center", padding: "30px 0", color: "var(--mz-text-subtle)" }}>

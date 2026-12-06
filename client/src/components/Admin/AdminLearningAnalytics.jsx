@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { AdminCardGridSkeleton } from "./AdminSyncLoader.jsx";
 import { deduplicatedFetch } from "../../utils/apiClient";
 import {
   LuTrendingUp,
@@ -123,8 +124,12 @@ const AdminLearningAnalytics = () => {
       {/* Tracks Breakdown Grid */}
       <div className="mz-admin-grid-2">
         {loading ? (
-          <div style={{ gridColumn: "span 2", textAlign: "center", padding: 40, color: "var(--mz-text-subtle)" }}>
-            Loading track analytics...
+          <div style={{ gridColumn: "span 2" }}>
+            <AdminCardGridSkeleton
+              title="Syncing Learning Analytics..."
+              subtitle="Calculating module completions and track engagement"
+              cards={4}
+            />
           </div>
         ) : tracks.length === 0 ? (
           <div style={{ gridColumn: "span 2", textAlign: "center", padding: 40, color: "var(--mz-text-subtle)" }}>

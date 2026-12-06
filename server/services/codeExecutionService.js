@@ -1378,6 +1378,114 @@ function judge0HttpRequest(url, method, headers, bodyData, requestTimeoutMs) {
   });
 }
 
+function normalizeCodeForRemoteSandbox(lang, code, options = {}) {
+  const normLang = String(lang || "").toLowerCase().trim();
+  let normalizedCode = code;
+  if (Array.isArray(options.files) && options.files.length > 0) {
+    normalizedCode = bundleMultiFileProject(normLang, options.files);
+  } else if (options.rawCode) {
+    normalizedCode = String(code || "");
+    if (normLang === "java") {
+      if (/public\s+class\s+[A-Za-z0-9_]+/i.test(normalizedCode)) {
+        normalizedCode = normalizedCode.replace(/public\s+class\s+[A-Za-z0-9_]+/g, "public class Main");
+      } else if (/\bclass\s+([A-Za-z0-9_]+)/i.test(normalizedCode)) {
+        normalizedCode = normalizedCode.replace(/\bclass\s+[A-Za-z0-9_]+/i, "public class Main");
+      }
+    }
+  } else if (normLang === "python" || normLang === "py") {
+    normalizedCode = generatePythonExecutable(normalizedCode, options);
+  } else if (normLang === "java") {
+    const javaExec = generateJavaExecutable(normalizedCode, options);
+    normalizedCode = javaExec.code;
+    if (javaExec.hasMain) {
+      if (/public\s+class\s+[A-Za-z0-9_]+/i.test(normalizedCode)) {
+        normalizedCode = normalizedCode.replace(/public\s+class\s+[A-Za-z0-9_]+/g, "public class Main");
+      } else if (/\bclass\s+([A-Za-z0-9_]+)/i.test(normalizedCode)) {
+        normalizedCode = normalizedCode.replace(/\bclass\s+[A-Za-z0-9_]+/i, "public class Main");
+      }
+    }
+  } else if (normLang === "cpp" || normLang === "c++") {
+    normalizedCode = generateCppExecutable(normalizedCode, options);
+  } else if (normLang === "javascript" || normLang === "js" || normLang === "node") {
+    normalizedCode = generateJsExecutable(normalizedCode, options);
+  }
+  return normalizedCode;
+}
+
+const PISTON_LANGUAGE_MAP = {
+  python: { language: "python", version: "3.10.0", file: "main.py" },
+  py: { language: "python", version: "3.10.0", file: "main.py" },
+  javascript: { language: "javascript", version: "18.15.0", file: "main.js" },
+  js: { language: "javascript", version: "18.15.0", file: "main.js" },
+  node: { language: "javascript", version: "18.15.0", file: "main.js" },
+  typescript: { language: "typescript", version: "5.0.3", file: "main.ts" },
+  ts: { language: "typescript", version: "5.0.3", file: "main.ts" },
+  java: { language: "java", version: "15.0.2", file: "Main.java" },
+  cpp: { language: "c++", version: "10.2.0", file: "main.cpp" },
+  "c++": { language: "c++", version: "10.2.0", file: "main.cpp" },
+  c: { language: "c", version: "10.2.0", file: "main.c" },
+  go: { language: "go", version: "1.16.2", file: "main.go" },
+  rust: { language: "rust", version: "1.68.2", file: "main.rs" },
+  ruby: { language: "ruby", version: "3.0.1", file: "main.rb" },
+  php: { language: "php", version: "8.2.3", file: "main.php" },
+};
+
+async function executeViaPiston(lang, code, stdin = "", timeoutMs = 5000, options = {}) {
+  const normLang = String(lang || "").toLowerCase().trim();
+  const spec = PISTON_LANGUAGE_MAP[normLang];
+  if (!spec) return null;
+
+  const startTime = Date.now();
+  const normalizedCode = normalizeCodeForRemoteSandbox(normLang, code, options);
+  const payload = JSON.stringify({
+    language: spec.language,
+    version: spec.version,
+    files: [{ name: spec.file, content: String(normalizedCode || "") }],
+    stdin: String(stdin || ""),
+    run_timeout: Math.min(Math.max(timeoutMs, 1000), 10000),
+    compile_timeout: 10000,
+  });
+
+  const pistonUrl = new URL(process.env.PISTON_API_URL || "https://emkc.org/api/v2/piston/execute");
+  const resp = await judge0HttpRequest(
+    pistonUrl,
+    "POST",
+    { "Content-Type": "application/json", Accept: "application/json" },
+    payload,
+    Math.max(timeoutMs + 5000, 10000)
+  );
+
+  if (!resp || (!resp.run && !resp.compile)) {
+    throw new Error("Piston sandbox returned an empty response");
+  }
+
+  const compileErr = resp.compile && resp.compile.code !== 0
+    ? String(resp.compile.stderr || resp.compile.output || "Compilation error").trim()
+    : "";
+  if (compileErr) {
+    return {
+      output: "",
+      error: compileErr,
+      duration: Date.now() - startTime,
+      exitCode: resp.compile.code || 1,
+      engine: "Piston",
+    };
+  }
+
+  const runObj = resp.run || {};
+  const stdout = String(runObj.stdout || "");
+  const stderr = String(runObj.stderr || "");
+  const exitCode = typeof runObj.code === "number" ? runObj.code : 0;
+
+  return {
+    output: stdout,
+    error: exitCode !== 0 ? (stderr || `Exited with code ${exitCode}`) : (stderr || null),
+    duration: Date.now() - startTime,
+    exitCode,
+    engine: "Piston",
+  };
+}
+
 async function executeViaJudge0(lang, code, stdin = "", timeoutMs = 5000, options = {}) {
   const cfg = getJudge0Config();
   if (!cfg.configured) return null;
@@ -1878,6 +1986,21 @@ async function executeCode(paramsOrLang, maybeCode, maybeStdin = "", maybeTimeou
           duration: Date.now() - startTime,
           exitCode: 1,
         };
+      }
+      // Fallback to remote Piston isolated sandbox if Judge0 is temporarily unavailable
+      try {
+        const pistonRes = await executeViaPiston(lang, code, stdin, timeoutMs, {
+          ...options,
+          files: Array.isArray(files) && files.length > 0 ? files : options?.files,
+        });
+        if (pistonRes) {
+          return {
+            ...pistonRes,
+            duration: pistonRes.duration || Date.now() - startTime,
+          };
+        }
+      } catch (pistonErr) {
+        console.warn("Piston remote fallback notice:", pistonErr?.message);
       }
       if (isPublicUntrustedEnvironment() || !isLocalExecutionPermitted() || (j0Err && j0Err.isConfigError)) {
         return {

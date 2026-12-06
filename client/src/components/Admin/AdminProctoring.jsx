@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { AdminTableSkeletonRows } from "./AdminSyncLoader.jsx";
 import {
   LuShield,
   LuCamera,
@@ -516,11 +517,12 @@ const AdminProctoring = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan="8" style={{ textAlign: "center", padding: "40px 0", color: "var(--mz-text-subtle)" }}>
-                    Loading proctored sessions from database...
-                  </td>
-                </tr>
+                <AdminTableSkeletonRows
+                  colSpan={8}
+                  rows={5}
+                  title="Syncing Proctored Sessions..."
+                  subtitle="Loading integrity scores, camera logs, and audit records"
+                />
               ) : sessions.length === 0 ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: "center", padding: "40px 0", color: "var(--mz-text-subtle)" }}>

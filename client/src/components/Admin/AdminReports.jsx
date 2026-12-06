@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { AdminTableSkeletonRows } from "./AdminSyncLoader.jsx";
 import {
   LuFileText,
   LuAward,
@@ -28,7 +29,7 @@ import {
 import { toast } from "react-toastify";
 import AdminPagination from "./AdminPagination.jsx";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
-import { deduplicatedFetch } from "../../utils/apiClient";
+import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -402,18 +403,27 @@ const AdminReports = () => {
       if (res.ok && data.success) {
         toast.success(data.message || "Marks updated, synchronized, and student notified!");
 
-        // Update active modal report state
-        setActiveReport((prev) => ({
-          ...prev,
+        const updatedFields = {
           score: numVal,
-          percentage: activeReport.itemType === "certification" ? numVal : prev.percentage,
+          percentage: activeReport.itemType === "certification" ? numVal : activeReport.percentage,
           status: editStatusValue,
           finalVerdict: editStatusValue,
-          grade: editStatusValue === "PASSED" || editStatusValue === "QUALIFIED" ? (numVal >= 90 ? "Distinction" : "Passed") : "Failed",
+          grade:
+            editStatusValue === "PASSED" || editStatusValue === "QUALIFIED"
+              ? numVal >= 90
+                ? "Distinction"
+                : "Passed"
+              : "Failed",
           adminNote: editAdminNote,
           adminModifiedAt: new Date().toISOString(),
           notificationSent: true,
           notificationEmailSent: true,
+        };
+
+        // Update active modal report state immediately
+        setActiveReport((prev) => ({
+          ...prev,
+          ...updatedFields,
           marksHistory: [
             ...(prev.marksHistory || []),
             {
@@ -427,8 +437,17 @@ const AdminReports = () => {
           ],
         }));
 
-        // Refresh reports list
-        fetchReports();
+        // Optimistically update the table row immediately without waiting for full re-fetch
+        setReports((prev) =>
+          prev.map((r) =>
+            (r.id && r.id === activeReport.id) || (r.rawId && r.rawId === activeReport.rawId)
+              ? { ...r, ...updatedFields }
+              : r
+          )
+        );
+
+        invalidateCachePattern("/api/admin/reports");
+        fetchReports(page, search, filterType, dateRange);
       } else {
         toast.error(data.message || "Failed to update marks");
       }
@@ -925,14 +944,12 @@ const AdminReports = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: "48px 24px", textAlign: "center", color: "var(--mz-text-muted)" }}>
-                    <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-                      <LuRefreshCw style={{ animation: "spin 1s linear infinite", width: 18, height: 18, color: "#6366f1" }} />
-                      <span style={{ fontSize: 13, fontWeight: 500 }}>Loading verified platform reports...</span>
-                    </div>
-                  </td>
-                </tr>
+                <AdminTableSkeletonRows
+                  colSpan={7}
+                  rows={5}
+                  title="Syncing Platform Reports..."
+                  subtitle="Fetching verified assessment reports and certificates"
+                />
               ) : filteredReports.length === 0 ? (
                 <tr>
                   <td colSpan={7} style={{ padding: "64px 24px", textAlign: "center" }}>
@@ -1790,19 +1807,56 @@ const AdminReports = () => {
 
                       {/* Submitted Source Code View (for Coding assessments) */}
                       {activeReport.code && (
-                        <div style={{ marginTop: 20 }}>
+                        <div
+                          style={{
+                            marginTop: 20,
+                            borderRadius: 14,
+                            overflow: "hidden",
+                            border: "1px solid #1e293b",
+                            background: "#0f172a",
+                            boxShadow: "0 10px 28px -8px rgba(15, 23, 42, 0.35)",
+                          }}
+                        >
                           <div
                             style={{
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "space-between",
-                              marginBottom: 10,
+                              padding: "10px 16px",
+                              background: "#1e293b",
+                              borderBottom: "1px solid #334155",
+                              gap: 12,
+                              flexWrap: "wrap",
                             }}
                           >
-                            <h3 style={{ fontSize: 14, fontWeight: 700, color: "var(--mz-text-primary)", margin: 0 }}>
-                              Submitted Source Code ({activeReport.language || "Python"})
-                            </h3>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                              <div style={{ display: "flex", gap: 6 }}>
+                                <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#ef4444", display: "inline-block" }} />
+                                <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#f59e0b", display: "inline-block" }} />
+                                <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#10b981", display: "inline-block" }} />
+                              </div>
+                              <h3 style={{ fontSize: 13, fontWeight: 700, color: "#f8fafc", margin: 0 }}>
+                                Submitted Source Code
+                              </h3>
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  padding: "2px 8px",
+                                  borderRadius: 999,
+                                  background: "rgba(99, 102, 241, 0.22)",
+                                  color: "#a5b4fc",
+                                  textTransform: "uppercase",
+                                }}
+                              >
+                                {activeReport.language || "Python"}
+                              </span>
+                              <span style={{ fontSize: 11, color: "#94a3b8" }}>
+                                {String(activeReport.code).split("\n").length} lines
+                              </span>
+                            </div>
                             <button
+                              type="button"
                               onClick={() => {
                                 navigator.clipboard.writeText(activeReport.code);
                                 setCopiedCodeText(true);
@@ -1812,36 +1866,56 @@ const AdminReports = () => {
                                 display: "inline-flex",
                                 alignItems: "center",
                                 gap: 6,
-                                padding: "4px 10px",
-                                borderRadius: 6,
-                                fontSize: 11,
-                                fontWeight: 600,
-                                color: "#4f46e5",
-                                background: "var(--mz-surface)",
-                                border: "1px solid var(--mz-indigo-border)",
+                                padding: "5px 12px",
+                                borderRadius: 8,
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                color: copiedCodeText ? "#6ee7b7" : "#e2e8f0",
+                                background: "#0f172a",
+                                border: "1px solid #475569",
                                 cursor: "pointer",
                               }}
                             >
                               {copiedCodeText ? <LuCheck style={{ width: 13, height: 13 }} /> : <LuCopy style={{ width: 13, height: 13 }} />}
-                              {copiedCodeText ? "Copied" : "Copy Source"}
+                              {copiedCodeText ? "Copied!" : "Copy Source"}
                             </button>
                           </div>
 
-                          <pre
-                            style={{
-                              background: "#0f172a",
-                              color: "var(--mz-surface-subtle)",
-                              borderRadius: 12,
-                              padding: 18,
-                              fontSize: 12,
-                              fontFamily: "monospace",
-                              overflowX: "auto",
-                              lineHeight: 1.5,
-                              border: "1px solid var(--mz-text-body)",
-                            }}
-                          >
-                            <code>{activeReport.code}</code>
-                          </pre>
+                          <div style={{ maxHeight: 420, overflow: "auto", padding: "14px 0" }}>
+                            <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace", fontSize: 13, lineHeight: 1.6 }}>
+                              <tbody>
+                                {String(activeReport.code)
+                                  .split("\n")
+                                  .map((line, lIdx) => (
+                                    <tr key={lIdx} style={{ background: lIdx % 2 === 1 ? "rgba(255,255,255,0.02)" : "transparent" }}>
+                                      <td
+                                        style={{
+                                          userSelect: "none",
+                                          textAlign: "right",
+                                          padding: "0 14px 0 16px",
+                                          color: "#64748b",
+                                          fontSize: 11.5,
+                                          width: 42,
+                                          verticalAlign: "top",
+                                          borderRight: "1px solid #1e293b",
+                                        }}
+                                      >
+                                        {lIdx + 1}
+                                      </td>
+                                      <td
+                                        style={{
+                                          padding: "0 18px 0 14px",
+                                          color: "#e2e8f0",
+                                          whiteSpace: "pre",
+                                        }}
+                                      >
+                                        {line || " "}
+                                      </td>
+                                    </tr>
+                                  ))}
+                              </tbody>
+                            </table>
+                          </div>
                         </div>
                       )}
                     </div>

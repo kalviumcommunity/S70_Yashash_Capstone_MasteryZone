@@ -296,9 +296,6 @@ export default function FeaturedLearningCarousel({
 
             {/* Slide Content: Left Information Column */}
             <div className="mzc-slide-info">
-              {slide.tag && (
-                <div className="mzc-tag-pill">{slide.tag}</div>
-              )}
               <h2 className="mzc-slide-title">{slide.title}</h2>
 
               <p className="mzc-slide-desc">{slide.subtitle}</p>

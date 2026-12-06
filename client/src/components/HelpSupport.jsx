@@ -1204,83 +1204,75 @@ const HelpSupport = () => {
             <div
               style={{
                 padding: "24px",
-                maxHeight: 520,
+                maxHeight: 540,
                 overflowY: "auto",
                 background: "var(--mz-bg-secondary)",
                 display: "flex",
                 flexDirection: "column",
-                gap: 16,
+                gap: 14,
               }}
             >
               {(activeTicket.messages || []).map((msg, idx) => {
                 const isAdmin = msg.senderRole === "ADMIN";
+                const isInitial = idx === 0 && !isAdmin;
                 return (
                   <div
                     key={msg._id || idx}
                     style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: isAdmin ? "flex-start" : "flex-end",
                       width: "100%",
+                      background: "var(--mz-surface)",
+                      border: isAdmin ? "1px solid var(--mz-indigo-border)" : "1px solid var(--mz-border)",
+                      borderLeft: isAdmin ? "4px solid #4f46e5" : "4px solid #64748b",
+                      borderRadius: 12,
+                      padding: "16px 20px",
+                      boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)",
+                      boxSizing: "border-box",
                     }}
                   >
                     <div
                       style={{
                         display: "flex",
                         alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
                         gap: 8,
-                        marginBottom: 4,
-                        fontSize: 12,
-                        color: "var(--mz-text-muted)",
+                        paddingBottom: 10,
+                        marginBottom: 10,
+                        borderBottom: "1px solid var(--mz-border)",
                       }}
                     >
-                      {isAdmin ? (
-                        <>
-                          <div
-                            style={{
-                              width: 20,
-                              height: 20,
-                              borderRadius: "50%",
-                              background: "#4f46e5",
-                              color: "#ffffff",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              fontSize: 10,
-                              fontWeight: 700,
-                            }}
-                          >
-                            <LuShield style={{ width: 11, height: 11 }} />
-                          </div>
-                          <span style={{ fontWeight: 700, color: "var(--mz-indigo-text)" }}>
-                            {msg.senderName} (Administrator)
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span style={{ fontWeight: 600, color: "var(--mz-text-secondary)" }}>
-                            {msg.senderName} (You)
-                          </span>
-                          <div
-                            style={{
-                              width: 20,
-                              height: 20,
-                              borderRadius: "50%",
-                              background: "#3b82f6",
-                              color: "#ffffff",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              fontSize: 10,
-                              fontWeight: 700,
-                            }}
-                          >
-                            <LuUser style={{ width: 11, height: 11 }} />
-                          </div>
-                        </>
-                      )}
-                      <span>•</span>
-                      <span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <div
+                          style={{
+                            width: 24,
+                            height: 24,
+                            borderRadius: 7,
+                            background: isAdmin ? "#4f46e5" : "#475569",
+                            color: "#ffffff",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          {isAdmin ? <LuShield style={{ width: 13, height: 13 }} /> : <LuUser style={{ width: 13, height: 13 }} />}
+                        </div>
+                        <span style={{ fontWeight: 700, fontSize: 13, color: "var(--mz-text-primary)" }}>
+                          {isAdmin ? `${msg.senderName} — Official Support Response` : isInitial ? `${msg.senderName} — Initial Ticket Request` : `${msg.senderName} — Ticket Follow-Up`}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: 999,
+                            background: isAdmin ? "var(--mz-indigo-bg)" : "var(--mz-surface-muted)",
+                            color: isAdmin ? "var(--mz-indigo-text)" : "var(--mz-text-muted)",
+                          }}
+                        >
+                          {isAdmin ? "Admin" : "Ticket Entry"}
+                        </span>
+                      </div>
+                      <span style={{ fontSize: 12, color: "var(--mz-text-muted)" }}>
                         {msg.createdAt
                           ? new Date(msg.createdAt).toLocaleString([], {
                               dateStyle: "medium",
@@ -1292,47 +1284,18 @@ const HelpSupport = () => {
 
                     <div
                       style={{
-                        maxWidth: "80%",
-                        padding: "14px 18px",
-                        borderRadius: 12,
-                        background: isAdmin ? "var(--mz-surface)" : "#4f46e5",
-                        color: isAdmin ? "var(--mz-text-primary)" : "#ffffff",
-                        border: isAdmin ? "1px solid var(--mz-border)" : "none",
-                        boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
                         fontSize: 13.5,
-                        lineHeight: 1.6,
+                        lineHeight: 1.65,
+                        color: "var(--mz-text-body)",
                         whiteSpace: "pre-wrap",
                       }}
                     >
                       {msg.message}
-                      {renderAttachments(msg.attachments, !isAdmin)}
+                      {renderAttachments(msg.attachments, false)}
                     </div>
                   </div>
                 );
               })}
-
-              {/* Real-Time Admin Typing Indicator */}
-              {adminTyping && (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    background: "var(--mz-surface)",
-                    padding: "8px 14px",
-                    borderRadius: 12,
-                    border: "1px solid var(--mz-border)",
-                    width: "fit-content",
-                    fontSize: 12.5,
-                    color: "var(--mz-indigo-text)",
-                    fontWeight: 600,
-                  }}
-                >
-                  <LuShield size={14} />
-                  <span>Support Admin is typing a response...</span>
-                  <span className="typing-dots">● ● ●</span>
-                </div>
-              )}
 
               <div ref={messagesEndRef} />
             </div>

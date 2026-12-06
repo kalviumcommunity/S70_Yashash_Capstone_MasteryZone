@@ -102,6 +102,8 @@ const REAL_USER_FILTER = {
     { email: { $regex: /@masteryzone\.com$/i } },
     { email: { $regex: /@example\.com$/i } },
     { email: { $regex: /@test\.com$/i } },
+    { email: { $regex: /\.test$/i } },
+    { email: { $regex: /^demo_/i } },
     { email: { $regex: /^guest_/i } },
     { email: { $regex: /^candidate_/i } },
     { email: { $regex: /^cert_candidate_/i } },
@@ -239,7 +241,7 @@ router.get("/overview", async (req, res) => {
   try {
     const { range = "30d", startDate: qStart, endDate: qEnd } = req.query;
     const cacheKey = `overview_${range}_${qStart || ""}_${qEnd || ""}`;
-    const cachedData = getAdminCache(cacheKey, 15000);
+    const cachedData = getAdminCache(cacheKey, 30000);
     if (cachedData) {
       return res.status(200).json(cachedData);
     }
@@ -615,7 +617,7 @@ router.get("/users", async (req, res) => {
     } = req.query;
 
     const cacheKey = `admin_users_${search}_${status}_${role}_${sortBy}_${sortOrder}_${page}_${limit}`;
-    const cached = getAdminCache(cacheKey, 10000);
+    const cached = getAdminCache(cacheKey, 20000);
     if (cached) {
       return res.status(200).json(cached);
     }
@@ -662,41 +664,22 @@ router.get("/users", async (req, res) => {
     const limitNum = Math.max(1, parseInt(limit, 10) || 10);
     const skip = (pageNum - 1) * limitNum;
 
-    let totalUsers = 0;
-    let users = [];
-
-    const isDefaultQuery = !search.trim() && (!status || status === "all") && (!role || role === "all");
-    if (isDefaultQuery) {
-      const genuineData = await getCachedGenuineUsers();
-      totalUsers = genuineData.users.length;
-      const sorted = [...genuineData.users].sort((a, b) => {
-        const valA = a[sortBy] || a.createdAt || 0;
-        const valB = b[sortBy] || b.createdAt || 0;
-        if (sortOrder === "asc") return valA > valB ? 1 : -1;
-        return valA < valB ? 1 : -1;
-      });
-      const pageSlice = sorted.slice(skip, skip + limitNum);
-      const pageIds = pageSlice.map((u) => u._id);
-      users = await User.find({ _id: { $in: pageIds } })
+    const [totalUsers, users] = await Promise.all([
+      User.countDocuments(query),
+      User.find(query)
         .select("-password -resetPasswordToken -otpCodeHash")
         .sort({ [sortBy]: sortOrder === "asc" ? 1 : -1 })
-        .lean();
-    } else {
-      [totalUsers, users] = await Promise.all([
-        User.countDocuments(query),
-        User.find(query)
-          .select("-password -resetPasswordToken -otpCodeHash")
-          .sort({ [sortBy]: sortOrder === "asc" ? 1 : -1 })
-          .skip(skip)
-          .limit(limitNum)
-          .lean(),
-      ]);
-    }
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
+    ]);
 
     const userIds = users.map((u) => u._id);
 
     // High-speed parallel aggregation across all assessment models using indexed userId
-    const [subCounts, certCounts, moduleCounts, procCounts] = await Promise.all([
+    const [subCounts, certCounts, moduleCounts, procCounts] = userIds.length === 0
+      ? [[], [], [], []]
+      : await Promise.all([
       ChallengeSubmission.aggregate([
         { $match: { userId: { $in: userIds } } },
         { $group: { _id: "$userId", count: { $sum: 1 } } },
@@ -1370,7 +1353,7 @@ router.post("/users/:id/reset-password", async (req, res) => {
     }
 
     const bcrypt = require("bcrypt");
-    const { sendPasswordResetEmail, dispatchMailBackground } = require("../utils/mailer");
+    const { sendPasswordResetEmail, sendAdminTemporaryPasswordEmail, dispatchMailBackground } = require("../utils/mailer");
 
     if (newPassword && typeof newPassword === "string" && newPassword.length >= 6) {
       const salt = await bcrypt.genSalt(10);
@@ -1378,17 +1361,28 @@ router.post("/users/:id/reset-password", async (req, res) => {
       user.mustChangePassword = true;
       await user.save();
 
+      if (sendEmail) {
+        dispatchMailBackground(async () => {
+          return await sendAdminTemporaryPasswordEmail({
+            to: user.email,
+            candidateName: user.fullName || user.username,
+            tempPassword: newPassword,
+            req,
+          });
+        }, { type: "admin_user_temp_password", recipient: user.email });
+      }
+
       await recordAdminAudit({
         adminId: req.user._id,
         action: "USER_PASSWORD_RESET_BY_ADMIN",
         targetId: user._id,
-        note: `Admin set a direct temporary password for user ${user.email}.`,
+        note: `Admin set a direct temporary password for user ${user.email}${sendEmail ? " and dispatched 24-hour change notice email" : ""}.`,
         ip: req.ip,
       });
 
       return res.status(200).json({
         success: true,
-        message: `Temporary password updated for user ${user.email}. User will be prompted to change password on next sign-in.`,
+        message: `Temporary password updated for user ${user.email}. Email sent asking them to change their password within 24 hours.`,
       });
     }
 
@@ -2040,24 +2034,24 @@ router.put("/modify-marks", async (req, res) => {
       const recipientEmail = studentUser?.email || attempt.candidateEmail;
       const recipientName = studentUser?.fullName || studentUser?.username || attempt.candidateName || "Student";
       if (recipientEmail && !isGuestAccount(recipientEmail)) {
-        const emailRes = await sendSubmissionEvaluationEmail({
-          userEmail: recipientEmail,
-          userName: recipientName,
-          assessmentTitle: attempt.certTitle,
-          assessmentType: "certification",
-          score: parsedPct,
-          maxScore: 100,
-          percentage: parsedPct,
-          verdict: statusVerdict,
-          adminComment: adminNote,
-          reviewedAt: attempt.adminModifiedAt,
-          reportUrl: `/assessment-report/${attempt.attemptId}`,
-          req,
-        }).catch((emailErr) => {
-          console.warn("Certification email notification error:", emailErr?.message);
-          return { success: false };
-        });
-        attempt.notificationEmailSent = !!(emailRes && emailRes.success);
+        attempt.notificationEmailSent = true;
+        dispatchMailBackground(async () => {
+          const emailRes = await sendSubmissionEvaluationEmail({
+            userEmail: recipientEmail,
+            userName: recipientName,
+            assessmentTitle: attempt.certTitle,
+            assessmentType: "certification",
+            score: parsedPct,
+            maxScore: 100,
+            percentage: parsedPct,
+            verdict: statusVerdict,
+            adminComment: adminNote,
+            reviewedAt: attempt.adminModifiedAt,
+            reportUrl: `/assessment-report/${attempt.attemptId}`,
+            req,
+          });
+          return emailRes;
+        }, { type: "submission_evaluation", recipient: recipientEmail });
       }
 
       await attempt.save();
@@ -2227,24 +2221,23 @@ router.put("/modify-marks", async (req, res) => {
       const recipientEmail = studentUser?.email || attempt.candidateEmail || attempt.userEmail;
       const recipientName = studentUser?.fullName || studentUser?.username || attempt.candidateName || attempt.userName || "Student";
       if (recipientEmail && !isGuestAccount(recipientEmail)) {
-        const emailRes = await sendSubmissionEvaluationEmail({
-          userEmail: recipientEmail,
-          userName: recipientName,
-          assessmentTitle: attempt.assessmentTitle || attempt.moduleTitle,
-          assessmentType: "module",
-          score: parsedScore,
-          maxScore: totalQ,
-          percentage: parsedPct,
-          verdict: passed ? "PASSED" : "FAILED",
-          adminComment: adminNote,
-          reviewedAt: attempt.adminModifiedAt,
-          reportUrl: repUrl,
-          req,
-        }).catch((emailErr) => {
-          console.warn("Module email notification error:", emailErr?.message);
-          return { success: false };
-        });
-        attempt.notificationEmailSent = !!(emailRes && emailRes.success);
+        attempt.notificationEmailSent = true;
+        dispatchMailBackground(async () => {
+          return await sendSubmissionEvaluationEmail({
+            userEmail: recipientEmail,
+            userName: recipientName,
+            assessmentTitle: attempt.assessmentTitle || attempt.moduleTitle,
+            assessmentType: "module",
+            score: parsedScore,
+            maxScore: totalQ,
+            percentage: parsedPct,
+            verdict: passed ? "PASSED" : "FAILED",
+            adminComment: adminNote,
+            reviewedAt: attempt.adminModifiedAt,
+            reportUrl: repUrl,
+            req,
+          });
+        }, { type: "submission_evaluation", recipient: recipientEmail });
       }
 
       await attempt.save();
@@ -2450,8 +2443,13 @@ router.put("/modify-marks", async (req, res) => {
       const recipientEmail = studentUser?.email || sub.userEmail;
       const recipientName = studentUser?.fullName || studentUser?.username || sub.userName || "Student";
       if (recipientEmail && !isGuestAccount(recipientEmail)) {
-        try {
-          const emailRes = await sendSubmissionEvaluationEmail({
+        sub.notificationEmailSent = true;
+        ChallengeSubmission.updateOne(
+          { _id: sub._id },
+          { $set: { notificationEmailSent: true } }
+        ).catch(() => {});
+        dispatchMailBackground(async () => {
+          return await sendSubmissionEvaluationEmail({
             userEmail: recipientEmail,
             userName: recipientName,
             challengeTitle: sub.challengeTitle || sub.challengeId || "Coding Challenge",
@@ -2465,16 +2463,7 @@ router.put("/modify-marks", async (req, res) => {
             reportUrl: `/assessment-report/${sub._id}`,
             req,
           });
-          if (emailRes && emailRes.success) {
-            sub.notificationEmailSent = true;
-            await ChallengeSubmission.updateOne(
-              { _id: sub._id },
-              { $set: { notificationEmailSent: true } }
-            );
-          }
-        } catch (emailErr) {
-          console.warn("Coding email notification error:", emailErr?.message);
-        }
+        }, { type: "submission_evaluation", recipient: recipientEmail });
       }
 
       // 5. Emit real-time Socket.IO events for live dashboard and candidate sync
@@ -2660,24 +2649,23 @@ router.put("/modify-marks", async (req, res) => {
       const recipientEmail = studentUser?.email || session.candidateDetails?.email;
       const recipientName = studentUser?.fullName || studentUser?.username || session.candidateDetails?.fullName || "Candidate";
       if (recipientEmail && !isGuestAccount(recipientEmail)) {
-        const emailRes = await sendSubmissionEvaluationEmail({
-          userEmail: recipientEmail,
-          userName: recipientName,
-          assessmentTitle: session.assessmentTitle || "Proctored Examination",
-          assessmentType: "proctoring",
-          score: parsedScore,
-          maxScore,
-          percentage: parsedPct,
-          verdict: passed ? "PASSED" : "FAILED",
-          adminComment: adminNote,
-          reviewedAt: session.adminModifiedAt,
-          reportUrl: repUrl,
-          req,
-        }).catch((emailErr) => {
-          console.warn("Proctoring email notification error:", emailErr?.message);
-          return { success: false };
-        });
-        session.notificationEmailSent = !!(emailRes && emailRes.success);
+        session.notificationEmailSent = true;
+        dispatchMailBackground(async () => {
+          return await sendSubmissionEvaluationEmail({
+            userEmail: recipientEmail,
+            userName: recipientName,
+            assessmentTitle: session.assessmentTitle || "Proctored Examination",
+            assessmentType: "proctoring",
+            score: parsedScore,
+            maxScore,
+            percentage: parsedPct,
+            verdict: passed ? "PASSED" : "FAILED",
+            adminComment: adminNote,
+            reviewedAt: session.adminModifiedAt,
+            reportUrl: repUrl,
+            req,
+          });
+        }, { type: "submission_evaluation", recipient: recipientEmail });
       }
       await session.save();
 
@@ -2853,24 +2841,23 @@ router.put("/modify-marks", async (req, res) => {
       const recipientEmail = studentUser?.email || sub.candidateDetails?.email;
       const recipientName = studentUser?.fullName || studentUser?.username || sub.candidateDetails?.fullName || "Candidate";
       if (recipientEmail && !isGuestAccount(recipientEmail)) {
-        const emailRes = await sendSubmissionEvaluationEmail({
-          userEmail: recipientEmail,
-          userName: recipientName,
-          assessmentTitle: sub.projectTitle || "Practical Project Assignment",
-          assessmentType: "project",
-          score: parsedScore,
-          maxScore,
-          percentage: parsedPct,
-          verdict: finalStatus,
-          adminComment: adminNote,
-          reviewedAt: sub.adminModifiedAt,
-          reportUrl: repUrl,
-          req,
-        }).catch((emailErr) => {
-          console.warn("Project email notification error:", emailErr?.message);
-          return { success: false };
-        });
-        sub.notificationEmailSent = !!(emailRes && emailRes.success);
+        sub.notificationEmailSent = true;
+        dispatchMailBackground(async () => {
+          return await sendSubmissionEvaluationEmail({
+            userEmail: recipientEmail,
+            userName: recipientName,
+            assessmentTitle: sub.projectTitle || "Practical Project Assignment",
+            assessmentType: "project",
+            score: parsedScore,
+            maxScore,
+            percentage: parsedPct,
+            verdict: finalStatus,
+            adminComment: adminNote,
+            reviewedAt: sub.adminModifiedAt,
+            reportUrl: repUrl,
+            req,
+          });
+        }, { type: "submission_evaluation", recipient: recipientEmail });
       }
 
       await sub.save();

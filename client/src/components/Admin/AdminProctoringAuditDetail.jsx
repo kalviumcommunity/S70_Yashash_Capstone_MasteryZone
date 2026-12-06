@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { AdminCardGridSkeleton } from "./AdminSyncLoader.jsx";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   LuShield,
@@ -96,11 +97,15 @@ const AdminProctoringAuditDetail = () => {
     }
     socket.on("connect", handleConnect);
     socket.on("proctoring_session_updated", handleSessionUpdate);
+    socket.on("PROCTORING_SESSION_UPDATED", handleSessionUpdate);
+    socket.on("PROCTORING_EVIDENCE_UPLOADED", handleSessionUpdate);
 
     return () => {
       socket.emit("leave_proctoring_audit", { sessionId });
       socket.off("connect", handleConnect);
       socket.off("proctoring_session_updated", handleSessionUpdate);
+      socket.off("PROCTORING_SESSION_UPDATED", handleSessionUpdate);
+      socket.off("PROCTORING_EVIDENCE_UPLOADED", handleSessionUpdate);
       releaseSharedSocket(socket);
     };
   }, [sessionId]);
@@ -149,6 +154,19 @@ const AdminProctoringAuditDetail = () => {
 
       const json = await res.json();
       if (json.success) {
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                session: {
+                  ...(prev.session || {}),
+                  score: Number(editableScore),
+                  status: editableStatus,
+                  adminComment: adminComment.trim(),
+                },
+              }
+            : prev
+        );
         toast.success("Marks updated, synced, and candidate notified!");
         fetchSessionDetails();
       } else {
@@ -163,6 +181,9 @@ const AdminProctoringAuditDetail = () => {
   };
 
   const handleMarkViewed = async () => {
+    setData((prev) =>
+      prev ? { ...prev, session: { ...(prev.session || {}), viewedByAdmin: true } } : prev
+    );
     try {
       const token = localStorage.getItem("token");
       const res = await fetch(`${API_BASE}/api/admin/proctoring/session/${sessionId}/mark-viewed`, {
@@ -192,10 +213,12 @@ const AdminProctoringAuditDetail = () => {
 
   if (loading) {
     return (
-      <div className="mz-admin-view-container" style={{ textAlign: "center", padding: "80px 20px" }}>
-        <LuRefreshCw className="animate-spin" style={{ width: 32, height: 32, color: "#6366f1", margin: "0 auto 16px" }} />
-        <h3 style={{ fontSize: 18, color: "var(--mz-text-primary)" }}>Loading Proctoring Telemetry & Security Audit...</h3>
-        <p style={{ color: "var(--mz-text-subtle)" }}>Session: {sessionId}</p>
+      <div className="mz-admin-view-container" style={{ padding: "24px 0" }}>
+        <AdminCardGridSkeleton
+          title="Syncing Proctoring Telemetry & Security Audit..."
+          subtitle={`Loading session ${sessionId} evidence, violations, and recording metadata`}
+          cards={4}
+        />
       </div>
     );
   }
@@ -539,14 +562,15 @@ const AdminProctoringAuditDetail = () => {
                     </span>
                   </div>
                 </div>
-                <span className={hardware.fullscreen === "Active" ? "mz-admin-badge-active" : "mz-admin-badge-muted"}>
+                <span className={hardware.fullscreen === "Enforced" || hardware.fullscreen === "Active" ? "mz-admin-badge-active" : "mz-admin-badge-muted"}>
                   {hardware.fullscreen || "Not Recorded"}
                 </span>
               </div>
               <div style={{ fontSize: 12.5, color: "var(--mz-text-secondary)", lineHeight: 1.7 }}>
                 <div>• Screen Share: <strong>{hardware.screenSharePermission || "Not Captured"} ({hardware.screenShareStreamStatus || "Not Recorded"})</strong></div>
                 <div>• Window Focus: <strong>{hardware.windowFocused || "Not Captured"}</strong></div>
-                <div>• Fullscreen Exits: <strong>{hardware.fullscreenExits !== undefined && hardware.fullscreenExits !== null ? hardware.fullscreenExits : "Not Captured"}</strong></div>
+                <div>• Fullscreen Exits: <strong>{hardware.fullscreenExitsCount ?? hardware.fullscreenExits ?? "Not Captured"}</strong></div>
+                <div>• Focus Losses: <strong>{hardware.focusLossCount ?? "Not Captured"}</strong></div>
               </div>
             </div>
           </div>
@@ -831,24 +855,70 @@ const AdminProctoringAuditDetail = () => {
                     {/* Screenshot Evidence Container */}
                     <div>
                       {evidenceUrl ? (
-                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                          <img
-                            src={evidenceUrl}
-                            alt={`Evidence capture for ${v.type}`}
+                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+                          <div
                             onClick={() => setLightboxImg(evidenceUrl)}
                             style={{
-                              width: 140,
-                              height: 85,
-                              objectFit: "cover",
-                              borderRadius: 6,
+                              position: "relative",
+                              width: 280,
+                              height: 165,
+                              borderRadius: 10,
+                              overflow: "hidden",
                               border: "1px solid var(--mz-border-strong)",
-                              cursor: "pointer",
-                              boxShadow: "0 2px 6px rgba(0,0,0,0.06)",
+                              cursor: "zoom-in",
+                              boxShadow: "0 4px 14px rgba(0,0,0,0.12)",
+                              background: "#0f172a",
+                              flexShrink: 0,
                             }}
-                          />
-                          <div style={{ fontSize: 12, color: "var(--mz-text-muted)" }}>
-                            <div style={{ fontWeight: 600, color: "var(--mz-text-primary)" }}>Captured Screen Evidence</div>
-                            <div>Click image to expand full view</div>
+                            title="Click to inspect full-resolution evidence"
+                          >
+                            <img
+                              src={evidenceUrl}
+                              alt={`Evidence capture for ${v.type}`}
+                              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                            />
+                            <div
+                              style={{
+                                position: "absolute",
+                                bottom: 8,
+                                right: 8,
+                                background: "rgba(15, 23, 42, 0.8)",
+                                color: "#ffffff",
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: "4px 9px",
+                                borderRadius: 6,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                              }}
+                            >
+                              <LuMaximize size={11} />
+                              <span>Expand</span>
+                            </div>
+                          </div>
+                          <div style={{ fontSize: 12.5, color: "var(--mz-text-muted)", lineHeight: 1.6 }}>
+                            <div style={{ fontWeight: 700, color: "var(--mz-text-primary)", fontSize: 13.5 }}>
+                              Captured Screen / Camera Evidence
+                            </div>
+                            <div>Automatically captured at the exact moment of the violation.</div>
+                            <button
+                              type="button"
+                              onClick={() => setLightboxImg(evidenceUrl)}
+                              style={{
+                                marginTop: 8,
+                                padding: "5px 12px",
+                                borderRadius: 7,
+                                border: "1px solid var(--mz-indigo-border)",
+                                background: "var(--mz-surface)",
+                                color: "#4f46e5",
+                                fontSize: 12,
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              View Clear Full Picture
+                            </button>
                           </div>
                         </div>
                       ) : (

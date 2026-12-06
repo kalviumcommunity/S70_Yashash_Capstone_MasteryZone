@@ -524,7 +524,11 @@ router.get("/admin/tickets", verifyAdmin, async (req, res) => {
   try {
     const { q, status, category } = req.query;
 
-    const filter = {};
+    const filter = {
+      userEmail: {
+        $not: /(@masteryzone\.com|@example\.com|@test\.com|\.test$|^(guest|candidate|cert_candidate|testuser|host|demo)_)/i,
+      },
+    };
 
     if (status && status !== "all") {
       filter.status = status;
@@ -603,6 +607,15 @@ router.get("/admin/tickets/:ticketId", verifyAdmin, async (req, res) => {
  * PUT /api/support/admin/tickets/:ticketId/status or /api/admin/support/tickets/:ticketId/status
  * Admin change ticket status
  */
+async function resolveTicketRecipientEmail(ticket) {
+  if (ticket?.userEmail) return ticket.userEmail;
+  if (ticket?.userId) {
+    const u = await User.findById(ticket.userId).select("email").lean().catch(() => null);
+    if (u?.email) return u.email;
+  }
+  return "";
+}
+
 router.put("/admin/tickets/:ticketId/status", verifyAdmin, async (req, res) => {
   try {
     const { ticketId } = req.params;
@@ -641,20 +654,21 @@ router.put("/admin/tickets/:ticketId/status", verifyAdmin, async (req, res) => {
     }).catch(() => {});
 
     // Send email notification on status resolution or update
-    if (ticket.userEmail && !isGuestAccount(ticket.userEmail)) {
+    const recipientEmail = await resolveTicketRecipientEmail(ticket);
+    if (recipientEmail && !isGuestAccount(recipientEmail)) {
       dispatchMailBackground(async () => {
         return await sendSupportTicketResponseEmail({
-          userEmail: ticket.userEmail,
+          userEmail: recipientEmail,
           userName: ticket.userName,
           ticketId: ticket.ticketId,
           category: ticket.category,
           subject: ticket.subject,
-          adminResponse: `Status updated to ${status}. ${adminNotes ? `Admin Note: ${adminNotes}` : ""}`,
+          adminResponse: `Status updated to ${status}.${adminNotes ? ` Admin Note: ${adminNotes}` : ""}`,
           status,
           respondedBy: req.user?.fullName || "MasteryZone Administrator",
           req,
         });
-      }, { type: "ticket_response", recipient: ticket.userEmail });
+      }, { type: "ticket_response", recipient: recipientEmail });
     }
 
     // Broadcast real-time update
@@ -744,10 +758,11 @@ router.post("/admin/tickets/:ticketId/reply", verifyAdmin, async (req, res) => {
     }).catch(() => {});
 
     // Send personalized response email to user's registered email
-    if (ticket.userEmail && !isGuestAccount(ticket.userEmail)) {
+    const recipientEmail = await resolveTicketRecipientEmail(ticket);
+    if (recipientEmail && !isGuestAccount(recipientEmail)) {
       dispatchMailBackground(async () => {
         return await sendSupportTicketResponseEmail({
-          userEmail: ticket.userEmail,
+          userEmail: recipientEmail,
           userName: ticket.userName,
           ticketId: ticket.ticketId,
           category: ticket.category,
@@ -755,9 +770,10 @@ router.post("/admin/tickets/:ticketId/reply", verifyAdmin, async (req, res) => {
           adminResponse: message.trim(),
           status: newStatus,
           respondedBy: adminName,
+          attachments: cleanAttachments,
           req,
         });
-      }, { type: "ticket_response", recipient: ticket.userEmail });
+      }, { type: "ticket_response", recipient: recipientEmail });
     }
 
     // Real-time broadcast

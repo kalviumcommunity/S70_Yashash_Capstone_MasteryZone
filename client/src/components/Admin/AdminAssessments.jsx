@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { AdminTableSkeletonRows } from "./AdminSyncLoader.jsx";
 import {
   LuFileText,
   LuTrophy,
@@ -1017,14 +1018,12 @@ const AdminAssessments = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: "48px 24px", textAlign: "center", color: "var(--mz-text-muted)" }}>
-                    <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-                      <LuRefreshCw style={{ animation: "spin 1s linear infinite", width: 18, height: 18, color: "#6366f1" }} />
-                      <span style={{ fontSize: 13, fontWeight: 500 }}>Loading assessments from database...</span>
-                    </div>
-                  </td>
-                </tr>
+                <AdminTableSkeletonRows
+                  colSpan={7}
+                  rows={5}
+                  title="Syncing Assessments..."
+                  subtitle="Fetching certification and module assessment records"
+                />
               ) : filteredList.length === 0 ? (
                 <tr>
                   <td colSpan={7} style={{ padding: "64px 24px", textAlign: "center" }}>

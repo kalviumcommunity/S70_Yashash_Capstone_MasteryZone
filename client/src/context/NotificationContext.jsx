@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
 import { getSharedSocket, releaseSharedSocket } from "../utils/socketClient";
 import {
   LuAward,
@@ -167,7 +168,7 @@ export function NotificationProvider({ children }) {
     }
 
     const now = Date.now();
-    if (!force && now - lastRefreshRef.current < 8000) {
+    if (!force && now - lastRefreshRef.current < 1500) {
       return;
     }
     lastRefreshRef.current = now;
@@ -178,7 +179,7 @@ export function NotificationProvider({ children }) {
         headers: {
           Authorization: `Bearer ${token}`,
         },
-        cacheTtlMs: 5000,
+        cacheTtlMs: force ? 0 : 1500,
       });
       if (!res.ok) return;
       const data = await res.json();
@@ -317,8 +318,14 @@ export function NotificationProvider({ children }) {
       setBellPulseKey((prev) => prev + 1);
       playSoftNotificationChime();
 
-      // Right-bottom live floating toast removed as requested so candidates only see
-      // the standard notification in the Bell dropdown and clean single top-right toasts.
+      // Show instant single top-right toast for real-time action feedback
+      const toastMsg = incoming.title ? `${incoming.title}: ${incoming.message || ""}` : (incoming.message || "New notification");
+      const toastOpts = { toastId: `notif-${incoming._id}`, autoClose: 3200 };
+      if (incoming.severity === "success") toast.success(toastMsg, toastOpts);
+      else if (incoming.severity === "warning") toast.warning(toastMsg, toastOpts);
+      else if (incoming.severity === "error") toast.error(toastMsg, toastOpts);
+      else toast.info(toastMsg, toastOpts);
+
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       setLiveToast(null);
 

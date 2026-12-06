@@ -7,7 +7,7 @@ import MasteryZoneCompilerWorkspace from "./MasteryZoneCompilerWorkspace";
 import ThemeToggle from "./ThemeToggle.jsx";
 import useNavigationLock from "../hooks/useNavigationLock";
 import { deduplicatedFetch } from "../utils/apiClient";
-import { ProctoringStreamRecorder } from "../utils/proctoringRecorder";
+import { ProctoringStreamRecorder, captureVideoSnapshot } from "../utils/proctoringRecorder";
 import "./CertificationExamWorkspace.css";
 import {
   LuAward,
@@ -1027,10 +1027,14 @@ export default function CertificationExamWorkspace({
       setViolationsCount((p) => p + 1);
       setIsRecoveryModalOpen(true);
 
-      // Post interruption telemetry event to backend
+      // Post interruption telemetry event to backend (with genuine snapshot if available)
       try {
         const token = localStorage.getItem("token") || sessionStorage.getItem("token");
         if (attemptId && token) {
+          const snapshot = await captureVideoSnapshot(
+            procScreenVideoRef.current || procCameraVideoRef.current,
+            screenStreamRef.current || cameraStreamRef.current
+          ).catch(() => ({ captured: false }));
           const res = await fetch(`${API_BASE}/api/certifications/attempt/${attemptId}/proctoring-event`, {
             method: "POST",
             headers: {
@@ -1044,6 +1048,7 @@ export default function CertificationExamWorkspace({
               timestamp: now.toISOString(),
               sessionId: attemptId,
               sessionToken: tabSessionTokenRef.current,
+              screenshotBase64: snapshot?.captured ? snapshot.imageBase64 : undefined,
             }),
           });
           if (res.status === 409) {

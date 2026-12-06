@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { AdminTableSkeletonRows } from "./AdminSyncLoader.jsx";
 import {
   LuRadio,
   LuActivity,
@@ -453,11 +454,13 @@ const AdminLiveActivity = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan="8" style={{ textAlign: "center", padding: "40px 0", color: "var(--mz-text-subtle)" }}>
-                    Connecting to live telemetry stream...
-                  </td>
-                </tr>
+                <AdminTableSkeletonRows
+                  colSpan={8}
+                  rows={4}
+                  title="Connecting to Live Telemetry Stream..."
+                  subtitle="Syncing active candidate sessions and media streams"
+                  statusText="Connecting"
+                />
               ) : sessions.length === 0 ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: "center", padding: "40px 0", color: "var(--mz-text-subtle)" }}>
@@ -731,11 +734,12 @@ const AdminLiveActivity = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan="6" style={{ textAlign: "center", padding: "40px 0", color: "var(--mz-text-subtle)" }}>
-                    Loading activity log...
-                  </td>
-                </tr>
+                <AdminTableSkeletonRows
+                  colSpan={6}
+                  rows={5}
+                  title="Syncing Activity Log..."
+                  subtitle="Fetching real-time platform events from database"
+                />
               ) : activities.length === 0 ? (
                 <tr>
                   <td colSpan="6" style={{ textAlign: "center", padding: "40px 0", color: "var(--mz-text-subtle)" }}>

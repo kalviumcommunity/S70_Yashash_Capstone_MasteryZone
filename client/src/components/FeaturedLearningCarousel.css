@@ -9,16 +9,55 @@
   border-radius: 20px;
   overflow: hidden;
   margin-bottom: 24px;
-  box-shadow: 0 16px 40px rgba(10, 16, 48, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: #070c20;
+  box-shadow: none;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: #0b1224;
   outline: none;
-  transition: box-shadow 0.4s ease, border-color 0.4s ease;
+  transition: border-color 0.3s ease;
+}
+
+.mzc-tab-switcher-bar {
+  position: relative;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  overflow-x: auto;
+}
+
+.mzc-tab-switch-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.78);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mzc-tab-switch-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mzc-tab-switch-btn.active {
+  background: linear-gradient(135deg, #4f46e5, #3b82f6);
+  color: #ffffff;
+  border-color: rgba(147, 197, 253, 0.4);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.35);
 }
 
 .mzc-carousel-wrapper:hover {
-  box-shadow: 0 20px 48px rgba(10, 16, 48, 0.32), 0 0 24px rgba(59, 130, 246, 0.18), 0 0 0 1px rgba(96, 165, 250, 0.25);
-  border-color: rgba(96, 165, 250, 0.3);
+  border-color: rgba(96, 165, 250, 0.4);
 }
 
 .mzc-carousel-wrapper:focus-visible {
@@ -37,19 +76,19 @@
 .mzc-slide-card {
   min-width: 100%;
   width: 100%;
-  min-height: 340px;
+  min-height: 360px;
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 32px;
-  padding: 30px 76px;
+  padding: 36px 84px 54px;
   box-sizing: border-box;
   overflow: hidden;
   user-select: none;
-  transform: scale(0.975);
-  opacity: 0.45;
-  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease;
+  transform: scale(0.97);
+  opacity: 0.35;
+  transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.48s ease;
 }
 
 .mzc-slide-card.active {
@@ -83,16 +122,15 @@
   opacity: 1;
 }
 
-/* High-Definition Contrast Overlay Gradient (0-40% deep contrast for text, 60-100% crystal clear art) */
+/* Clean Left-Side Contrast Gradient so Cover Photo Shines Through Without Heavy Background Shadow */
 .mzc-cover-photo-overlay {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     90deg,
-    rgba(6, 11, 28, 0.97) 0%,
-    rgba(6, 13, 34, 0.92) 36%,
-    rgba(7, 18, 48, 0.55) 60%,
-    rgba(7, 18, 48, 0.15) 80%,
+    rgba(6, 11, 28, 0.82) 0%,
+    rgba(6, 13, 34, 0.58) 38%,
+    rgba(7, 18, 48, 0.15) 65%,
     rgba(7, 18, 48, 0.0) 100%
   );
   pointer-events: none;
@@ -158,18 +196,23 @@
 
 /* Slide Content: Left Information Column */
 .mzc-slide-info {
-  flex: 0 0 580px;
-  max-width: 62%;
+  flex: 0 1 600px;
+  width: 100%;
+  max-width: 600px;
   z-index: 5;
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   text-align: left;
-  transform: translateX(-30px);
-  opacity: 0.2;
-  transition: transform 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.06s, opacity 0.5s ease 0.06s;
+  transform: translateY(14px);
+  opacity: 0;
+  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.08s, opacity 0.45s ease 0.08s;
 }
 
 .mzc-slide-card.active .mzc-slide-info {
-  transform: translateX(0);
+  transform: translateY(0);
   opacity: 1;
 }
 
@@ -696,8 +739,8 @@
 
 @media (max-width: 992px) {
   .mzc-slide-card {
-    height: 320px;
-    padding: 28px 32px;
+    min-height: 320px;
+    padding: 32px 68px 52px;
   }
   .mzc-slide-info {
     flex: 1;
@@ -709,10 +752,16 @@
 }
 
 @media (max-width: 640px) {
+  .mzc-page-shadow-left {
+    left: 10px;
+  }
+  .mzc-page-shadow-right {
+    right: 10px;
+  }
   .mzc-slide-card {
     height: auto;
-    min-height: 270px;
-    padding: 24px 20px 42px;
+    min-height: 290px;
+    padding: 26px 50px 52px;
   }
   .mzc-slide-title {
     font-size: 20px;

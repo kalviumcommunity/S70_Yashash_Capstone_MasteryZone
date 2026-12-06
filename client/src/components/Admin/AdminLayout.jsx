@@ -7,7 +7,7 @@ import SpotlightSearchModal from "../SpotlightSearchModal.jsx";
 import { getSearchShortcutLabel, matchesSpotlightShortcut } from "../../utils/osShortcut.js";
 import { performGlobalLogout } from "../../utils/sessionAuth.js";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient.js";
-import { invalidateCachePattern } from "../../utils/apiClient.js";
+import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient.js";
 import logoIcon from "../../assets/logo_icon_transparent.png";
 import {
   LuLayoutGrid,
@@ -31,6 +31,22 @@ import {
   LuLifeBuoy,
 } from "react-icons/lu";
 
+const API_BASE = import.meta.env.VITE_API_URL || "";
+
+function mapNotificationToNavId(notif = {}) {
+  const type = String(notif.type || "").toLowerCase();
+  const url = String(notif.actionUrl || "").toLowerCase();
+  if (url.includes("/admin/users") || type.includes("regist") || type.includes("user")) return "users";
+  if (url.includes("/admin/proctoring") || type.includes("proctor")) return "proctoring";
+  if (url.includes("/admin/recordings") || type.includes("record")) return "recordings";
+  if (url.includes("/admin/help") || type.includes("support") || type.includes("ticket")) return "support";
+  if (url.includes("/admin/reports") || type.includes("report")) return "reports";
+  if (url.includes("/admin/coding") || type.includes("coding") || type.includes("submission")) return "coding-analytics";
+  if (url.includes("/admin/assessments") || type.includes("assess") || type.includes("cert")) return "assessments";
+  if (url.includes("/admin/live-activity") || type.includes("activity") || type.includes("live")) return "live-activity";
+  return "overview";
+}
+
 const NAV_ITEMS = [
   { id: "overview", label: "Overview", icon: LuLayoutGrid, path: "/admin/overview" },
   { id: "users", label: "Users", icon: LuUsers, path: "/admin/users" },
@@ -53,6 +69,7 @@ const AdminLayout = () => {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const [navCounts, setNavCounts] = useState({});
   const searchContainerRef = useRef(null);
   const profileDropdownRef = useRef(null);
   const [adminUser, setAdminUser] = useState(() => {
@@ -86,8 +103,35 @@ const AdminLayout = () => {
     return visibleNavItems.filter((item) => item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q));
   }, [searchQuery, visibleNavItems]);
 
-  // Real-time Admin Socket Synchronization & Cache Invalidation
+  // Real-time Admin Socket Synchronization, Cache Invalidation & Left Navbar Notification Badges
   useEffect(() => {
+    const fetchUnreadNavCounts = async () => {
+      try {
+        const token = localStorage.getItem("token");
+        if (!token) return;
+        const res = await deduplicatedFetch(`${API_BASE}/api/admin/notifications`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cacheTtlMs: 1000,
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const list = Array.isArray(json.notifications) ? json.notifications : [];
+          const counts = {};
+          for (const n of list) {
+            if (!n.isRead) {
+              const navId = mapNotificationToNavId(n);
+              counts[navId] = (counts[navId] || 0) + 1;
+            }
+          }
+          setNavCounts(counts);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    fetchUnreadNavCounts();
+
     const socket = getSharedSocket();
     const joinAdminRoom = () => {
       const currentToken = localStorage.getItem("token") || "";
@@ -100,6 +144,27 @@ const AdminLayout = () => {
       invalidateCachePattern("/api/admin");
       invalidateCachePattern("/api/support/admin");
     };
+    const bumpNavCount = (navId) => {
+      setNavCounts((prev) => ({ ...prev, [navId]: (prev[navId] || 0) + 1 }));
+    };
+    const handleAdminNotifReceived = (notif) => {
+      if (!notif) return;
+      bumpNavCount(mapNotificationToNavId(notif));
+    };
+
+    const socketNavMap = {
+      NEW_USER_REGISTERED: "users",
+      NEW_SUBMISSION: "coding-analytics",
+      CODING_SUBMISSION_EVALUATED: "coding-analytics",
+      NEW_REPORT: "reports",
+      NEW_CERTIFICATE: "assessments",
+      ASSESSMENT_MARKS_UPDATED: "assessments",
+      NEW_RECORDING_SAVED: "recordings",
+      NEW_SUPPORT_TICKET: "support",
+      live_session_update: "live-activity",
+      activity_logged: "live-activity",
+    };
+
     const events = [
       "NEW_REPORT",
       "NEW_SUBMISSION",
@@ -116,15 +181,30 @@ const AdminLayout = () => {
       "live_session_update",
       "live_session_ended",
       "admin_notification",
+      "NEW_USER_REGISTERED",
+      "activity_logged",
     ];
+    const eventHandlers = {};
+    events.forEach((ev) => {
+      eventHandlers[ev] = () => {
+        invalidateAdminCaches();
+        if (socketNavMap[ev]) bumpNavCount(socketNavMap[ev]);
+      };
+      socket.on(ev, eventHandlers[ev]);
+    });
+
     joinAdminRoom();
     socket.on("connect", joinAdminRoom);
     socket.on("admin_auth_error", handleAdminAuthError);
-    events.forEach((ev) => socket.on(ev, invalidateAdminCaches));
+    socket.on("admin_notification_received", handleAdminNotifReceived);
+    socket.on("admin_notifications_updated", fetchUnreadNavCounts);
+
     return () => {
       socket.off("connect", joinAdminRoom);
       socket.off("admin_auth_error", handleAdminAuthError);
-      events.forEach((ev) => socket.off(ev, invalidateAdminCaches));
+      socket.off("admin_notification_received", handleAdminNotifReceived);
+      socket.off("admin_notifications_updated", fetchUnreadNavCounts);
+      events.forEach((ev) => socket.off(ev, eventHandlers[ev]));
       releaseSharedSocket(socket);
     };
   }, []);
@@ -206,15 +286,27 @@ const AdminLayout = () => {
                 location.pathname === item.path ||
                 (item.id === "overview" && (location.pathname === "/admin" || location.pathname === "/admin/"));
 
+              const badgeCount = navCounts[item.id] || 0;
+
               return (
                 <Link
                   key={item.id}
                   to={item.path}
-                  onClick={() => setMobileMenuOpen(false)}
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    if (badgeCount > 0) {
+                      setNavCounts((prev) => ({ ...prev, [item.id]: 0 }));
+                    }
+                  }}
                   className={`mz-admin-nav-item ${isActive ? "active" : ""}`}
                 >
                   <Icon className="mz-admin-nav-icon" />
                   <span>{item.label}</span>
+                  {badgeCount > 0 && (
+                    <span className="mz-admin-nav-badge" title={`${badgeCount} new notification(s)`}>
+                      {badgeCount > 99 ? "99+" : badgeCount}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -267,7 +359,10 @@ const AdminLayout = () => {
                 if (searchQuery.trim()) setShowSearchDropdown(true);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Escape") setShowSearchDropdown(false);
+                if (e.key === "Escape") {
+                  setSearchQuery("");
+                  setShowSearchDropdown(false);
+                }
                 if (e.key === "Enter" && searchQuery.trim()) {
                   setShowSearchDropdown(false);
                   navigate(`/admin/users?search=${encodeURIComponent(searchQuery.trim())}`);
@@ -279,22 +374,15 @@ const AdminLayout = () => {
             {searchQuery ? (
               <button
                 type="button"
+                className="mz-admin-search-clear-btn"
+                title="Clear search (Esc)"
+                aria-label="Clear search"
                 onClick={() => {
                   setSearchQuery("");
                   setShowSearchDropdown(false);
                 }}
-                style={{
-                  position: "absolute",
-                  right: 12,
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  color: "var(--mz-text-subtle)",
-                  display: "flex",
-                  alignItems: "center",
-                }}
               >
-                <LuX size={14} />
+                <LuX size={13} />
               </button>
             ) : (
               <span

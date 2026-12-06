@@ -712,3 +712,90 @@
   border-color: #e2e8f0;
   color: #0f172a;
 }
+
+/* --------------------------------------------------------------------------
+   Professional Running Test Cases Loader Banner
+   -------------------------------------------------------------------------- */
+.mz-tc-running-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.08), rgba(99, 102, 241, 0.06));
+  border-bottom: 1px solid rgba(59, 130, 246, 0.25);
+  flex-shrink: 0;
+}
+
+.mz-tc-running-banner-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mz-tc-running-icon-ring {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.3);
+}
+
+.mz-tc-running-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.mz-tc-running-copy strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--mz-text-primary, #0f172a);
+}
+
+.mz-tc-running-copy span {
+  font-size: 11px;
+  color: var(--mz-text-secondary, #475569);
+}
+
+.mz-tc-running-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(37, 99, 235, 0.14);
+  color: #2563eb;
+  border: 1px solid rgba(37, 99, 235, 0.3);
+}
+
+.mz-tc-running-bar-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+  position: relative;
+}
+
+.mz-tc-running-bar-fill {
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb, #38bdf8, #4f46e5);
+  animation: mzTcSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes mzTcSlide {
+  0% { transform: translateX(-100%); }
+  50% { transform: translateX(70%); }
+  100% { transform: translateX(240%); }
+}

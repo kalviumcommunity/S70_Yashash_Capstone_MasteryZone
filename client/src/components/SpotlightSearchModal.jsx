@@ -83,19 +83,24 @@ export default function SpotlightSearchModal({
     };
   }, [isMounted]);
 
-  // Capture ESC key globally while modal is open so it always closes smoothly
+  // Capture ESC key globally while modal is open so it clears input and closes smoothly
   useEffect(() => {
     if (!isOpen) return;
     const handleEsc = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
+        if (typeof onClear === "function") {
+          onClear();
+        } else if (typeof onSearchChange === "function") {
+          onSearchChange("");
+        }
         onClose();
       }
     };
     window.addEventListener("keydown", handleEsc, true);
     return () => window.removeEventListener("keydown", handleEsc, true);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, onClear, onSearchChange]);
 
   if (!isMounted || typeof document === "undefined") return null;
 

@@ -16,6 +16,7 @@ import {
   LuTrendingUp,
   LuCheck,
   LuCircleAlert,
+  LuRefreshCw,
 } from "react-icons/lu";
 import { deduplicatedFetch, isDocumentVisible } from "../../utils/apiClient";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
@@ -114,6 +115,32 @@ const getAvatarColor = (name = "") => {
 // Skeleton Loader Component for Seamless First Load
 const AdminOverviewSkeleton = () => (
   <div style={{ display: "flex", flexDirection: "column", gap: 24, maxWidth: 1280, margin: "0 auto", paddingBottom: 48, width: "100%" }}>
+    {/* Animated Database Syncing Banner */}
+    <div className="mz-admin-sync-banner" role="status" aria-live="polite">
+      <div className="mz-admin-sync-banner-top">
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div className="mz-admin-sync-orbit">
+            <LuRefreshCw className="mz-admin-spin" size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 800, color: "var(--mz-text-primary)" }}>
+              Syncing Platform Database...
+            </div>
+            <div style={{ fontSize: 12.5, color: "var(--mz-text-muted)", marginTop: 2 }}>
+              Aggregating live telemetry, active sessions, and verified assessment records
+            </div>
+          </div>
+        </div>
+        <span className="mz-admin-sync-pill syncing">
+          <span className="mz-admin-sync-dot" />
+          <span>Connecting</span>
+        </span>
+      </div>
+      <div className="mz-admin-sync-progress-track">
+        <div className="mz-admin-sync-progress-bar" />
+      </div>
+    </div>
+
     {/* Header Skeleton */}
     <div className="mz-admin-page-header">
       <div className="mz-admin-page-title-box">
@@ -479,8 +506,19 @@ const AdminOverview = () => {
           </div>
         </div>
 
-        {/* Date Filter Dropdown */}
-        <div style={{ position: "relative" }} ref={datePickerRef}>
+        {/* Sync Status + Date Filter Dropdown */}
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", position: "relative" }} ref={datePickerRef}>
+          <button
+            type="button"
+            onClick={() => fetchOverview(filterRange, customStart, customEnd, true)}
+            className={`mz-admin-sync-pill ${isFetching ? "syncing" : ""}`}
+            title="Refresh database metrics"
+          >
+            <span className="mz-admin-sync-dot" />
+            <LuRefreshCw className={isFetching ? "mz-admin-spin" : ""} size={13} />
+            <span>{isFetching ? "Syncing..." : "Live Sync"}</span>
+          </button>
+
           <button
             onClick={() => setShowDatePicker((prev) => !prev)}
             className="mz-admin-time-pill"

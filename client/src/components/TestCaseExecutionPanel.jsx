@@ -205,8 +205,27 @@ export default function TestCaseExecutionPanel({
         )}
       </div>
 
-      {/* 2. PROGRESS STRIP ACROSS TESTS */}
-      {isEvaluated && totalCount > 0 && (
+      {/* 2. PROGRESS STRIP OR PROFESSIONAL RUNNING LOADER */}
+      {isRunning && totalCount > 0 ? (
+        <div className="mz-tc-running-banner" role="status" aria-live="polite">
+          <div className="mz-tc-running-banner-row">
+            <div className="mz-tc-running-icon-ring">
+              <LuTerminal size={14} />
+            </div>
+            <div className="mz-tc-running-copy">
+              <strong>Executing Test Suite</strong>
+              <span>Running {totalCount} test case{totalCount === 1 ? "" : "s"} in isolated sandbox...</span>
+            </div>
+            <span className="mz-tc-running-pill">
+              <LuLoader size={12} className="mz-tc-spin" />
+              <span>Evaluating</span>
+            </span>
+          </div>
+          <div className="mz-tc-running-bar-track">
+            <div className="mz-tc-running-bar-fill" />
+          </div>
+        </div>
+      ) : isEvaluated && totalCount > 0 ? (
         <div className="mz-tc-progress-bar-track">
           <div
             className="mz-tc-progress-fill passed"
@@ -219,7 +238,7 @@ export default function TestCaseExecutionPanel({
             title={`Failed: ${failedCount}/${totalCount}`}
           />
         </div>
-      )}
+      ) : null}
 
       {/* 3. MAIN TWO-COLUMN SPLIT: TEST CASE LIST (LEFT) & DETAIL VIEW (RIGHT) */}
       {normalizedCases.length === 0 ? (

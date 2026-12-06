@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
 import {
   LuBell,
   LuUserCheck,
@@ -12,7 +13,7 @@ import {
   LuClock,
 } from "react-icons/lu";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
-import { deduplicatedFetch } from "../../utils/apiClient";
+import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -71,12 +72,12 @@ const AdminNotificationDropdown = () => {
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = async (force = false) => {
     try {
       const token = localStorage.getItem("token");
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/notifications`, {
         headers: { Authorization: `Bearer ${token}` },
-        cacheTtlMs: 3000,
+        cacheTtlMs: force ? 0 : 1000,
       });
       if (res.ok) {
         const json = await res.json();
@@ -91,14 +92,27 @@ const AdminNotificationDropdown = () => {
   };
 
   useEffect(() => {
-    fetchNotifications();
+    fetchNotifications(true);
 
     // Connect to Socket.IO for real-time admin notifications
     let socket = null;
     let handleConnect = null;
+    const handleRefresh = () => fetchNotifications(true);
     const handleAdminNotif = (notif) => {
-      setNotifications((prev) => [notif, ...prev]);
-      setUnreadCount((prev) => prev + 1);
+      if (!notif || !notif._id) return;
+      invalidateCachePattern("/api/admin/notifications");
+      setNotifications((prev) => {
+        if (prev.some((n) => String(n._id) === String(notif._id))) return prev;
+        setUnreadCount((c) => c + 1);
+        return [notif, ...prev].slice(0, 60);
+      });
+
+      const toastMsg = notif.title ? `${notif.title}: ${notif.message || ""}` : (notif.message || "New admin alert");
+      const toastOpts = { toastId: `admin-notif-${notif._id}`, autoClose: 3200 };
+      if (notif.severity === "success") toast.success(toastMsg, toastOpts);
+      else if (notif.severity === "warning") toast.warning(toastMsg, toastOpts);
+      else if (notif.severity === "error" || notif.severity === "critical") toast.error(toastMsg, toastOpts);
+      else toast.info(toastMsg, toastOpts);
     };
 
     try {
@@ -110,7 +124,7 @@ const AdminNotificationDropdown = () => {
         if (socket && token) {
           socket.emit("join_admin_monitoring", { token });
         }
-        fetchNotifications();
+        fetchNotifications(true);
       };
 
       socket.on("connect", handleConnect);
@@ -123,7 +137,7 @@ const AdminNotificationDropdown = () => {
       }
 
       socket.on("admin_notification_received", handleAdminNotif);
-      socket.on("admin_notifications_updated", fetchNotifications);
+      socket.on("admin_notifications_updated", handleRefresh);
     } catch (e) {
       console.warn("Admin notification socket connection error:", e);
     }
@@ -141,34 +155,37 @@ const AdminNotificationDropdown = () => {
       if (socket) {
         if (handleConnect) socket.off("connect", handleConnect);
         socket.off("admin_notification_received", handleAdminNotif);
+        socket.off("admin_notifications_updated", handleRefresh);
         releaseSharedSocket(socket);
       }
     };
   }, []);
 
   const handleMarkAllRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
+    invalidateCachePattern("/api/admin/notifications");
     try {
       const token = localStorage.getItem("token");
       await fetch(`${API_BASE}/api/admin/notifications/read-all`, {
         method: "PUT",
         headers: { Authorization: `Bearer ${token}` },
       });
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
     } catch (e) {
       console.error(e);
     }
   };
 
   const handleClearAll = async () => {
+    setNotifications([]);
+    setUnreadCount(0);
+    invalidateCachePattern("/api/admin/notifications");
     try {
       const token = localStorage.getItem("token");
       await fetch(`${API_BASE}/api/admin/notifications/clear`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      setNotifications([]);
-      setUnreadCount(0);
     } catch (e) {
       console.error(e);
     }

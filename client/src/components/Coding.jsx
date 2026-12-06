@@ -1920,14 +1920,21 @@ export default function Coding() {
     setActiveStudyModule(null);
     if (!mod) return;
 
-    const cacheKey = `${activeTrackId}_${mod.moduleIndex}`;
+    const modIdx = typeof mod.moduleIndex === "number" ? mod.moduleIndex : 0;
+    applyOptimisticModuleProgress({
+      type: "MZ_MODULE_STUDIED",
+      trackId: activeTrackId,
+      moduleIndex: modIdx,
+    });
+
+    const cacheKey = `${activeTrackId}_${modIdx}`;
     if (moduleDetailCache.has(cacheKey)) {
       const cached = moduleDetailCache.get(cacheKey);
       moduleDetailCache.set(cacheKey, { ...cached, isStudied: true, progressState: { ...(cached.progressState || {}), isStudied: true } });
     }
 
     // Immediately transition candidate to Step 2: Practical Coding Test
-    setActiveAssignmentModule(mod);
+    setActiveAssignmentModule({ ...mod, isStudied: true });
     toast.success("Concept lesson studied! Proceeding to Step 2: Practical Coding Test.");
 
     const token = localStorage.getItem("token");
@@ -1941,14 +1948,14 @@ export default function Coding() {
           },
           body: JSON.stringify({
             trackId: activeTrackId,
-            moduleIndex: mod.moduleIndex,
+            moduleIndex: modIdx,
             studyTimeSeconds: Math.max(30, studyTimeElapsed),
           }),
         });
         trackCurriculumCache.delete(activeTrackId);
         invalidateCachePattern("/api/curriculum");
-        await fetchCurriculum(activeTrackId, true);
-        await fetchDashboardData();
+        fetchCurriculum(activeTrackId, true);
+        fetchDashboardData();
       } catch (err) {
         console.warn("Failed to record study duration:", err);
       }
@@ -1956,7 +1963,16 @@ export default function Coding() {
   };
 
   // ── Step 2 Complete: Practical Coding Test Passed ──
-  const handleAssignmentPassed = () => {
+  const handleAssignmentPassed = (passedMod) => {
+    const mod = passedMod || activeAssignmentModule;
+    if (mod) {
+      const modIdx = typeof mod.moduleIndex === "number" ? mod.moduleIndex : 0;
+      applyOptimisticModuleProgress({
+        type: "MZ_ASSIGNMENT_PASSED",
+        trackId: activeTrackId,
+        moduleIndex: modIdx,
+      });
+    }
     trackCurriculumCache.delete(activeTrackId);
     invalidateCachePattern("/api/curriculum");
     fetchCurriculum(activeTrackId, true);
@@ -1972,15 +1988,34 @@ export default function Coding() {
   };
 
   // ── Step 3 Complete: 10-MCQ Exam Passed ──
-  const handleAssessmentCompleted = () => {
+  const handleAssessmentCompleted = (completedMod) => {
+    const mod = completedMod || activeAssessmentModule;
+    if (mod) {
+      const modIdx = typeof mod.moduleIndex === "number" ? mod.moduleIndex : 0;
+      applyOptimisticModuleProgress({
+        type: "MZ_EXAM_COMPLETED",
+        trackId: activeTrackId,
+        moduleIndex: modIdx,
+        passed: true,
+      });
+    }
     trackCurriculumCache.delete(activeTrackId);
     invalidateCachePattern("/api/curriculum");
     fetchCurriculum(activeTrackId, true);
     fetchDashboardData();
   };
 
-  // ── Module Practice Handler: Opens Confirmation Pathway Modal ──
+  // ── Module Practice Handler: Instant Jump to Next Incomplete Step ──
   const handleStartPractice = (module) => {
+    if (!module) return;
+    if (!module.isStudied) {
+      setActiveStudyModule(module);
+      return;
+    }
+    if (!(module.assignmentPassed || module.exercisePassed)) {
+      setActiveAssignmentModule(module);
+      return;
+    }
     setSelectedModuleChoice(module);
   };
 
