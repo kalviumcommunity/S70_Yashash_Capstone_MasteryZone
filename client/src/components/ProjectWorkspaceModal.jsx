@@ -164,6 +164,7 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
   const [isRunningProject, setIsRunningProject] = useState(false);
   const [isRunningTests, setIsRunningTests] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState(false);
   const [statusToast, setStatusToast] = useState(null);
 
   // Post-Submission Result Screen State (Shown ONLY after Submit Project)
@@ -657,6 +658,7 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
   // Submit Project for Official Server-Side Grading & Permanent Report Generation
   const handleSubmitProject = async () => {
     if (!token || !projectId || isSubmitting) return;
+    setShowSubmitConfirmModal(false);
     setIsSubmitting(true);
     setStatusToast(null);
     const elapsedSeconds = Math.max(15, Math.round((Date.now() - startTimeMs) / 1000));
@@ -979,7 +981,7 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
             <button
               type="button"
               className="mz-pw-submit-hero-btn"
-              onClick={handleSubmitProject}
+              onClick={() => !isSubmitting && setShowSubmitConfirmModal(true)}
               disabled={isSubmitting}
               data-testid="pw-submit-project-btn"
             >
@@ -1733,6 +1735,122 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
           </aside>
         </div>
       </div>
+
+      {/* =====================================================================
+          3B. ANIMATED SUBMISSION CONFIRMATION MODAL
+          ===================================================================== */}
+      {showSubmitConfirmModal && (
+        <div
+          className="mz-pw-confirm-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mz-pw-confirm-title"
+          onClick={() => !isSubmitting && setShowSubmitConfirmModal(false)}
+          data-testid="pw-submit-confirm-modal"
+        >
+          <div className="mz-pw-confirm-card" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
+              <div className="mz-pw-confirm-icon">
+                <FiSend size={24} />
+              </div>
+              <div style={{ flex: 1 }}>
+                <h3 id="mz-pw-confirm-title" style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "var(--mz-text-primary)" }}>
+                  Confirm Project Submission
+                </h3>
+                <p style={{ margin: "4px 0 0", fontSize: 13, lineHeight: 1.5, color: "var(--mz-text-muted)" }}>
+                  Submit <strong>{projectSpec?.title || "this project"}</strong> for official server-side grading and report generation?
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 10,
+                padding: 14,
+                borderRadius: 12,
+                background: "var(--mz-surface-subtle)",
+                border: "1px solid var(--mz-border)",
+                fontSize: 12.5,
+              }}
+            >
+              <div>
+                <div style={{ color: "var(--mz-text-muted)", fontWeight: 600 }}>Workspace Files</div>
+                <div style={{ color: "var(--mz-text-primary)", fontWeight: 800, marginTop: 2 }}>{files.length} Files Ready</div>
+              </div>
+              <div>
+                <div style={{ color: "var(--mz-text-muted)", fontWeight: 600 }}>Latest Test Run</div>
+                <div
+                  style={{
+                    color: testSuiteResults
+                      ? (testSuiteResults.passedTests || 0) >= Math.ceil((testSuiteResults.totalTests || 6) * 0.8)
+                        ? "#059669"
+                        : "#d97706"
+                      : "var(--mz-text-primary)",
+                    fontWeight: 800,
+                    marginTop: 2,
+                  }}
+                >
+                  {testSuiteResults
+                    ? `${testSuiteResults.passedTests || 0}/${testSuiteResults.totalTests || (projectSpec?.testCases?.length || 6)} Passed`
+                    : "Not Run Yet"}
+                </div>
+              </div>
+              <div>
+                <div style={{ color: "var(--mz-text-muted)", fontWeight: 600 }}>Passing Cutoff</div>
+                <div style={{ color: "var(--mz-text-primary)", fontWeight: 800, marginTop: 2 }}>{projectSpec?.passingMarks || 80}% Required</div>
+              </div>
+              <div>
+                <div style={{ color: "var(--mz-text-muted)", fontWeight: 600 }}>Time Remaining</div>
+                <div style={{ color: "var(--mz-text-primary)", fontWeight: 800, marginTop: 2 }}>{formatCountdown(timeLeftSeconds)}</div>
+              </div>
+            </div>
+
+            {!testSuiteResults && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "var(--mz-amber-bg, #fffbeb)",
+                  border: "1px solid var(--mz-amber-border, #fde68a)",
+                  color: "var(--mz-amber-text, #b45309)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                <FiAlertTriangle size={16} style={{ flexShrink: 0 }} />
+                <span>Tip: You haven&apos;t run the test suite yet. You can still submit now or cancel and click Run Tests first.</span>
+              </div>
+            )}
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10, marginTop: 4 }}>
+              <button
+                type="button"
+                className="mz-pw-confirm-btn-secondary"
+                onClick={() => setShowSubmitConfirmModal(false)}
+                disabled={isSubmitting}
+                data-testid="pw-cancel-submit-btn"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="mz-pw-confirm-btn-primary"
+                onClick={handleSubmitProject}
+                disabled={isSubmitting}
+                data-testid="pw-confirm-submit-btn"
+              >
+                <FiSend size={15} />
+                <span>{isSubmitting ? "Evaluating..." : "Yes, Submit Project"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* =====================================================================
           4. POST-SUBMISSION RESULT SCREEN MODAL (Shown ONLY after Submit)

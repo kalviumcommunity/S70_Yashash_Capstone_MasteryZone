@@ -1418,3 +1418,107 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+@keyframes mzPwBackdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes mzPwModalSpringIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes mzPwPulseRing {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.32);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(79, 70, 229, 0);
+  }
+}
+
+.mz-pw-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: mzPwBackdropFadeIn 0.22s ease-out forwards;
+}
+
+.mz-pw-confirm-card {
+  width: 100%;
+  max-width: 500px;
+  background: var(--mz-surface, #ffffff);
+  color: var(--mz-text-primary, #0f172a);
+  border: 1px solid var(--mz-border, #e2e8f0);
+  border-radius: 20px;
+  padding: 28px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: mzPwModalSpringIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.mz-pw-confirm-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #4f46e5, #2563eb);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: mzPwPulseRing 2.2s infinite;
+}
+
+.mz-pw-confirm-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 22px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, #4f46e5, #2563eb);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.35);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+
+.mz-pw-confirm-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(79, 70, 229, 0.45);
+}
+
+.mz-pw-confirm-btn-secondary {
+  padding: 11px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--mz-border-strong, #cbd5e1);
+  background: var(--mz-surface-subtle, #f8fafc);
+  color: var(--mz-text-secondary, #334155);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.mz-pw-confirm-btn-secondary:hover {
+  background: var(--mz-surface-muted, #f1f5f9);
+}
