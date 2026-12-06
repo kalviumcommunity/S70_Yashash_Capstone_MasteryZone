@@ -2828,7 +2828,7 @@ const Home = () => {
                               <span className="mz-rep-metric-value mz-bold-score bold-score">
                                 {isProject
                                   ? `${rep.marksObtained ?? rep.score ?? 0}/${rep.totalMarks || 100} Marks (${rep.percentage ?? rep.score ?? 0}% • ${rep.passedTests ?? 0}/${rep.totalTests ?? 6} Tests)`
-                                  : `${rep.score || 0}% (${rep.passedTests ?? rep.score ?? 0}/{rep.totalTests ?? rep.totalQuestions ?? 10} ${isMcq ? "Correct" : "Tests Passed"})`}
+                                  : `${rep.score || 0}% (${rep.passedTests ?? rep.score ?? 0}/${rep.totalTests ?? rep.totalQuestions ?? 10} ${isMcq ? "Correct" : "Tests Passed"})`}
                               </span>
                             </div>
                             <div className="mz-rep-metric-row">
