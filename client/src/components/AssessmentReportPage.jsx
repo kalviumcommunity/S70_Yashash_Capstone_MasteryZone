@@ -235,6 +235,14 @@ export default function AssessmentReportPage() {
                 passed: resolvedPass,
                 partiallyPassed: isTerminatedEvt ? false : (!resolvedPass && resolvedPct > 0),
                 grade: resolvedGrade,
+                ...(data.passedTests !== undefined ? { totalPassedTests: data.passedTests } : {}),
+                ...(data.totalTests !== undefined ? { totalTestCases: data.totalTests } : {}),
+                ...(data.passedTests !== undefined && data.totalTests !== undefined
+                  ? {
+                      failedTestCases: Math.max(0, data.totalTests - data.passedTests),
+                      accuracy: Math.round((data.passedTests / Math.max(1, data.totalTests)) * 100),
+                    }
+                  : {}),
               },
               performance: {
                 ...(prev.performance || {}),
@@ -242,7 +250,26 @@ export default function AssessmentReportPage() {
                 marksObtained: resolvedMarks,
                 passed: resolvedPass,
                 grade: resolvedGrade,
+                ...(data.passedTests !== undefined ? { passedTests: data.passedTests } : {}),
+                ...(data.totalTests !== undefined ? { totalTests: data.totalTests } : {}),
               },
+              ...(Array.isArray(data.testResults) && Array.isArray(prev.questions) && prev.questions.length > 0
+                ? {
+                    questions: prev.questions.map((q, qi) =>
+                      qi === 0
+                        ? {
+                            ...q,
+                            testResults: data.testResults,
+                            passedTests: data.passedTests ?? q.passedTests,
+                            totalTests: data.totalTests ?? q.totalTests,
+                            score: resolvedPct,
+                            marksObtained: resolvedMarks,
+                            status: resolvedPass ? "passed" : (data.passedTests > 0 ? "partial" : "failed"),
+                          }
+                        : q
+                    ),
+                  }
+                : {}),
             };
           });
         }

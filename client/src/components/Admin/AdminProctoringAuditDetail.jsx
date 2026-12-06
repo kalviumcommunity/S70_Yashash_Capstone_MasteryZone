@@ -46,6 +46,7 @@ const AdminProctoringAuditDetail = () => {
   const [editableStatus, setEditableStatus] = useState("submitted");
   const [adminComment, setAdminComment] = useState("");
   const [savingMarks, setSavingMarks] = useState(false);
+  const [savingTests, setSavingTests] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
 
   const fetchSessionDetails = async () => {
@@ -208,6 +209,54 @@ const AdminProctoringAuditDetail = () => {
       }
     } catch (e) {
       toast.error("Failed to update read status");
+    }
+  };
+
+  const handleToggleTestCase = (qIdx, tIdx) => {
+    setData((prev) => {
+      if (!prev || !Array.isArray(prev.questions)) return prev;
+      const nextQuestions = prev.questions.map((q, qi) => {
+        if (qi !== qIdx || !Array.isArray(q.testResults)) return q;
+        const nextResults = q.testResults.map((tr, ti) =>
+          ti === tIdx ? { ...tr, passed: !tr.passed } : tr
+        );
+        const passedCount = nextResults.filter((r) => r.passed).length;
+        return {
+          ...q,
+          testResults: nextResults,
+          passedTests: passedCount,
+          totalTests: nextResults.length,
+        };
+      });
+      return { ...prev, questions: nextQuestions };
+    });
+  };
+
+  const handleSaveTestCases = async (qIdx, testResults) => {
+    setSavingTests(true);
+    try {
+      const token = localStorage.getItem("token");
+      const res = await fetch(`${API_BASE}/api/admin/proctoring/session/${sessionId}/test-cases`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ questionIndex: qIdx, testResults }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setEditableScore(json.newScore ?? editableScore);
+        setEditableStatus(json.newStatus ?? editableStatus);
+        toast.success(json.message || "Test cases updated & synced to user report!");
+        fetchSessionDetails();
+      } else {
+        toast.error(json.message || "Failed to save test case updates");
+      }
+    } catch (err) {
+      toast.error("Network error saving test case updates");
+    } finally {
+      setSavingTests(false);
     }
   };
 
@@ -1133,22 +1182,55 @@ const AdminProctoringAuditDetail = () => {
                 )}
 
                 {Array.isArray(q.testResults) && q.testResults.length > 0 && (
-                  <div style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    {q.testResults.map((tr, tIdx) => (
-                      <span
-                        key={tIdx}
+                  <div style={{ marginTop: 14 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--mz-text-secondary)" }}>
+                        Test Cases ({q.testResults.filter((r) => r.passed).length}/{q.testResults.length} Passed) — Click any case to toggle Pass/Fail
+                      </span>
+                      <button
+                        type="button"
+                        disabled={savingTests}
+                        onClick={() => handleSaveTestCases(idx, q.testResults)}
                         style={{
-                          padding: "4px 10px",
-                          borderRadius: 6,
-                          fontSize: 11.5,
-                          fontWeight: 600,
-                          background: tr.passed ? "var(--mz-green-bg)" : "var(--mz-red-bg)",
-                          color: tr.passed ? "#059669" : "#dc2626",
+                          padding: "6px 14px",
+                          borderRadius: 7,
+                          border: "none",
+                          background: "#2563eb",
+                          color: "#ffffff",
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: savingTests ? "wait" : "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
                         }}
                       >
-                        Case {tIdx + 1}: {tr.passed ? "Passed" : "Failed"}
-                      </span>
-                    ))}
+                        <LuSave size={13} />
+                        <span>{savingTests ? "Syncing..." : "Save Test Case Updates"}</span>
+                      </button>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {q.testResults.map((tr, tIdx) => (
+                        <button
+                          key={tIdx}
+                          type="button"
+                          onClick={() => handleToggleTestCase(idx, tIdx)}
+                          title="Click to toggle Pass / Fail"
+                          style={{
+                            padding: "5px 11px",
+                            borderRadius: 6,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            border: `1px solid ${tr.passed ? "#86efac" : "#fca5a5"}`,
+                            background: tr.passed ? "var(--mz-green-bg)" : "var(--mz-red-bg)",
+                            color: tr.passed ? "#059669" : "#dc2626",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Case {tIdx + 1}: {tr.passed ? "Passed" : "Failed"}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

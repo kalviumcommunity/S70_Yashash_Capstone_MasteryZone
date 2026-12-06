@@ -4380,6 +4380,113 @@ router.get("/proctoring/session/:sessionId", async (req, res) => {
 });
 
 // Mark student notification as viewed
+// PATCH /api/admin/proctoring/session/:sessionId/test-cases — Admin override of individual coding test cases with instant report & cover sync
+router.patch("/proctoring/session/:sessionId/test-cases", async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    const { questionIndex = 0, testResults = [], adminNote = "" } = req.body;
+    const session = await ProctoredCodingSession.findOne({ sessionId });
+    if (!session) {
+      return res.status(404).json({ success: false, message: "Proctored session not found" });
+    }
+
+    const sanitizedResults = Array.isArray(testResults)
+      ? testResults.map((tr, i) => ({
+          ...tr,
+          testIndex: tr.testIndex || i + 1,
+          testNumber: tr.testNumber || i + 1,
+          passed: Boolean(tr.passed),
+          actual: tr.passed ? (tr.expected || tr.actual || "[Passed]") : (tr.actual || "[Failed]"),
+          error: tr.passed ? null : (tr.error || "Marked Failed by Admin"),
+        }))
+      : [];
+
+    const totalTests = sanitizedResults.length || 1;
+    const passedTests = sanitizedResults.filter((r) => r.passed).length;
+    const pct = Math.round((passedTests / totalTests) * 100);
+    const maxScore = Number(session.maxScore || 100);
+    const computedScore = Math.round((pct / 100) * maxScore);
+    const passed = pct >= 80;
+    const computedGrade = pct >= 90 ? "A+" : pct >= 80 ? "A" : pct >= 70 ? "B" : pct >= 60 ? "C" : "F";
+    const finalStatus = passed ? "passed" : (session.status === "terminated" ? "terminated" : "submitted");
+
+    if (Array.isArray(session.questions) && session.questions[questionIndex]) {
+      session.questions[questionIndex].testResults = sanitizedResults;
+      session.questions[questionIndex].passedTests = passedTests;
+      session.questions[questionIndex].totalTests = totalTests;
+      session.questions[questionIndex].score = pct;
+      session.questions[questionIndex].marksObtained = computedScore;
+      session.questions[questionIndex].status = passed ? "passed" : (passedTests > 0 ? "partially_passed" : "failed");
+      session.markModified("questions");
+    }
+
+    session.submissionResult = {
+      ...(session.submissionResult && typeof session.submissionResult === "object" ? session.submissionResult : {}),
+      testResults: sanitizedResults,
+      passedTests,
+      totalTests,
+      score: pct,
+      marksObtained: computedScore,
+      totalMarks: maxScore,
+      grade: computedGrade,
+      passed,
+      status: passed ? "PASSED" : "FAILED",
+      submittedAt: session.submissionResult?.submittedAt || new Date(),
+    };
+    session.markModified("submissionResult");
+
+    session.score = computedScore;
+    session.maxScore = maxScore;
+    session.percentage = pct;
+    session.status = finalStatus;
+    session.evaluationVerdict = passed ? "PASSED" : "FAILED";
+    session.adminModifiedAt = new Date();
+    session.adminModifiedBy = req.user?.email || "Super Admin";
+    if (adminNote) session.adminNote = adminNote;
+
+    await session.save();
+    clearAdminCache();
+
+    const io = req.app.get("io");
+    const syncPayload = {
+      id: session._id,
+      rawId: session._id,
+      itemId: session._id,
+      sessionId: session.sessionId,
+      itemType: "proctoring",
+      score: computedScore,
+      newScore: computedScore,
+      rawScore: computedScore,
+      maxScore,
+      percentage: pct,
+      passedTests,
+      totalTests,
+      testResults: sanitizedResults,
+      grade: computedGrade,
+      passed,
+      status: session.status,
+      newStatus: session.status,
+      evaluationVerdict: session.evaluationVerdict,
+      adminModifiedAt: session.adminModifiedAt,
+      userId: String(session.userId || ""),
+    };
+
+    if (io) {
+      io.emit("ASSESSMENT_MARKS_UPDATED", syncPayload);
+      require("../utils/proctoringSync").emitProctoringSessionUpdate(io, session.sessionId, "marks_updated", syncPayload);
+    }
+
+    return res.json({
+      success: true,
+      message: `Updated ${passedTests}/${totalTests} test cases (${pct}%, Grade ${computedGrade}) and synced to user report.`,
+      ...syncPayload,
+    });
+  } catch (err) {
+    console.error("Test case override error:", err);
+    return res.status(500).json({ success: false, message: err.message || "Failed to update test cases" });
+  }
+});
+
 router.patch("/proctoring/session/:sessionId/mark-viewed", async (req, res) => {
   try {
     const { sessionId } = req.params;
