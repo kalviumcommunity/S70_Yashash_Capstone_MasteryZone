@@ -3190,6 +3190,30 @@ export default function MasteryZoneCompilerWorkspace({
       if (sid) broadcastSessionSubmitted(sid);
       try {
         sessionStorage.removeItem("mz_active_proctored_session");
+        window.dispatchEvent(
+          new CustomEvent("mz_marks_updated", {
+            detail: {
+              sessionId: finalSid,
+              questionId: questionId || problemData?.id,
+              score: calculatedScore,
+              percentage: calculatedScore,
+              passed: isAccepted,
+              status: isAccepted ? "passed" : "failed",
+            },
+          })
+        );
+        if (typeof BroadcastChannel !== "undefined") {
+          const bc = new BroadcastChannel("mz_module_sync");
+          bc.postMessage({
+            type: isAssignment ? "MZ_ASSIGNMENT_PASSED" : "MZ_EXAM_COMPLETED",
+            questionId: questionId || problemData?.id,
+            score: calculatedScore,
+            passed: isAccepted,
+            sessionId: finalSid,
+            timestamp: Date.now(),
+          });
+          bc.close();
+        }
       } catch {}
 
       // Transition to Report Ready Screen
@@ -3233,6 +3257,7 @@ export default function MasteryZoneCompilerWorkspace({
       setSubmissionSuccessData({
         sessionId: finalSid,
         reportUrl: `/assessment-report/${finalSid}`,
+        reportData: reportItem,
         score: calculatedScore,
         grade: calculatedGrade,
         passedTests: finalPassed,
@@ -3410,7 +3435,10 @@ export default function MasteryZoneCompilerWorkspace({
         autoNavigate={isFreshSubmission}
         onViewReport={() => {
           setIsNavigatingToReport(true);
-          navigate(`/assessment-report/${reportSid}`, { replace: true });
+          navigate(`/assessment-report/${reportSid}`, {
+            replace: true,
+            state: { report: submissionSuccessData?.reportData || null },
+          });
         }}
         onRetake={() => {
           cleanupAllMediaAndProctoring();
@@ -5839,7 +5867,10 @@ export default function MasteryZoneCompilerWorkspace({
                 className="mz-proc-btn-report"
                 onClick={() => {
                   setIsNavigatingToReport(true);
-                  navigate(submissionSuccessData.reportUrl, { replace: true });
+                  navigate(submissionSuccessData.reportUrl, {
+                    replace: true,
+                    state: { report: submissionSuccessData?.reportData || null },
+                  });
                 }}
               >
                 <LuAward size={18} />

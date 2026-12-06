@@ -181,21 +181,72 @@ export default function AssessmentReportPage() {
         fetchImmutableReport();
         return;
       }
-      if (
+      const matchesThisReport =
         data.id === rawId ||
         data.rawId === rawId ||
         data.itemId === rawId ||
         data.attemptId === rawId ||
         data.sessionId === rawId ||
-        String(data.submissionId) === rawId
-      ) {
+        `attempt_${data.attemptId}` === rawId ||
+        String(data.submissionId) === rawId;
+
+      if (matchesThisReport) {
+        // Optimistic 0ms UI update for marks, pass/fail status, and grade
+        const nextScore = data.newScore ?? data.rawScore ?? data.score ?? data.marksObtained;
+        const nextPct = data.percentage ?? (typeof nextScore === "number" ? nextScore : undefined);
+        const nextStatusStr = String(data.newStatus || data.status || data.evaluationVerdict || "").toLowerCase();
+        const nextPassed =
+          typeof data.passed === "boolean"
+            ? data.passed
+            : nextStatusStr
+            ? ["passed", "accepted", "pass", "qualified"].includes(nextStatusStr)
+            : undefined;
+        if (nextScore !== undefined || nextPct !== undefined || nextPassed !== undefined) {
+          setReport((prev) => {
+            if (!prev) return prev;
+            const resolvedPct = typeof nextPct === "number" ? nextPct : (prev.percentage ?? prev.scorecard?.overallPercentage ?? 0);
+            const resolvedMarks = typeof nextScore === "number" ? nextScore : (prev.marksObtained ?? resolvedPct);
+            const resolvedPass = typeof nextPassed === "boolean" ? nextPassed : prev.passed;
+            const resolvedStatus = resolvedPass ? "passed" : (nextStatusStr || "failed");
+            const resolvedGrade =
+              data.grade ||
+              (resolvedPct >= 90 ? "A+" : resolvedPct >= 80 ? "A" : resolvedPct >= 70 ? "B" : resolvedPct >= 60 ? "C" : "F");
+            return {
+              ...prev,
+              score: resolvedMarks,
+              marksObtained: resolvedMarks,
+              percentage: resolvedPct,
+              overallPercentage: resolvedPct,
+              passed: resolvedPass,
+              status: resolvedStatus,
+              grade: resolvedGrade,
+              adminNote: data.adminNote !== undefined ? data.adminNote : prev.adminNote,
+              scorecard: {
+                ...(prev.scorecard || {}),
+                marksObtained: resolvedMarks,
+                overallPercentage: resolvedPct,
+                passed: resolvedPass,
+                grade: resolvedGrade,
+              },
+              performance: {
+                ...(prev.performance || {}),
+                score: resolvedPct,
+                marksObtained: resolvedMarks,
+                passed: resolvedPass,
+                grade: resolvedGrade,
+              },
+            };
+          });
+        }
         fetchImmutableReport();
       }
     };
     window.addEventListener("mz_marks_updated", handleMarksUpdated);
+    window.addEventListener("mz_submission_updated", handleMarksUpdated);
     window.addEventListener("mz_socket_reconnected", handleMarksUpdated);
     return () => {
       window.removeEventListener("mz_marks_updated", handleMarksUpdated);
+      window.removeEventListener("mz_submission_updated", handleMarksUpdated);
       window.removeEventListener("mz_socket_reconnected", handleMarksUpdated);
     };
   }, [sessionId]);
@@ -386,7 +437,7 @@ function formatLocalReport(matched, uObj, rawId) {
       let serverReport = null;
       let fetchFailed = false;
       try {
-        const res = await fetch(targetUrl, { headers: authHeaders });
+        const res = await fetch(targetUrl, { headers: authHeaders, cache: "no-store" });
         if (res.ok) {
           const data = await res.json().catch(() => ({}));
           if (data?.report) {
@@ -401,7 +452,7 @@ function formatLocalReport(matched, uObj, rawId) {
           const fallbackUrl = targetUrl.includes("/proctored-session/")
             ? `${API_BASE}/api/curriculum/assessment-attempt/${cleanId}`
             : `${API_BASE}/api/coding/proctored-session/${rawId}/report`;
-          const altRes = await fetch(fallbackUrl, { headers: authHeaders });
+          const altRes = await fetch(fallbackUrl, { headers: authHeaders, cache: "no-store" });
           if (altRes.ok) {
             const altData = await altRes.json().catch(() => ({}));
             if (altData?.report) {
@@ -425,6 +476,22 @@ function formatLocalReport(matched, uObj, rawId) {
       if (serverReport) {
         setReport(serverReport);
         setLoading(false);
+        // Sync fresh server report back into local cache so revisits never show old attempt marks
+        try {
+          const rawUser = localStorage.getItem("user");
+          const uObj = rawUser ? JSON.parse(rawUser) : null;
+          const uId = uObj ? (uObj._id || uObj.id || uObj.userId || "") : "";
+          const cacheKey = uId ? `mz_${uId}_assessment_reports` : "mz_guest_assessment_reports";
+          const store = uId ? localStorage : sessionStorage;
+          const existing = JSON.parse(store.getItem(cacheKey) || "[]");
+          if (Array.isArray(existing)) {
+            const updated = [
+              serverReport,
+              ...existing.filter((r) => r && r.sessionId !== rawId && r.attemptId !== rawId && `attempt_${r.attemptId}` !== rawId),
+            ].slice(0, 30);
+            store.setItem(cacheKey, JSON.stringify(updated));
+          }
+        } catch {}
         const initialExpanded = { 0: true };
         if (Array.isArray(serverReport.reviewBreakdown) && serverReport.reviewBreakdown.length > 0) {
           initialExpanded[serverReport.reviewBreakdown.length] = true;

@@ -409,11 +409,18 @@ export function NotificationProvider({ children }) {
     };
 
     socket.on("ASSESSMENT_MARKS_UPDATED", handleMarksUpdated);
+    socket.on("marks_updated", handleMarksUpdated);
     socket.on("USER_SUBMISSION_UPDATED", handleSubmissionUpdated);
     socket.on("USER_SUBMISSION_CREATED", handleSubmissionCreated);
     socket.on("coding_progress_updated", handleProgressUpdated);
+    socket.on("curriculum_progress_updated", handleProgressUpdated);
     socket.on("progress_updated", handleProgressUpdated);
     socket.on("streak_updated", handleProgressUpdated);
+    socket.on("proctoring_session_updated", (payload) => {
+      if (payload?.eventType === "marks_updated") {
+        handleMarksUpdated(payload);
+      }
+    });
     socket.on("NEW_CERTIFICATE", handleCertAwarded);
     socket.on("user_profile_updated", handleProfileUpdated);
     socket.on("USER_STATUS_UPDATED", handleStatusUpdated);

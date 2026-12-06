@@ -818,15 +818,28 @@ export default function Coding() {
           bestScore: Math.max(mod.bestScore || 0, scoreVal),
         };
       }
-      if (payload.type === "MZ_EXAM_COMPLETED") {
-        const numericScore = typeof payload.score === "number" ? payload.score : Number(payload.score);
+      if (payload.type === "MZ_EXAM_COMPLETED" || payload.newScore !== undefined || payload.rawScore !== undefined) {
+        const numericScore = typeof (payload.newScore ?? payload.rawScore ?? payload.score) === "number"
+          ? (payload.newScore ?? payload.rawScore ?? payload.score)
+          : Number(payload.newScore ?? payload.rawScore ?? payload.score);
         const validScore = !Number.isNaN(numericScore) ? numericScore : mod.bestScore;
-        const bestScore = validScore != null ? Math.max(mod.bestScore || 0, validScore) : mod.bestScore;
-        const passed = payload.passed !== undefined ? Boolean(payload.passed) : (bestScore != null ? bestScore >= 80 : true);
+        const isAdminEdit = Boolean(payload.newScore !== undefined || payload.rawScore !== undefined || payload.isAdminOverride);
+        const bestScore = isAdminEdit
+          ? validScore
+          : (validScore != null ? Math.max(mod.bestScore || 0, validScore) : mod.bestScore);
+        const statusStr = String(payload.newStatus || payload.status || "").toLowerCase();
+        const passed =
+          payload.passed !== undefined
+            ? Boolean(payload.passed)
+            : statusStr
+            ? ["passed", "accepted", "pass", "qualified"].includes(statusStr)
+            : (bestScore != null ? bestScore >= 80 : true);
         return {
           ...mod,
-          assessmentPassed: passed || Boolean(mod.assessmentPassed),
+          assessmentPassed: isAdminEdit ? passed : (passed || Boolean(mod.assessmentPassed)),
           bestScore,
+          latestScore: validScore,
+          score: validScore,
         };
       }
       return mod;
