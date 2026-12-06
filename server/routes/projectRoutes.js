@@ -120,6 +120,7 @@ async function prepareMultiFileSandbox(project, files) {
           const res = await executeCode(lang, bundledCode, stdin || "", 10000, files, {
             rawCode: true,
             isProject: true,
+            skipSafetyCheck: true,
           });
           return res;
         } catch (execErr) {

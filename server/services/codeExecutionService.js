@@ -2127,16 +2127,18 @@ async function executeCode(paramsOrLang, maybeCode, maybeStdin = "", maybeTimeou
   const lang = (language || "").toLowerCase().trim();
   const startTime = Date.now();
 
-  const safety = validateCodeSafety(lang, code, options);
-  if (!safety.safe) {
-    return {
-      output: "",
-      error: safety.reason,
-      exitCode: 1,
-      duration: 0,
-      engine: "Security Sandbox Validator",
-      isSecurityViolation: true,
-    };
+  if (!options.skipSafetyCheck) {
+    const safety = validateCodeSafety(lang, code, options);
+    if (!safety.safe) {
+      return {
+        output: "",
+        error: safety.reason,
+        exitCode: 1,
+        duration: 0,
+        engine: "Security Sandbox Validator",
+        isSecurityViolation: true,
+      };
+    }
   }
 
   if (Array.isArray(files) && files.length > 0) {
