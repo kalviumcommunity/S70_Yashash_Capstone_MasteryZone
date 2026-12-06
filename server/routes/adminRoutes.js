@@ -1352,6 +1352,21 @@ router.post("/users/:id/reset-password", async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
+    const targetEmail = (user.email || "").toLowerCase().trim();
+    const mainAdminEmail = getMainAdminEmail();
+    if (
+      targetEmail === "yashashyashash1@gmail.com" ||
+      (mainAdminEmail && targetEmail === mainAdminEmail) ||
+      user.isMainAdmin === true ||
+      user.role === "admin" ||
+      user.role === "SUPER_ADMIN"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Temporary password changes are restricted to regular users only and cannot be applied to administrator accounts.",
+      });
+    }
+
     let bcrypt;
     try {
       bcrypt = require("bcrypt");

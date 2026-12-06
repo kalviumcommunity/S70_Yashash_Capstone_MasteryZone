@@ -793,20 +793,24 @@ const AdminUsers = () => {
                         </button>
                         {u.role !== "SUPER_ADMIN" && (
                           <>
-                            <button
-                              onClick={() => {
-                                setTempPassModal({
-                                  user: u,
-                                  password: generateStrongPassword(),
-                                  submitting: false,
-                                  copied: false,
-                                });
-                              }}
-                              className="mz-admin-btn-action"
-                              title="Generate Strong Temporary Password & Email User"
-                            >
-                              <LuKey style={{ width: 13, height: 13 }} />
-                            </button>
+                            {u.role !== "admin" &&
+                              !u.isMainAdmin &&
+                              (u.email || "").toLowerCase().trim() !== "yashashyashash1@gmail.com" && (
+                                <button
+                                  onClick={() => {
+                                    setTempPassModal({
+                                      user: u,
+                                      password: generateStrongPassword(),
+                                      submitting: false,
+                                      copied: false,
+                                    });
+                                  }}
+                                  className="mz-admin-btn-action"
+                                  title="Generate Strong Temporary Password & Email User"
+                                >
+                                  <LuKey style={{ width: 13, height: 13 }} />
+                                </button>
+                              )}
                             <button
                               onClick={() => handleToggleStatus(u._id, !u.isSuspended)}
                               className={u.isSuspended ? "mz-admin-btn-restore" : "mz-admin-btn-suspend"}

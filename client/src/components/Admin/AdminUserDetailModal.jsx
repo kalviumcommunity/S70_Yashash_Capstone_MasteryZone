@@ -477,22 +477,26 @@ const AdminUserDetailModal = ({
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               {user.role !== "SUPER_ADMIN" && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const temp = window.prompt(
-                        `Enter temporary password for ${user.email} (or leave blank to dispatch reset email):`,
-                        ""
-                      );
-                      if (temp === null) return;
-                      onResetPassword && onResetPassword(user._id, temp.trim() || null);
-                    }}
-                    className="mz-admin-btn-action"
-                    title="Send password reset email or assign temporary password"
-                  >
-                    <LuKey style={{ width: 14, height: 14 }} />
-                    <span>Reset Password</span>
-                  </button>
+                  {user.role !== "admin" &&
+                    !user.isMainAdmin &&
+                    (user.email || "").toLowerCase().trim() !== "yashashyashash1@gmail.com" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const temp = window.prompt(
+                            `Enter temporary password for ${user.email} (or leave blank to dispatch reset email):`,
+                            ""
+                          );
+                          if (temp === null) return;
+                          onResetPassword && onResetPassword(user._id, temp.trim() || null);
+                        }}
+                        className="mz-admin-btn-action"
+                        title="Send password reset email or assign temporary password"
+                      >
+                        <LuKey style={{ width: 14, height: 14 }} />
+                        <span>Reset Password</span>
+                      </button>
+                    )}
 
                   <button
                     type="button"
