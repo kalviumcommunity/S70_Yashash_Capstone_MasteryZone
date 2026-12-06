@@ -31,6 +31,7 @@ export default function LeetCodeActivityCalendar({
   const [activityData, setActivityData] = useState(initialData || null);
   const [isLoading, setIsLoading] = useState(!initialData);
   const [selectedDayDetail, setSelectedDayDetail] = useState(null);
+  const [hoveredCell, setHoveredCell] = useState(null);
 
   const clientTimezone = useMemo(() => {
     try {
@@ -324,6 +325,16 @@ export default function LeetCodeActivityCalendar({
                       data-level={cell.level}
                       data-date={cell.dateStr}
                       data-count={cell.count}
+                      onMouseEnter={(e) => {
+                        if (cell.isFuture) return;
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setHoveredCell({
+                          cell,
+                          x: rect.left + rect.width / 2,
+                          y: rect.top,
+                        });
+                      }}
+                      onMouseLeave={() => setHoveredCell(null)}
                       onClick={() => handleCellClick(cell)}
                       style={{
                         visibility: cell.isFuture ? "hidden" : "visible",
@@ -381,6 +392,27 @@ export default function LeetCodeActivityCalendar({
           <span className="mz-legend-text">More</span>
         </div>
       </div>
+
+      {/* Floating Single-Line Hover Tooltip */}
+      {hoveredCell && (
+        <div
+          className="mz-heatmap-tooltip"
+          style={{
+            left: `${hoveredCell.x}px`,
+            top: `${hoveredCell.y}px`,
+            whiteSpace: "nowrap",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          <strong>
+            {hoveredCell.cell.count} {hoveredCell.cell.count === 1 ? "submission" : "submissions"}
+          </strong>
+          <span>• {hoveredCell.cell.solvedCount || 0} solved</span>
+          <span>on {formatDateDisplay(hoveredCell.cell.dateStr)}</span>
+        </div>
+      )}
 
       {/* 5. Day Detail Modal */}
       {selectedDayDetail && (
