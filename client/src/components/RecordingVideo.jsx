@@ -206,7 +206,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
     window.addEventListener("pointerup", handleUp);
   };
 
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     const video = internalVideoRef.current;
     if (!video) return;
     if (video.paused || video.ended) {
@@ -214,7 +214,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
     } else {
       video.pause();
     }
-  };
+  }, []);
 
   const toggleMute = () => {
     const video = internalVideoRef.current;
@@ -287,7 +287,10 @@ const RecordingVideo = forwardRef(function RecordingVideo(
       if (!el || (!isFullscreen && el.offsetParent === null)) return;
 
       const key = e.key || "";
-      if (key === "f" || key === "F" || e.code === "KeyF") {
+      if (key === " " || e.code === "Space" || e.keyCode === 32) {
+        e.preventDefault();
+        togglePlay();
+      } else if (key === "f" || key === "F" || e.code === "KeyF") {
         e.preventDefault();
         toggleFullscreen();
       } else if (key === "ArrowRight" || e.keyCode === 39) {
@@ -303,7 +306,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
       window.removeEventListener("keydown", handleKeyDown);
       if (seekBadgeTimerRef.current) clearTimeout(seekBadgeTimerRef.current);
     };
-  }, [controls, pb.src, pb.failed, isFullscreen, toggleFullscreen, seekBySeconds]);
+  }, [controls, pb.src, pb.failed, isFullscreen, togglePlay, toggleFullscreen, seekBySeconds]);
 
   if (!recording) return null;
 
@@ -433,11 +436,11 @@ const RecordingVideo = forwardRef(function RecordingVideo(
           style={{
             width: "100%",
             height: isFullscreen ? "100%" : "auto",
-            objectFit: "contain",
+            objectFit: "cover",
             display: "block",
             cursor: controls ? "pointer" : "default",
             ...style,
-            ...(isFullscreen ? { maxHeight: "100%", maxWidth: "100%", height: "100%" } : {}),
+            ...(isFullscreen ? { maxHeight: "100%", maxWidth: "100%", width: "100%", height: "100%", objectFit: "cover" } : {}),
           }}
           onLoadStart={() => setIsBuffering(true)}
           onWaiting={() => setIsBuffering(true)}
