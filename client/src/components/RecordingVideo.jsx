@@ -55,6 +55,8 @@ const RecordingVideo = forwardRef(function RecordingVideo(
   const [isMuted, setIsMuted] = useState(Boolean(videoProps.muted));
   const [isBuffering, setIsBuffering] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [seekBadge, setSeekBadge] = useState(null);
+  const seekBadgeTimerRef = useRef(null);
 
   const fallbackDuration = Math.max(0, Number(recording?.durationSeconds || recording?.duration || 0));
 
@@ -221,7 +223,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
     setIsMuted(video.muted);
   };
 
-  const toggleFullscreen = () => {
+  const toggleFullscreen = useCallback(() => {
     const el = containerRef.current || internalVideoRef.current;
     if (!el) return;
     const fsEl =
@@ -251,7 +253,57 @@ const RecordingVideo = forwardRef(function RecordingVideo(
         });
       }
     }
-  };
+  }, []);
+
+  const seekBySeconds = useCallback(
+    (delta) => {
+      const video = internalVideoRef.current;
+      if (!video) return;
+      const dur = getEffectiveDuration(video);
+      const cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const nextTime = dur > 0 ? Math.min(dur, Math.max(0, cur + delta)) : Math.max(0, cur + delta);
+      try {
+        video.currentTime = nextTime;
+      } catch {}
+      syncVisualProgress(nextTime);
+      setSeekBadge(delta > 0 ? `+${delta}s` : `${delta}s`);
+      if (seekBadgeTimerRef.current) clearTimeout(seekBadgeTimerRef.current);
+      seekBadgeTimerRef.current = setTimeout(() => setSeekBadge(null), 650);
+    },
+    [getEffectiveDuration, syncVisualProgress]
+  );
+
+  // YouTube-style cross-OS (macOS & Windows) keyboard shortcuts: F = toggle fullscreen, ArrowRight = +5s, ArrowLeft = -5s
+  useEffect(() => {
+    if (!controls || !pb.src || pb.failed) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      const tag = target?.tagName ? String(target.tagName).toUpperCase() : "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      const el = containerRef.current;
+      if (!el || (!isFullscreen && el.offsetParent === null)) return;
+
+      const key = e.key || "";
+      if (key === "f" || key === "F" || e.code === "KeyF") {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (key === "ArrowRight" || e.keyCode === 39) {
+        e.preventDefault();
+        seekBySeconds(5);
+      } else if (key === "ArrowLeft" || e.keyCode === 37) {
+        e.preventDefault();
+        seekBySeconds(-5);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      if (seekBadgeTimerRef.current) clearTimeout(seekBadgeTimerRef.current);
+    };
+  }, [controls, pb.src, pb.failed, isFullscreen, toggleFullscreen, seekBySeconds]);
 
   if (!recording) return null;
 
@@ -341,6 +393,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
   return (
       <div
         ref={containerRef}
+        tabIndex={0}
         style={{
           position: isFullscreen ? "fixed" : "relative",
           inset: isFullscreen ? 0 : undefined,
@@ -351,6 +404,7 @@ const RecordingVideo = forwardRef(function RecordingVideo(
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
+          outline: "none",
           zIndex: isFullscreen ? 9999 : undefined,
           ...wrapperStyle,
         }}
@@ -437,6 +491,28 @@ const RecordingVideo = forwardRef(function RecordingVideo(
             pb.onError(e);
           }}
         />
+
+        {seekBadge && (
+          <div
+            style={{
+              position: "absolute",
+              top: "50%",
+              left: seekBadge.startsWith("-") ? "20%" : "80%",
+              transform: "translate(-50%, -50%)",
+              padding: "10px 18px",
+              borderRadius: 999,
+              background: "rgba(15, 23, 42, 0.78)",
+              color: "#ffffff",
+              fontSize: 15,
+              fontWeight: 800,
+              letterSpacing: 0.4,
+              pointerEvents: "none",
+              zIndex: 6,
+            }}
+          >
+            {seekBadge}
+          </div>
+        )}
 
         {/* Floating HUD Watermark & Session Identifier */}
         <div
