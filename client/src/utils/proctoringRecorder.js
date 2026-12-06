@@ -47,6 +47,18 @@ export const collectLiveDeviceTelemetry = ({
   const screenSurfaceSetting =
     liveScreenTrack?.getSettings?.()?.displaySurface || displaySurface || "";
 
+  const browserSummary = getBrowserSummary();
+  const ua = typeof navigator !== "undefined" ? (navigator.userAgent || "") : "";
+  const chromeMatch = ua.match(/(?:Chrome|Edg|Firefox|Version)\/(\d+\.\d+)/);
+  const browserWithVersion = chromeMatch ? `${browserSummary} (${chromeMatch[1]})` : browserSummary;
+  const timezone = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch {
+      return "";
+    }
+  })();
+
   return {
     camera: !mediaSupported ? false : Boolean(liveCamTrack),
     cameraPermission: !mediaSupported
@@ -91,10 +103,25 @@ export const collectLiveDeviceTelemetry = ({
       : screenEnded
       ? "Ended"
       : "Inactive",
+    screenShareLabel: liveScreenTrack?.label || "",
     displaySurface: screenSurfaceSetting,
 
     fullscreen: isFullscreen,
     windowFocused,
+    visibilityState: typeof document !== "undefined" ? (document.visibilityState || "") : "",
+    tabTitle: typeof document !== "undefined" ? (document.title || "") : "",
+    tabUrl: typeof window !== "undefined" ? (window.location.href || "") : "",
+    tabPath: typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "",
+    historyLength: typeof window !== "undefined" ? Number(window.history?.length || 1) : 1,
+    viewportResolution:
+      typeof window !== "undefined"
+        ? `${window.innerWidth}x${window.innerHeight}`
+        : "",
+    devicePixelRatio: typeof window !== "undefined" ? Number(window.devicePixelRatio || 1) : 1,
+    multiMonitorDetected:
+      typeof window !== "undefined" && window.screen && typeof window.screen.isExtended === "boolean"
+        ? window.screen.isExtended
+        : null,
 
     battery: batteryInfo && typeof batteryInfo.supported === "boolean"
       ? {
@@ -104,8 +131,11 @@ export const collectLiveDeviceTelemetry = ({
         }
       : { supported: null, percentage: null, charging: null },
 
-    browser: getBrowserSummary(),
-    platform: typeof navigator !== "undefined" ? (navigator.platform || "") : "",
+    browser: browserWithVersion,
+    userAgent: ua,
+    platform: typeof navigator !== "undefined" ? (navigator.userAgentData?.platform || navigator.platform || "") : "",
+    language: typeof navigator !== "undefined" ? (navigator.language || "") : "",
+    timezone,
     screenResolution:
       typeof window !== "undefined" && window.screen
         ? `${window.screen.width}x${window.screen.height}`

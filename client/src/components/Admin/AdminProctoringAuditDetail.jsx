@@ -589,13 +589,54 @@ const AdminProctoringAuditDetail = () => {
           {/* Captured Environment Metadata */}
           <div className="mz-admin-card" style={{ padding: 16 }}>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 20, fontSize: 12.5, color: "var(--mz-text-secondary)" }}>
+              <span><strong>Browser:</strong> {hardware.browser || "Not Captured"}</span>
               <span><strong>Platform:</strong> {hardware.platform || "Not Captured"}</span>
               <span><strong>Screen Resolution:</strong> {hardware.screenResolution || "Not Captured"}</span>
+              <span><strong>Viewport:</strong> {hardware.viewportResolution || "Not Captured"}{hardware.devicePixelRatio ? ` (${hardware.devicePixelRatio}x DPR)` : ""}</span>
               <span><strong>Connection:</strong> {hardware.connectionType || "Not Captured"}</span>
+              <span><strong>Timezone:</strong> {hardware.timezone || "Not Captured"}</span>
               <span><strong>Battery:</strong> {hardware.batteryPercentage !== null && hardware.batteryPercentage !== undefined ? `${hardware.batteryPercentage}%${hardware.batteryCharging ? " (Charging)" : ""}` : "Not Captured"}</span>
               <span><strong>Recording State:</strong> {recording.status || "not_recorded"}</span>
               <span><strong>Last Telemetry Sync:</strong> {hardware.telemetryUpdatedAt ? new Date(hardware.telemetryUpdatedAt).toLocaleString() : "Not Captured"}</span>
             </div>
+          </div>
+
+          {/* Complete User Tab, Window & App-Switch Audit */}
+          <div className="mz-admin-card" style={{ padding: 20 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--mz-text-primary)" }}>
+                User Tab, Window &amp; Environment Telemetry
+              </h3>
+              <span style={{ fontSize: 11.5, color: "var(--mz-text-subtle)" }}>
+                Verified Browser &amp; Screen-Share Telemetry
+              </span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12, fontSize: 12.5, color: "var(--mz-text-secondary)" }}>
+              <div style={{ padding: "10px 12px", borderRadius: 8, background: "var(--mz-surface-subtle)", border: "1px solid var(--mz-border)" }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: "var(--mz-text-subtle)", textTransform: "uppercase", marginBottom: 4 }}>Active Exam Tab</div>
+                <div style={{ fontWeight: 700, color: "var(--mz-text-primary)" }}>{hardware.tabTitle || session.assessmentTitle || "Mastery Zone Assessment"}</div>
+                <div style={{ fontSize: 11.5, color: "var(--mz-text-muted)", wordBreak: "break-all", marginTop: 2 }}>{hardware.tabUrl || hardware.tabPath || "Not Captured"}</div>
+              </div>
+              <div style={{ padding: "10px 12px", borderRadius: 8, background: "var(--mz-surface-subtle)", border: "1px solid var(--mz-border)" }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: "var(--mz-text-subtle)", textTransform: "uppercase", marginBottom: 4 }}>Shared Screen / Window Target</div>
+                <div style={{ fontWeight: 700, color: "var(--mz-text-primary)" }}>Surface: {hardware.displaySurface || "Not Captured"}</div>
+                <div style={{ fontSize: 11.5, color: "var(--mz-text-muted)", wordBreak: "break-all", marginTop: 2 }}>
+                  Source Label: {hardware.screenShareLabel || "Not Captured"} • Multi-Monitor: {hardware.multiMonitorDetected === true ? "Yes (Extended)" : hardware.multiMonitorDetected === false ? "Single Display" : "Unknown"}
+                </div>
+              </div>
+              <div style={{ padding: "10px 12px", borderRadius: 8, background: "var(--mz-surface-subtle)", border: "1px solid var(--mz-border)" }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: "var(--mz-text-subtle)", textTransform: "uppercase", marginBottom: 4 }}>Tab Visibility &amp; Navigation</div>
+                <div style={{ fontWeight: 700, color: "var(--mz-text-primary)" }}>
+                  Visibility: {hardware.visibilityState || "Not Captured"} • Focus: {hardware.windowFocused || "Not Captured"}
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--mz-text-muted)", marginTop: 2 }}>
+                  Tab History Depth: {hardware.historyLength ?? "Not Captured"} • Language: {hardware.language || "Not Captured"}
+                </div>
+              </div>
+            </div>
+            <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "var(--mz-text-subtle)" }}>
+              Note: Web browsers restrict reading OS-level external application names or URLs of other tabs for security; every tab/app switch is logged below with timestamps and captured visually in the Violation Screenshots &amp; Continuous Screen Recording.
+            </p>
           </div>
 
           {/* Quick Violations Preview */}
