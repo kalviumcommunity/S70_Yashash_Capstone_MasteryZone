@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import "./Admin.css";
 import {
@@ -337,7 +338,7 @@ const AdminUsers = () => {
         },
         body: JSON.stringify(directPassword ? { newPassword: directPassword } : { sendEmail: true }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (res.ok && json.success) {
         if (directPassword) {
           setUsers((prev) =>
@@ -348,11 +349,11 @@ const AdminUsers = () => {
         toast.success(json.message);
         return true;
       } else {
-        toast.error(json.message || "Failed to process password reset");
+        toast.error(json.message || json.error || `Failed to process password reset (HTTP ${res.status})`);
         return false;
       }
     } catch (err) {
-      toast.error("Error resetting user password");
+      toast.error(err?.message || "Error resetting user password");
       return false;
     }
   };
@@ -842,14 +843,37 @@ const AdminUsers = () => {
         />
       </div>
 
-      {/* Interactive Temporary Password Modal */}
-      {tempPassModal && (
-        <div
-          className="mz-admin-modal-overlay"
-          style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 90 }}
-          onClick={() => !tempPassModal.submitting && setTempPassModal(null)}
-        >
-          <div className="mz-admin-temp-pass-modal" onClick={(e) => e.stopPropagation()}>
+      {/* Interactive Temporary Password Modal (portaled above sticky topbar) */}
+      {tempPassModal &&
+        createPortal(
+          <div
+            className="mz-admin-modal-overlay"
+            style={{
+              position: "fixed",
+              inset: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 20,
+              zIndex: 99999,
+              background: "rgba(15, 23, 42, 0.58)",
+              backdropFilter: "blur(6px)",
+              WebkitBackdropFilter: "blur(6px)",
+            }}
+            onClick={() => !tempPassModal.submitting && setTempPassModal(null)}
+          >
+            <div
+              className="mz-admin-temp-pass-modal"
+              style={{
+                width: "100%",
+                maxWidth: 460,
+                borderRadius: 16,
+                padding: 24,
+                boxShadow: "0 24px 60px rgba(15, 23, 42, 0.28)",
+                border: "1px solid var(--mz-border)",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <div className="mz-admin-page-icon" style={{ width: 40, height: 40 }}>
@@ -961,7 +985,8 @@ const AdminUsers = () => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Individual User Profile Modal */}

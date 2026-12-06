@@ -1352,8 +1352,14 @@ router.post("/users/:id/reset-password", async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    const bcrypt = require("bcrypt");
+    let bcrypt;
+    try {
+      bcrypt = require("bcrypt");
+    } catch {
+      bcrypt = require("bcryptjs");
+    }
     const { sendPasswordResetEmail, sendAdminTemporaryPasswordEmail, dispatchMailBackground } = require("../utils/mailer");
+    const actingAdminId = req.user?._id || req.user?.userId || req.user?.id;
 
     if (newPassword && typeof newPassword === "string" && newPassword.length >= 6) {
       const salt = await bcrypt.genSalt(10);
@@ -1372,13 +1378,19 @@ router.post("/users/:id/reset-password", async (req, res) => {
         }, { type: "admin_user_temp_password", recipient: user.email });
       }
 
-      await recordAdminAudit({
-        adminId: req.user._id,
-        action: "USER_PASSWORD_RESET_BY_ADMIN",
-        targetId: user._id,
-        note: `Admin set a direct temporary password for user ${user.email}${sendEmail ? " and dispatched 24-hour change notice email" : ""}.`,
-        ip: req.ip,
-      });
+      try {
+        if (actingAdminId) {
+          await recordAdminAudit({
+            adminId: actingAdminId,
+            action: "USER_PASSWORD_RESET_BY_ADMIN",
+            targetId: user._id,
+            note: `Admin set a direct temporary password for user ${user.email}${sendEmail ? " and dispatched 24-hour change notice email" : ""}.`,
+            ip: req.ip,
+          });
+        }
+      } catch (auditErr) {
+        console.warn("Admin reset-password audit warning:", auditErr.message);
+      }
 
       return res.status(200).json({
         success: true,
@@ -1406,13 +1418,19 @@ router.post("/users/:id/reset-password", async (req, res) => {
       }, { type: 'admin_user_password_reset', recipient: user.email });
     }
 
-    await recordAdminAudit({
-      adminId: req.user._id,
-      action: "USER_RESET_EMAIL_DISPATCHED",
-      targetId: user._id,
-      note: `Admin dispatched official password reset email to ${user.email}.`,
-      ip: req.ip,
-    });
+    try {
+      if (actingAdminId) {
+        await recordAdminAudit({
+          adminId: actingAdminId,
+          action: "USER_RESET_EMAIL_DISPATCHED",
+          targetId: user._id,
+          note: `Admin dispatched official password reset email to ${user.email}.`,
+          ip: req.ip,
+        });
+      }
+    } catch (auditErr) {
+      console.warn("Admin reset-email audit warning:", auditErr.message);
+    }
 
     res.status(200).json({
       success: true,
