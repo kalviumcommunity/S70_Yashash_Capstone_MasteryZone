@@ -464,7 +464,11 @@ export default function MasteryZoneCompilerWorkspace({
           if (data.bestScore !== undefined) setBestScore(data.bestScore);
 
           // Restore Report Ready screen ONLY for explicit assignment mode (never hijack Challenges or fresh retakes)
-          if (isAssignment && !isRetakeRequested && (data.exercisePassed || (data.bestScore !== undefined && data.bestScore >= 80))) {
+          const isExplicitAssignment = Boolean(
+            (title && /assignment/i.test(title)) ||
+            (problemData && (problemData.assignmentType || problemData.isAssignment))
+          );
+          if (isExplicitAssignment && !isRetakeRequested && (data.exercisePassed || (data.bestScore !== undefined && data.bestScore >= 80))) {
             const attempts = Array.isArray(data.attempts) ? data.attempts : [];
             const lastAttempt = attempts.slice(-1)[0] || {};
             const scoreVal = (data.bestScore != null && data.bestScore > 0)
@@ -498,7 +502,11 @@ export default function MasteryZoneCompilerWorkspace({
 
   // Restore Report Ready screen from initialHistory ONLY for explicit assignment mode (never hijack Challenges)
   useEffect(() => {
-    if (!initialHistory || !isAssignment || isRetakeRequested) return;
+    const isExplicitAssignment = Boolean(
+      (title && /assignment/i.test(title)) ||
+      (problemData && (problemData.assignmentType || problemData.isAssignment))
+    );
+    if (!initialHistory || !isExplicitAssignment || isRetakeRequested) return;
     if (initialHistory.exercisePassed || (initialHistory.bestScore !== undefined && initialHistory.bestScore >= 80)) {
       const attempts = Array.isArray(initialHistory.attempts) ? initialHistory.attempts : [];
       const lastAttempt = attempts.slice(-1)[0] || {};
@@ -526,7 +534,7 @@ export default function MasteryZoneCompilerWorkspace({
       setSubmissionFlowStage("ready");
       setIsSubmittedReadOnly(true);
     }
-  }, [initialHistory, questionId, isAssignment, isRetakeRequested]);
+  }, [initialHistory, questionId, title, problemData, isRetakeRequested]);
 
   // Actual test cases: all test cases visible with input & expected output (solutions)
   const effectiveTestCases = useMemo(() => {
