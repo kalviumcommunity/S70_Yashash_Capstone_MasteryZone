@@ -566,7 +566,7 @@ router.get("/overview", async (req, res) => {
           },
           activeToday: {
             value: activeUsersInRange,
-            trend: "Genuine verified users",
+            trend: "Verified users",
           },
           activeSessions: {
             value: realLiveSessions.length,
@@ -574,11 +574,11 @@ router.get("/overview", async (req, res) => {
           },
           assessments: {
             value: totalAssessmentsAllTime,
-            trend: "Genuine submissions",
+            trend: "Submissions",
           },
           codingSubmissions: {
             value: totalCodingSubmissionsAllTime,
-            trend: "Verified database records",
+            trend: "Coding submission records",
           },
           storageUsed: {
             percentage: storagePercentage,
