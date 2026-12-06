@@ -1949,7 +1949,10 @@ export default function MasteryZoneCompilerWorkspace({
           setIsTerminated(true);
           setIsSubmittedReadOnly(true);
           if (procRecorderRef.current) {
-            await procRecorderRef.current.stopAndUpload().catch(() => {});
+            Promise.race([
+              procRecorderRef.current.stopAndUpload().catch(() => {}),
+              new Promise((r) => setTimeout(r, 1200)),
+            ]).catch(() => {});
           }
           cleanupAllMediaAndProctoring();
           broadcastSessionSubmitted(sid);

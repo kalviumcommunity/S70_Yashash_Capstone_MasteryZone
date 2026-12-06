@@ -1012,6 +1012,7 @@ export default function CertificationExamWorkspace({
         nextRem = Math.max(0, prev - 1);
         if (nextRem <= 0) {
           setIsTerminated(true);
+          stopAllProctoringMedia();
           toast.error("All 5 recovery chances exhausted! Submitting and grading exam now...", {
             toastId: "cert_auto_submit_toast",
             autoClose: 2000,
@@ -1020,7 +1021,7 @@ export default function CertificationExamWorkspace({
             if (handleFinalSubmitRef.current) {
               handleFinalSubmitRef.current();
             }
-          }, 1500);
+          }, 800);
         }
         return nextRem;
       });
@@ -1065,11 +1066,12 @@ export default function CertificationExamWorkspace({
               setRecoveryChancesRemaining(data.chancesRemaining);
               if (data.chancesRemaining <= 0) {
                 setIsTerminated(true);
+                stopAllProctoringMedia();
                 setTimeout(() => {
                   if (handleFinalSubmitRef.current) {
                     handleFinalSubmitRef.current();
                   }
-                }, 1200);
+                }, 600);
               }
             }
           }
@@ -1872,17 +1874,18 @@ export default function CertificationExamWorkspace({
     isRecoveryModalOpenRef.current = false;
     immunityUntilRef.current = Date.now() + 60000;
     try {
-      // Complete any active recording upload before finalizing
+      // Stop recording quickly (max 1.5s wait) and immediately turn off camera, mic, screen share, and fullscreen
       if (recorderRef.current && recorderRef.current.isRecording) {
         try {
           await Promise.race([
             recorderRef.current.stopAndUpload(),
-            new Promise((resolve) => setTimeout(resolve, 6000)),
+            new Promise((resolve) => setTimeout(resolve, 1500)),
           ]);
         } catch (recErr) {
           console.warn("Recording upload warning during submit:", recErr);
         }
       }
+      stopAllProctoringMedia();
 
       const token = localStorage.getItem("token") || sessionStorage.getItem("token");
       const currentMcqs = mcqAnswersRef.current || mcqAnswers;

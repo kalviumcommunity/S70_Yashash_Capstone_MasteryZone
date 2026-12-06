@@ -436,12 +436,13 @@ export default function ProctoredAssessmentWorkspace({
         if (next >= 5) {
           setIsTerminated(true);
           setIsViolationOverlayOpen(true);
+          releaseAllMedia();
           toast.error("All 5 proctoring violation chances exhausted! Submitting exam now...");
           setTimeout(() => {
             if (handleSubmitExamRef.current) {
               handleSubmitExamRef.current();
             }
-          }, 1500);
+          }, 800);
         } else {
           setIsViolationOverlayOpen(true);
           toast.warn(`Proctoring alert: ${detail} (Violation ${next}/5)`);
@@ -779,6 +780,9 @@ export default function ProctoredAssessmentWorkspace({
     isSubmittedRef.current = true;
     if (examTimerRef.current) clearInterval(examTimerRef.current);
 
+    // Immediately release camera, mic, screen share, and exit fullscreen
+    releaseAllMedia();
+
     // Immediately transition screen to results loading animation (no old exam visible)
     setStage("results_loading");
     setEvaluatingState("evaluating");
@@ -970,6 +974,9 @@ export default function ProctoredAssessmentWorkspace({
         timeSpentSeconds: timeSpent,
       });
       setEvaluatingState("report_ready");
+      if (resolvedSessionId) {
+        navigate(`/assessment-report/${resolvedSessionId}`, { replace: true });
+      }
     } catch (err) {
       console.error("Exam submission evaluation error:", err);
       setEvaluatingError(err.message || "Failed to submit assessment to server. Please try again.");
