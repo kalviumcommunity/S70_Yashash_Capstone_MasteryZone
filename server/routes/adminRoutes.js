@@ -10,6 +10,9 @@ const IssuedCertificate = require("../models/IssuedCertificate");
 const ProctoredCodingSession = require("../models/ProctoredCodingSession");
 const SubjectProgress = require("../models/SubjectProgress");
 const CodingProgress = require("../models/CodingProgress");
+const Progress = require("../models/ProgressSchema");
+const Certification = require("../models/CertificationSchema");
+const DailyCodingActivity = require("../models/DailyCodingActivity");
 const Recording = require("../models/Recording");
 const ProjectSubmission = require("../models/ProjectSubmission");
 const Meeting = require("../models/Meeting");
@@ -127,7 +130,7 @@ async function getCachedGenuineUsers(forceRefresh = false) {
     return cachedGenuineUsers;
   }
   const users = await User.find(REAL_USER_FILTER)
-    .select("_id email fullName username role createdAt isSuspended lastActiveDate")
+    .select("_id email fullName username role createdAt isSuspended lastActiveDate learningHours streak exploredTracks selectedSubjects")
     .lean();
 
   const userMap = new Map();
@@ -3253,111 +3256,345 @@ router.get("/learning-analytics", async (req, res) => {
   try {
     const { userId, range = "30d", startDate: qStart, endDate: qEnd } = req.query;
 
-    const cacheKey = `learning_analytics_${userId || ""}_${range}_${qStart || ""}_${qEnd || ""}`;
+    const cacheKey = `learning_analytics_v2_${userId || ""}_${range}_${qStart || ""}_${qEnd || ""}`;
     const cached = getAdminCache(cacheKey, 10000);
     if (cached) {
       return res.status(200).json(cached);
     }
 
     const { startDate, endDate } = parseDateRange(range, qStart, qEnd);
+    const isAllTime = String(range).toLowerCase() === "all";
+    const inRange = (dt) => {
+      if (isAllTime) return true;
+      if (!dt) return false;
+      const d = new Date(dt);
+      return !Number.isNaN(d.getTime()) && d >= startDate && d <= endDate;
+    };
+
+    const normalizeTrackKey = (raw) => {
+      const val = String(raw || "").toLowerCase().trim();
+      if (!val) return null;
+      if (val === "coding" || val.includes("code") || val.includes("software")) return "coding";
+      if (val === "language" || val.includes("lang") || val.includes("fluency")) return "language";
+      if (val === "driving" || val === "vehicles" || val === "vehicle" || val.includes("mech")) return "driving";
+      if (val === "fitness" || val === "gym" || val.includes("health")) return "fitness";
+      return null;
+    };
 
     const genuineData = await getCachedGenuineUsers();
 
-    let totalEnrolled = 0;
-    let totalLearningHours = 0;
-    let totalStreaks = 0;
-
+    let targetUsers = [];
     if (userId && mongoose.Types.ObjectId.isValid(userId)) {
-      const u = genuineData.userMap.get(String(userId)) || (await User.findById(userId).lean());
-      if (u) {
-        totalEnrolled = 1;
-        totalLearningHours = u.learningHours || 0;
-        totalStreaks = u.streak || 0;
-      }
+      const u =
+        genuineData.userMap.get(String(userId)) ||
+        (await User.findById(userId)
+          .select("_id email fullName username role createdAt isSuspended lastActiveDate learningHours streak exploredTracks selectedSubjects")
+          .lean());
+      if (u) targetUsers = [u];
     } else {
-      totalEnrolled = genuineData.users.length;
-      totalLearningHours = genuineData.users.reduce((s, u) => s + (u.learningHours || 0), 0);
-      totalStreaks = genuineData.users.reduce((s, u) => s + (u.streak || 0), 0);
+      targetUsers = genuineData.users;
     }
 
-    const [subjectProgressDocs, codingProgressCount] = await Promise.all([
-      SubjectProgress.find({
-        ...(userId ? { userId } : { userId: { $in: genuineData.userIds } }),
-        updatedAt: { $gte: startDate, $lte: endDate },
-      }).lean(),
-      CodingProgress.countDocuments(userId ? { userId } : { userId: { $in: genuineData.userIds } }),
+    const targetUserIds = targetUsers.map((u) => u._id);
+    const totalEnrolled = targetUsers.length;
+
+    if (targetUserIds.length === 0) {
+      const emptyPayload = {
+        success: true,
+        data: {
+          totalEnrolled: 0,
+          totalLearningHours: 0,
+          averageCompletionRate: 0,
+          averageStreak: 0,
+          tracks: [
+            { id: "coding", name: "Coding & Software Engineering", enrolled: 0, completionRate: 0, hours: 0 },
+            { id: "language", name: "Global Languages & Fluency", enrolled: 0, completionRate: 0, hours: 0 },
+            { id: "vehicles", name: "Vehicles & Mechanical Engineering", enrolled: 0, completionRate: 0, hours: 0 },
+            { id: "fitness", name: "Health, Gym & Physical Conditioning", enrolled: 0, completionRate: 0, hours: 0 },
+          ],
+        },
+      };
+      setAdminCache(cacheKey, emptyPayload);
+      return res.status(200).json(emptyPayload);
+    }
+
+    const [
+      subjectProgressDocs,
+      codingProgressDocs,
+      progressDocs,
+      certDocs,
+      moduleAttempts,
+      proctoredSessions,
+      dailyActivities,
+    ] = await Promise.all([
+      SubjectProgress.find({ userId: { $in: targetUserIds } }).lean(),
+      CodingProgress.find({ userId: { $in: targetUserIds } }).lean(),
+      Progress.find({ userId: { $in: targetUserIds } }).select("userId track hoursSpent status date createdAt").lean(),
+      Certification.find({ userId: { $in: targetUserIds } }).select("userId zone progress currentModule totalModules status updatedAt createdAt").lean(),
+      ModuleAssessmentAttempt.find({ userId: { $in: targetUserIds } }).select("userId subjectKey trackId moduleIndex passed status timeSpentSeconds createdAt").lean(),
+      ProctoredCodingSession.find({ userId: { $in: targetUserIds } }).select("userId trackId moduleIndex status finalResult durationSeconds createdAt").lean(),
+      DailyCodingActivity.find({ userId: { $in: targetUserIds } }).select("userId date submissionsCount problemsSolved").lean(),
     ]);
 
-    // Track statistics calculations
-    const trackStatsMap = {
-      coding: { enrolled: 0, completedLessons: 0, totalHours: 0 },
-      driving: { enrolled: 0, completedLessons: 0, totalHours: 0 },
-      language: { enrolled: 0, completedLessons: 0, totalHours: 0 },
-      fitness: { enrolled: 0, completedLessons: 0, totalHours: 0 },
+    // Compute accurate per-user current streak from DailyCodingActivity + User.streak
+    const userActivityDates = new Map();
+    for (const act of dailyActivities) {
+      if ((act.submissionsCount || 0) <= 0 && (act.problemsSolved || 0) <= 0) continue;
+      const uid = String(act.userId);
+      if (!userActivityDates.has(uid)) userActivityDates.set(uid, new Set());
+      userActivityDates.get(uid).add(act.date);
+    }
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const yesterdayStr = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+
+    const computeStreakFromDates = (dateSet) => {
+      if (!dateSet || dateSet.size === 0) return 0;
+      let cursor = dateSet.has(todayStr)
+        ? new Date(todayStr + "T00:00:00Z")
+        : dateSet.has(yesterdayStr)
+          ? new Date(yesterdayStr + "T00:00:00Z")
+          : null;
+      if (!cursor) return 0;
+      let streak = 0;
+      while (dateSet.has(cursor.toISOString().slice(0, 10))) {
+        streak += 1;
+        cursor = new Date(cursor.getTime() - 86400000);
+      }
+      return streak;
     };
 
-    subjectProgressDocs.forEach((doc) => {
-      const key = doc.subjectKey || "coding";
-      if (!trackStatsMap[key]) trackStatsMap[key] = { enrolled: 0, completedLessons: 0, totalHours: 0 };
-      trackStatsMap[key].enrolled += 1;
+    let totalStreaks = 0;
+    for (const u of targetUsers) {
+      const uid = String(u._id);
+      const computedStreak = computeStreakFromDates(userActivityDates.get(uid));
+      totalStreaks += Math.max(Number(u.streak || 0), computedStreak);
+    }
 
-      // Count completed modules
-      if (doc.moduleProgress && typeof doc.moduleProgress === "object") {
-        Object.values(doc.moduleProgress).forEach((mod) => {
-          if (mod.isStudied || mod.assignmentPassed || mod.exercisePassed) {
-            trackStatsMap[key].completedLessons += 1;
-          }
-          if (mod.studyTimeSeconds) {
-            trackStatsMap[key].totalHours += Math.round(mod.studyTimeSeconds / 3600);
-          }
-        });
+    // Track aggregators
+    const trackKeys = ["coding", "language", "driving", "fitness"];
+    const trackStats = {};
+    for (const k of trackKeys) {
+      trackStats[k] = {
+        enrolledUsers: new Set(),
+        userModules: new Map(), // uid -> Map(modKey -> { completed, seconds })
+        userCertProgress: new Map(), // uid -> max cert progress
+        extraHours: 0,
+      };
+    }
+
+    const ensureUserMod = (trackKey, uid, modKey) => {
+      const t = trackStats[trackKey];
+      if (!t.userModules.has(uid)) t.userModules.set(uid, new Map());
+      const uMap = t.userModules.get(uid);
+      if (!uMap.has(modKey)) uMap.set(modKey, { completed: false, seconds: 0 });
+      return uMap.get(modKey);
+    };
+
+    const getModTimestamp = (mod, fallbackDt) =>
+      mod?.passedAt ||
+      mod?.assessmentPassedAt ||
+      mod?.assignmentPassedAt ||
+      mod?.exercisePassedAt ||
+      mod?.studiedAt ||
+      mod?.lastDraftSavedAt ||
+      fallbackDt;
+
+    // 1. SubjectProgress (coding, language, driving, fitness)
+    for (const doc of subjectProgressDocs) {
+      const key = normalizeTrackKey(doc.subjectKey) || "coding";
+      const uid = String(doc.userId);
+      const mp = doc.moduleProgress && typeof doc.moduleProgress === "object" ? doc.moduleProgress : {};
+      const entries = Object.entries(mp);
+      let hasActivityInRange = false;
+
+      for (const [mKey, mod] of entries) {
+        if (!mod || typeof mod !== "object") continue;
+        const modTs = getModTimestamp(mod, doc.updatedAt);
+        const modDone = Boolean(mod.isCompleted || mod.assessmentPassed || (mod.isStudied && (mod.assignmentPassed || mod.exercisePassed)));
+        const hasModTouch = Boolean(modDone || mod.isStudied || mod.studyTimeSeconds > 0 || mod.attemptsCount > 0);
+        if (!hasModTouch) continue;
+        if (inRange(modTs) || (isAllTime && hasModTouch)) {
+          hasActivityInRange = true;
+          const entry = ensureUserMod(key, uid, mKey);
+          if (modDone) entry.completed = true;
+          entry.seconds = Math.max(entry.seconds, Number(mod.studyTimeSeconds || 0));
+        }
       }
+
+      if (hasActivityInRange || (isAllTime && entries.length > 0)) {
+        trackStats[key].enrolledUsers.add(uid);
+      }
+    }
+
+    // 2. CodingProgress (authoritative for Coding track)
+    for (const doc of codingProgressDocs) {
+      const uid = String(doc.userId);
+      const mp = doc.moduleProgress && typeof doc.moduleProgress === "object" ? doc.moduleProgress : {};
+      const entries = Object.entries(mp);
+      let hasActivityInRange = false;
+
+      for (const [mKey, mod] of entries) {
+        if (!mod || typeof mod !== "object") continue;
+        const modTs = getModTimestamp(mod, doc.updatedAt);
+        const modDone = Boolean(mod.isCompleted || mod.assessmentPassed || mod.exercisePassed);
+        const hasModTouch = Boolean(modDone || mod.isStudied || mod.studyTimeSeconds > 0 || mod.attemptsCount > 0);
+        if (!hasModTouch) continue;
+        if (inRange(modTs)) {
+          hasActivityInRange = true;
+          const entry = ensureUserMod("coding", uid, mKey);
+          if (modDone) entry.completed = true;
+          entry.seconds = Math.max(entry.seconds, Number(mod.studyTimeSeconds || 0));
+        }
+      }
+
+      const solvedCount = Array.isArray(doc.challengesSolved) ? doc.challengesSolved.length : 0;
+      const trackLessonsTotal = doc.trackLessons && typeof doc.trackLessons === "object"
+        ? Object.values(doc.trackLessons).reduce((s, v) => s + (Number(v) || 0), 0)
+        : 0;
+      if ((solvedCount > 0 || trackLessonsTotal > 0) && inRange(doc.updatedAt)) {
+        hasActivityInRange = true;
+      }
+
+      if (hasActivityInRange) {
+        trackStats.coding.enrolledUsers.add(uid);
+      }
+    }
+
+    // 3. ProgressSchema (hoursSpent & completions per track)
+    for (const p of progressDocs) {
+      if (!inRange(p.date || p.createdAt)) continue;
+      const key = normalizeTrackKey(p.track);
+      if (!key || !trackStats[key]) continue;
+      const uid = String(p.userId);
+      trackStats[key].enrolledUsers.add(uid);
+      trackStats[key].extraHours += Number(p.hoursSpent || 0);
+      if (p.status === "completed") {
+        const entry = ensureUserMod(key, uid, `progress_${p._id}`);
+        entry.completed = true;
+      }
+    }
+
+    // 4. Certifications (enrolled certs & progress %)
+    for (const c of certDocs) {
+      if (!inRange(c.updatedAt || c.createdAt)) continue;
+      const key = normalizeTrackKey(c.zone);
+      if (!key || !trackStats[key]) continue;
+      const uid = String(c.userId);
+      trackStats[key].enrolledUsers.add(uid);
+      const pct = c.status === "completed"
+        ? 100
+        : Math.max(
+            Number(c.progress || 0),
+            c.totalModules > 0 ? Math.round(((Math.max(0, (c.currentModule || 1) - 1)) / c.totalModules) * 100) : 0
+          );
+      const prev = trackStats[key].userCertProgress.get(uid) || 0;
+      trackStats[key].userCertProgress.set(uid, Math.max(prev, pct));
+    }
+
+    // 5. ModuleAssessmentAttempt & ProctoredCodingSession
+    for (const att of moduleAttempts) {
+      if (!inRange(att.createdAt)) continue;
+      const key = normalizeTrackKey(att.subjectKey) || "coding";
+      const uid = String(att.userId);
+      trackStats[key].enrolledUsers.add(uid);
+      const modKey = `${att.trackId || "default"}_${att.moduleIndex ?? 0}`;
+      const entry = ensureUserMod(key, uid, modKey);
+      if (att.passed || att.status === "PASSED") entry.completed = true;
+      if (att.timeSpentSeconds > 0) {
+        entry.seconds = Math.max(entry.seconds, Number(att.timeSpentSeconds));
+      }
+    }
+
+    for (const sess of proctoredSessions) {
+      if (!inRange(sess.createdAt)) continue;
+      const uid = String(sess.userId);
+      trackStats.coding.enrolledUsers.add(uid);
+      const modKey = `${sess.trackId || "coding"}_${sess.moduleIndex ?? 0}`;
+      const entry = ensureUserMod("coding", uid, modKey);
+      const st = String(sess.finalResult || sess.status || "").toUpperCase();
+      if (st === "PASSED" || st === "PASS") entry.completed = true;
+      if (sess.durationSeconds > 0) {
+        entry.seconds = Math.max(entry.seconds, Number(sess.durationSeconds));
+      }
+    }
+
+    // 6. DailyCodingActivity (captures challenge/compiler learners in range)
+    for (const act of dailyActivities) {
+      const actDate = act.date ? new Date(act.date + "T12:00:00Z") : null;
+      if (!inRange(actDate)) continue;
+      if ((act.submissionsCount || 0) > 0 || (act.problemsSolved || 0) > 0) {
+        trackStats.coding.enrolledUsers.add(String(act.userId));
+      }
+    }
+
+    // 7. User.exploredTracks / User.selectedSubjects fallback for active users in range
+    for (const u of targetUsers) {
+      const uid = String(u._id);
+      const activeInRange = inRange(u.lastActiveDate || u.createdAt);
+      if (!activeInRange) continue;
+      const subjList = [
+        ...(Array.isArray(u.exploredTracks) ? u.exploredTracks : []),
+        ...(Array.isArray(u.selectedSubjects) ? u.selectedSubjects : []),
+      ];
+      for (const s of subjList) {
+        const key = normalizeTrackKey(s);
+        if (key && trackStats[key]) {
+          trackStats[key].enrolledUsers.add(uid);
+        }
+      }
+    }
+
+    const TRACK_META = [
+      { key: "coding", id: "coding", name: "Coding & Software Engineering" },
+      { key: "language", id: "language", name: "Global Languages & Fluency" },
+      { key: "driving", id: "vehicles", name: "Vehicles & Mechanical Engineering" },
+      { key: "fitness", id: "fitness", name: "Health, Gym & Physical Conditioning" },
+    ];
+
+    let aggregatedTrackHours = 0;
+    const tracks = TRACK_META.map(({ key, id, name }) => {
+      const t = trackStats[key];
+      const enrolled = t.enrolledUsers.size;
+
+      let totalSeconds = 0;
+      const userCompletions = [];
+
+      for (const uid of t.enrolledUsers) {
+        const uMods = t.userModules.get(uid);
+        let modCompletion = 0;
+        if (uMods && uMods.size > 0) {
+          let completedCount = 0;
+          for (const m of uMods.values()) {
+            totalSeconds += m.seconds || 0;
+            if (m.completed) completedCount += 1;
+          }
+          // Out of user's active modules (minimum denominator 4 for curriculum track scale)
+          modCompletion = Math.min(100, Math.round((completedCount / Math.max(uMods.size, 4)) * 100));
+        }
+        const certPct = t.userCertProgress.get(uid) || 0;
+        userCompletions.push(Math.max(modCompletion, certPct));
+      }
+
+      const hoursExact = totalSeconds / 3600 + t.extraHours;
+      aggregatedTrackHours += hoursExact;
+
+      const completionRate =
+        userCompletions.length > 0
+          ? Math.round(userCompletions.reduce((s, v) => s + v, 0) / userCompletions.length)
+          : 0;
+
+      return {
+        id,
+        name,
+        enrolled,
+        completionRate,
+        hours: Math.round(hoursExact * 10) / 10,
+      };
     });
 
-    trackStatsMap.coding.enrolled = Math.max(trackStatsMap.coding.enrolled, codingProgressCount);
-
-    const tracks = [
-      {
-        id: "coding",
-        name: "Coding & Software Engineering",
-        enrolled: trackStatsMap.coding.enrolled,
-        completionRate:
-          trackStatsMap.coding.enrolled > 0
-            ? Math.min(100, Math.round((trackStatsMap.coding.completedLessons / (trackStatsMap.coding.enrolled * 4 || 1)) * 100))
-            : 0,
-        hours: trackStatsMap.coding.totalHours || 0,
-      },
-      {
-        id: "language",
-        name: "Global Languages & Fluency",
-        enrolled: trackStatsMap.language.enrolled,
-        completionRate:
-          trackStatsMap.language.enrolled > 0
-            ? Math.min(100, Math.round((trackStatsMap.language.completedLessons / (trackStatsMap.language.enrolled * 4 || 1)) * 100))
-            : 0,
-        hours: trackStatsMap.language.totalHours || 0,
-      },
-      {
-        id: "vehicles",
-        name: "Vehicles & Mechanical Engineering",
-        enrolled: trackStatsMap.driving.enrolled,
-        completionRate:
-          trackStatsMap.driving.enrolled > 0
-            ? Math.min(100, Math.round((trackStatsMap.driving.completedLessons / (trackStatsMap.driving.enrolled * 4 || 1)) * 100))
-            : 0,
-        hours: trackStatsMap.driving.totalHours || 0,
-      },
-      {
-        id: "fitness",
-        name: "Health, Gym & Physical Conditioning",
-        enrolled: trackStatsMap.fitness.enrolled,
-        completionRate:
-          trackStatsMap.fitness.enrolled > 0
-            ? Math.min(100, Math.round((trackStatsMap.fitness.completedLessons / (trackStatsMap.fitness.enrolled * 4 || 1)) * 100))
-            : 0,
-        hours: trackStatsMap.fitness.totalHours || 0,
-      },
-    ];
+    const userFieldHours = targetUsers.reduce((s, u) => s + Number(u.learningHours || 0), 0);
+    const totalLearningHours = Math.round(Math.max(aggregatedTrackHours, userFieldHours) * 10) / 10;
 
     const totalActiveTracks = tracks.filter((t) => t.enrolled > 0);
     const avgCompletion =
@@ -3374,7 +3611,7 @@ router.get("/learning-analytics", async (req, res) => {
         totalEnrolled,
         totalLearningHours,
         averageCompletionRate: avgCompletion,
-        averageStreak: totalEnrolled > 0 ? (totalStreaks / totalEnrolled).toFixed(1) : 0,
+        averageStreak: totalEnrolled > 0 ? Number((totalStreaks / totalEnrolled).toFixed(1)) : 0,
         tracks,
       },
     };

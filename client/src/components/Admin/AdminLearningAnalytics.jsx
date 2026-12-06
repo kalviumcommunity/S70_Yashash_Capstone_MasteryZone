@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { AdminCardGridSkeleton } from "./AdminSyncLoader.jsx";
-import { deduplicatedFetch } from "../../utils/apiClient";
+import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient";
 import {
   LuTrendingUp,
   LuBookOpen,
@@ -10,6 +10,7 @@ import {
   LuLayers,
   LuCalendar,
   LuFilter,
+  LuRefreshCw,
 } from "react-icons/lu";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
@@ -19,13 +20,16 @@ const AdminLearningAnalytics = () => {
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState("30d");
 
-  const fetchAnalytics = async (selectedRange = range) => {
+  const fetchAnalytics = async (selectedRange = range, force = false) => {
     try {
       setLoading(true);
+      if (force) {
+        invalidateCachePattern("/api/admin/learning-analytics");
+      }
       const token = localStorage.getItem("token");
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/learning-analytics?range=${selectedRange}`, {
         headers: { Authorization: `Bearer ${token}` },
-      }, { ttlMs: 15000 });
+      }, { ttlMs: force ? 0 : 15000 });
       if (res.ok) {
         const json = await res.json();
         if (json.success) setData(json.data);
@@ -80,7 +84,31 @@ const AdminLearningAnalytics = () => {
             <option value="7d">Last 7 Days</option>
             <option value="30d">Last 30 Days</option>
             <option value="3m">Last 3 Months</option>
+            <option value="all">All Time</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => fetchAnalytics(range, true)}
+            disabled={loading}
+            title="Refresh Learning Analytics"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 12px",
+              borderRadius: 10,
+              border: "1px solid var(--mz-border-strong)",
+              background: "var(--mz-surface)",
+              fontSize: 13,
+              fontWeight: 600,
+              color: "var(--mz-text-secondary)",
+              cursor: loading ? "wait" : "pointer",
+            }}
+          >
+            <LuRefreshCw style={{ width: 14, height: 14, animation: loading ? "spin 1s linear infinite" : "none" }} />
+            Refresh
+          </button>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", background: "var(--mz-purple-bg)", border: "1px solid var(--mz-purple-border)", borderRadius: 12, color: "#4338ca", fontSize: 13, fontWeight: 700 }}>
             <span>Average Retention: {data?.averageCompletionRate ?? 0}%</span>
