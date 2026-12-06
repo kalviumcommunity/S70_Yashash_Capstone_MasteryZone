@@ -8,7 +8,7 @@ const memoryActiveUsers = new Map();
 // socketId -> userId
 const socketToUserMap = new Map();
 
-const STALE_TIMEOUT_MS = 60 * 1000; // 60 seconds
+const STALE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes (resilient to browser background tab timer throttling)
 
 /**
  * Check if a user is a genuine registered student/candidate account

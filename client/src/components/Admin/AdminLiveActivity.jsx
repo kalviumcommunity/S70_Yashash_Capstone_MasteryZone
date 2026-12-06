@@ -111,7 +111,7 @@ const AdminLiveActivity = () => {
 
       const res = await deduplicatedFetch(
         `${API_BASE}/api/admin/live-activity?${params.toString()}`,
-        { headers: { Authorization: `Bearer ${token}` }, cacheTtlMs: 2500 }
+        { headers: { Authorization: `Bearer ${token}` }, cacheTtlMs: 0 }
       );
       if (res.ok) {
         const json = await res.json();
@@ -145,8 +145,13 @@ const AdminLiveActivity = () => {
     let handleFeedConnected = null;
 
     try {
-      const socketUrl = API_BASE || window.location.origin;
-      socket = getSharedSocket(socketUrl);
+      const token = localStorage.getItem("token") || "";
+      const isCloudHosted = typeof window !== "undefined" && (
+        window.location.hostname.includes("vercel.app") ||
+        window.location.hostname.includes("netlify.app")
+      );
+      const socketUrl = API_BASE || (isCloudHosted ? "https://mastery-zone-api.onrender.com" : window.location.origin);
+      socket = getSharedSocket(socketUrl, token ? { auth: { token } } : {});
       socketRef.current = socket;
 
       handleConnect = () => {
@@ -184,12 +189,9 @@ const AdminLiveActivity = () => {
         const uId = String(sessionObj.userId || sessionObj.socketId);
         setSessions((prev) => {
           const idx = prev.findIndex((s) => String(s.userId || s.socketId) === uId);
-          if (idx >= 0) {
-            const next = [...prev];
-            next[idx] = { ...next[idx], ...sessionObj };
-            return next;
-          }
-          const next = [sessionObj, ...prev];
+          const next = idx >= 0
+            ? prev.map((s, i) => (i === idx ? { ...s, ...sessionObj } : s))
+            : [sessionObj, ...prev];
           setOnlineCount(next.length);
           return next;
         });
@@ -243,7 +245,14 @@ const AdminLiveActivity = () => {
       console.warn("Socket admin monitoring error:", e);
     }
 
+    const liveSyncPoll = setInterval(() => {
+      if (isMountedRef.current) {
+        fetchLiveFeed(activityPage, categoryFilter, searchQuery);
+      }
+    }, 5000);
+
     return () => {
+      clearInterval(liveSyncPoll);
       isMountedRef.current = false;
       if (socket) {
         if (handleConnect) socket.off("connect", handleConnect);

@@ -287,9 +287,16 @@ export function NotificationProvider({ children }) {
       window.dispatchEvent(new CustomEvent("mz_socket_reconnected", { detail: { userId } }));
     };
 
-    const heartbeatInterval = setInterval(sendActivityHeartbeat, 20000);
+    const heartbeatInterval = setInterval(sendActivityHeartbeat, 15000);
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        sendActivityHeartbeat();
+      }
+    };
     window.addEventListener("popstate", sendActivityHeartbeat);
     window.addEventListener("hashchange", sendActivityHeartbeat);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
 
     const handleDisconnect = () => {
       setIsSocketConnected(false);
@@ -372,6 +379,9 @@ export function NotificationProvider({ children }) {
     };
 
     socket.on("connect", handleConnect);
+    if (socket.connected) {
+      handleConnect();
+    }
     socket.on("disconnect", handleDisconnect);
     socket.on("new_notification", handleNewNotification);
     socket.on("notifications_updated", handleNotificationsUpdated);
@@ -442,6 +452,8 @@ export function NotificationProvider({ children }) {
       clearInterval(heartbeatInterval);
       window.removeEventListener("popstate", sendActivityHeartbeat);
       window.removeEventListener("hashchange", sendActivityHeartbeat);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       socket.off("connect", handleConnect);
       socket.off("disconnect", handleDisconnect);
       socket.off("new_notification", handleNewNotification);
