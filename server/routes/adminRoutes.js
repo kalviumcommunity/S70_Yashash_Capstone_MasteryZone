@@ -4361,7 +4361,7 @@ router.get("/proctoring/session/:sessionId", async (req, res) => {
 
     // Parallelize independent lookups (user, certification/module attempts, recording) for fast audit load
     const recordingsDir = getRecordingsDir();
-    const [candidateUser, certAttempt, modAttempt, linkedRecording] = await Promise.all([
+    const [candidateUser, certAttempt, modAttempt, linkedRecording, linkedCameraRecording] = await Promise.all([
       session.userId && mongoose.Types.ObjectId.isValid(session.userId)
         ? User.findById(session.userId)
             .select("fullName username email avatar role createdAt")
@@ -4375,62 +4375,107 @@ router.get("/proctoring/session/:sessionId", async (req, res) => {
           { meetingId: session.sessionId, recordingType: "Proctoring" },
         ],
       }).lean(),
+      Recording.findOne({
+        $or: [
+          ...(session.cameraRecordingId ? [{ recordingId: session.cameraRecordingId }] : []),
+          { meetingId: session.sessionId, recordingType: "Proctoring Camera" },
+        ],
+      }).lean(),
     ]);
     const linkedAttempt = certAttempt || modAttempt || null;
 
-    let resolvedUrl = session.recordingUrl || linkedRecording?.streamUrl || linkedRecording?.fileUrl || "";
-    let resolvedFileSize = session.recordingFileSize || linkedRecording?.fileSize || 0;
-    let resolvedDuration = session.recordingDurationSeconds || linkedRecording?.durationSeconds || 0;
-    let resolvedMimeType = session.recordingMimeType || linkedRecording?.mimeType || "";
-    let resolvedStatus = session.recordingStatus || "not_recorded";
-    let recordingExistsInStorage = false;
-    let recordingError = session.recordingUploadError || "";
+    const resolveStorageRecording = async ({
+      id,
+      url,
+      fileSize,
+      durationSeconds,
+      mimeType,
+      startedAt,
+      completedAt,
+      status,
+      error,
+      linkedDoc,
+    }) => {
+      let resolvedUrl = url || linkedDoc?.streamUrl || linkedDoc?.fileUrl || "";
+      let resolvedFileSize = fileSize || linkedDoc?.fileSize || 0;
+      const resolvedDuration = durationSeconds || linkedDoc?.durationSeconds || 0;
+      const resolvedMimeType = mimeType || linkedDoc?.mimeType || "";
+      let resolvedStatus = status || "not_recorded";
+      let existsInStorage = false;
+      let resolvedError = error || "";
 
-    if (resolvedUrl) {
-      const recFilename = path.basename(resolvedUrl.split("?")[0]);
-      const localPath = path.join(recordingsDir, recFilename);
-      if (fs.existsSync(localPath)) {
-        try {
-          const stat = fs.statSync(localPath);
-          if (stat.size > 0) {
-            recordingExistsInStorage = true;
-            if (!resolvedFileSize) resolvedFileSize = stat.size;
-          }
-        } catch {}
-      }
-      if (!recordingExistsInStorage) {
-        try {
-          const gridFile = await getFileFromGridFS(recFilename);
-          if (gridFile && gridFile.length > 0) {
-            recordingExistsInStorage = true;
-            if (!resolvedFileSize) resolvedFileSize = gridFile.length;
-          }
-        } catch {}
+      if (resolvedUrl) {
+        const recFilename = path.basename(resolvedUrl.split("?")[0]);
+        const localPath = path.join(recordingsDir, recFilename);
+        if (fs.existsSync(localPath)) {
+          try {
+            const stat = fs.statSync(localPath);
+            if (stat.size > 0) {
+              existsInStorage = true;
+              if (!resolvedFileSize) resolvedFileSize = stat.size;
+            }
+          } catch {}
+        }
+        if (!existsInStorage) {
+          try {
+            const gridFile = await getFileFromGridFS(recFilename);
+            if (gridFile && gridFile.length > 0) {
+              existsInStorage = true;
+              if (!resolvedFileSize) resolvedFileSize = gridFile.length;
+            }
+          } catch {}
+        }
+
+        if (existsInStorage) {
+          resolvedStatus = "available";
+        } else if (["completed", "available"].includes(resolvedStatus)) {
+          resolvedStatus = "failed";
+          resolvedError = resolvedError || "Recording file is missing from persistent storage.";
+        }
+      } else if (resolvedStatus === "completed") {
+        resolvedStatus = "not_recorded";
       }
 
-      if (recordingExistsInStorage) {
-        resolvedStatus = "available";
-      } else if (["completed", "available"].includes(resolvedStatus)) {
-        resolvedStatus = "failed";
-        recordingError = recordingError || "Recording file is missing from persistent storage.";
-      }
-    } else if (resolvedStatus === "completed") {
-      // Fix legacy default "completed" when no recording URL ever existed
-      resolvedStatus = "not_recorded";
-    }
-
-    const recordingInfo = {
-      recordingId: session.recordingId || linkedRecording?.recordingId || "",
-      url: recordingExistsInStorage ? resolvedUrl : "",
-      durationSeconds: resolvedDuration,
-      fileSize: resolvedFileSize,
-      mimeType: resolvedMimeType,
-      startedAt: session.recordingStartedAt || linkedRecording?.startTime || null,
-      completedAt: session.recordingCompletedAt || linkedRecording?.endTime || null,
-      status: resolvedStatus, // "not_recorded" | "recording" | "uploading" | "processing" | "available" | "failed"
-      verifiedInStorage: recordingExistsInStorage,
-      error: recordingError,
+      return {
+        recordingId: id || linkedDoc?.recordingId || "",
+        url: existsInStorage ? resolvedUrl : "",
+        durationSeconds: resolvedDuration,
+        fileSize: resolvedFileSize,
+        mimeType: resolvedMimeType,
+        startedAt: startedAt || linkedDoc?.startTime || null,
+        completedAt: completedAt || linkedDoc?.endTime || null,
+        status: resolvedStatus,
+        verifiedInStorage: existsInStorage,
+        error: resolvedError,
+      };
     };
+
+    const [recordingInfo, cameraRecordingInfo] = await Promise.all([
+      resolveStorageRecording({
+        id: session.recordingId,
+        url: session.recordingUrl,
+        fileSize: session.recordingFileSize,
+        durationSeconds: session.recordingDurationSeconds,
+        mimeType: session.recordingMimeType,
+        startedAt: session.recordingStartedAt,
+        completedAt: session.recordingCompletedAt,
+        status: session.recordingStatus,
+        error: session.recordingUploadError,
+        linkedDoc: linkedRecording,
+      }),
+      resolveStorageRecording({
+        id: session.cameraRecordingId,
+        url: session.cameraRecordingUrl,
+        fileSize: session.cameraRecordingFileSize,
+        durationSeconds: session.cameraRecordingDurationSeconds,
+        mimeType: session.cameraRecordingMimeType,
+        startedAt: session.cameraRecordingStartedAt,
+        completedAt: session.cameraRecordingCompletedAt,
+        status: session.cameraRecordingStatus,
+        error: session.cameraRecordingUploadError,
+        linkedDoc: linkedCameraRecording,
+      }),
+    ]);
 
     // ─── 2. Strict Violations vs Lifecycle Events & Evidence Linking ───
     const LIFECYCLE_TYPES = new Set([
@@ -4626,6 +4671,8 @@ router.get("/proctoring/session/:sessionId", async (req, res) => {
         evidenceScreenshots: session.evidenceScreenshots || [],
         recordingUrl: recordingInfo.url,
         recordingStatus: recordingInfo.status,
+        cameraRecordingUrl: cameraRecordingInfo.url,
+        cameraRecordingStatus: cameraRecordingInfo.status,
         notificationViewed,
         notificationViewedAt,
       },
@@ -4639,6 +4686,7 @@ router.get("/proctoring/session/:sessionId", async (req, res) => {
       },
       hardware,
       recording: recordingInfo,
+      cameraRecording: cameraRecordingInfo,
       questionsBreakdown,
       marksHistory: session.marksHistory || [],
       linkedAttemptId: linkedAttempt?._id || null,

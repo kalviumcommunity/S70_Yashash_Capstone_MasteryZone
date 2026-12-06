@@ -4732,7 +4732,8 @@ router.patch("/proctored-session/:sessionId/recording-status", authenticateToken
   try {
     const userId = String(req.user.userId || req.user.id || req.user._id);
     const { sessionId } = req.params;
-    const { recordingStatus, recordingMimeType, recordingStartedAt, recordingUploadError } = req.body;
+    const { recordingStatus, recordingMimeType, recordingStartedAt, recordingUploadError, streamType = "screen" } = req.body;
+    const isCameraStream = String(streamType).toLowerCase() === "camera";
 
     const allowedStatuses = ["not_recorded", "recording", "uploading", "processing", "available", "failed"];
     if (!allowedStatuses.includes(recordingStatus)) {
@@ -4748,24 +4749,41 @@ router.patch("/proctored-session/:sessionId/recording-status", authenticateToken
       return res.status(403).json({ error: "Forbidden" });
     }
 
-    session.recordingStatus = recordingStatus;
-    if (recordingMimeType) session.recordingMimeType = String(recordingMimeType);
-    if (recordingStartedAt) session.recordingStartedAt = new Date(recordingStartedAt);
-    if (recordingUploadError !== undefined) session.recordingUploadError = String(recordingUploadError || "");
+    if (isCameraStream) {
+      session.cameraRecordingStatus = recordingStatus;
+      if (recordingMimeType) session.cameraRecordingMimeType = String(recordingMimeType);
+      if (recordingStartedAt) session.cameraRecordingStartedAt = new Date(recordingStartedAt);
+      if (recordingUploadError !== undefined) session.cameraRecordingUploadError = String(recordingUploadError || "");
+    } else {
+      session.recordingStatus = recordingStatus;
+      if (recordingMimeType) session.recordingMimeType = String(recordingMimeType);
+      if (recordingStartedAt) session.recordingStartedAt = new Date(recordingStartedAt);
+      if (recordingUploadError !== undefined) session.recordingUploadError = String(recordingUploadError || "");
+    }
     await session.save();
 
     require("../utils/proctoringSync").emitProctoringSessionUpdate(
       req.app.get("io"),
       session.sessionId,
-      "recording_status",
-      {
-        recordingStatus: session.recordingStatus,
-        recordingMimeType: session.recordingMimeType,
-        recordingUploadError: session.recordingUploadError,
-      }
+      isCameraStream ? "camera_recording_status" : "recording_status",
+      isCameraStream
+        ? {
+            cameraRecordingStatus: session.cameraRecordingStatus,
+            cameraRecordingMimeType: session.cameraRecordingMimeType,
+            cameraRecordingUploadError: session.cameraRecordingUploadError,
+          }
+        : {
+            recordingStatus: session.recordingStatus,
+            recordingMimeType: session.recordingMimeType,
+            recordingUploadError: session.recordingUploadError,
+          }
     );
 
-    return res.json({ success: true, recordingStatus: session.recordingStatus });
+    return res.json({
+      success: true,
+      recordingStatus: isCameraStream ? session.cameraRecordingStatus : session.recordingStatus,
+      streamType: isCameraStream ? "camera" : "screen",
+    });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }

@@ -282,9 +282,10 @@ export const uploadViolationEvidence = async ({
 };
 
 export class ProctoringStreamRecorder {
-  constructor({ apiBase = "", sessionId }) {
+  constructor({ apiBase = "", sessionId, streamType = "screen" }) {
     this.apiBase = apiBase;
     this.sessionId = sessionId;
+    this.streamType = streamType === "camera" ? "camera" : "screen";
     this.recorder = null;
     this.chunks = [];
     this.startedAt = null;
@@ -321,7 +322,7 @@ export class ProctoringStreamRecorder {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ recordingStatus, ...extra }),
+        body: JSON.stringify({ recordingStatus, streamType: this.streamType, ...extra }),
       });
     } catch {}
   }
@@ -337,19 +338,28 @@ export class ProctoringStreamRecorder {
     }
 
     const videoTrack =
-      screenStream?.getVideoTracks?.().find((t) => t.readyState === "live") ||
-      cameraStream?.getVideoTracks?.().find((t) => t.readyState === "live") ||
-      null;
+      this.streamType === "camera"
+        ? cameraStream?.getVideoTracks?.().find((t) => t.readyState === "live") || null
+        : screenStream?.getVideoTracks?.().find((t) => t.readyState === "live") ||
+          cameraStream?.getVideoTracks?.().find((t) => t.readyState === "live") ||
+          null;
 
     if (!videoTrack) {
       await this.updateStatus("not_recorded", {
-        recordingUploadError: "No active video track available to record",
+        recordingUploadError:
+          this.streamType === "camera"
+            ? "No active camera video track available to record"
+            : "No active video track available to record",
       });
       return false;
     }
 
     const tracks = [videoTrack];
-    const audioTrack = micStream?.getAudioTracks?.().find((t) => t.readyState === "live");
+    const audioTrack =
+      micStream?.getAudioTracks?.().find((t) => t.readyState === "live") ||
+      (this.streamType === "camera"
+        ? cameraStream?.getAudioTracks?.().find((t) => t.readyState === "live")
+        : null);
     if (audioTrack) tracks.push(audioTrack);
 
     const combinedStream = new MediaStream(tracks);
@@ -436,20 +446,23 @@ export class ProctoringStreamRecorder {
     try {
       const token = localStorage.getItem("token");
       const ext = (this.mimeType || "").includes("mp4") ? "mp4" : "webm";
+      const filePrefix = this.streamType === "camera" ? "camera" : "proctoring";
       const formData = new FormData();
-      formData.append("recording", blob, `proctoring_${this.sessionId}.${ext}`);
+      formData.append("recording", blob, `${filePrefix}_${this.sessionId}.${ext}`);
       formData.append("sessionId", this.sessionId);
+      formData.append("streamType", this.streamType);
       formData.append("durationSeconds", String(durationSeconds));
       formData.append("mimeType", this.mimeType || "video/webm");
       formData.append("startTime", (this.startedAt || endTime).toISOString());
       formData.append("endTime", endTime.toISOString());
 
       const res = await fetch(
-        `${this.apiBase}/api/recordings/proctoring/upload?sessionId=${encodeURIComponent(this.sessionId)}&durationSeconds=${durationSeconds}`,
+        `${this.apiBase}/api/recordings/proctoring/upload?sessionId=${encodeURIComponent(this.sessionId)}&durationSeconds=${durationSeconds}&streamType=${encodeURIComponent(this.streamType)}`,
         {
           method: "POST",
           headers: {
             "x-session-id": this.sessionId,
+            "x-stream-type": this.streamType,
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: formData,

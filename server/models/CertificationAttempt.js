@@ -159,6 +159,16 @@ const certificationAttemptSchema = new mongoose.Schema(
         enum: ["not_recorded", "recording", "uploading", "processing", "available", "failed", "completed"],
         default: "not_recorded",
       },
+      cameraRecordingId: { type: String, default: "" },
+      cameraRecordingUrl: { type: String, default: "" },
+      cameraRecordingDurationSeconds: { type: Number, default: 0 },
+      cameraRecordingFileSize: { type: Number, default: 0 },
+      cameraRecordingMimeType: { type: String, default: "" },
+      cameraRecordingStatus: {
+        type: String,
+        enum: ["not_recorded", "recording", "uploading", "processing", "available", "failed", "completed"],
+        default: "not_recorded",
+      },
       deviceInfo: { type: Object, default: null },
       evidenceScreenshots: [
         {

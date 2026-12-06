@@ -477,6 +477,7 @@ export default function CertificationExamWorkspace({
     }
   })());
   const recorderRef = useRef(null);
+  const cameraRecorderRef = useRef(null);
   const [duplicateSessionError, setDuplicateSessionError] = useState(null);
 
   // Modals & Finalizing
@@ -1878,15 +1879,22 @@ export default function CertificationExamWorkspace({
     };
   }, [stage, attemptId, duplicateSessionError]);
 
-  // Start ProctoringStreamRecorder when exam is active and streams are available
+  // Start ProctoringStreamRecorder (screen + separate camera/mic) when exam is active and streams are available
   useEffect(() => {
     if (stage !== "active" || !attemptId || duplicateSessionError) return;
     if (!cameraStream && !screenStream) return;
-    if (recorderRef.current?.isRecording) return;
 
-    const recorder = new ProctoringStreamRecorder({ sessionId: attemptId, apiBase: API_BASE });
-    recorderRef.current = recorder;
-    recorder.start({ screenStream, cameraStream, micStream }).catch(() => {});
+    if (!recorderRef.current?.isRecording) {
+      const recorder = new ProctoringStreamRecorder({ sessionId: attemptId, apiBase: API_BASE, streamType: "screen" });
+      recorderRef.current = recorder;
+      recorder.start({ screenStream, cameraStream, micStream }).catch(() => {});
+    }
+
+    if (cameraStream && !cameraRecorderRef.current?.isRecording) {
+      const camRecorder = new ProctoringStreamRecorder({ sessionId: attemptId, apiBase: API_BASE, streamType: "camera" });
+      cameraRecorderRef.current = camRecorder;
+      camRecorder.start({ cameraStream, micStream }).catch(() => {});
+    }
   }, [stage, attemptId, cameraStream, screenStream, micStream, duplicateSessionError]);
 
   // -------------------------------------------------------------
@@ -1903,10 +1911,15 @@ export default function CertificationExamWorkspace({
     isRecoveryModalOpenRef.current = false;
     immunityUntilRef.current = Date.now() + 60000;
     try {
-      // Stop recording immediately and upload in the background so report finalization is never delayed
+      // Stop recordings immediately and upload in the background so report finalization is never delayed
       if (recorderRef.current && recorderRef.current.isRecording) {
         void recorderRef.current.stopAndUpload().catch((recErr) => {
           console.warn("Recording upload warning during submit:", recErr);
+        });
+      }
+      if (cameraRecorderRef.current && cameraRecorderRef.current.isRecording) {
+        void cameraRecorderRef.current.stopAndUpload().catch((recErr) => {
+          console.warn("Camera recording upload warning during submit:", recErr);
         });
       }
       stopAllProctoringMedia();

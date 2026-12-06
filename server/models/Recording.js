@@ -33,7 +33,7 @@ const recordingSchema = new mongoose.Schema(
     },
     recordingType: {
       type: String,
-      enum: ["Meeting", "Screen Share", "Proctoring"],
+      enum: ["Meeting", "Screen Share", "Proctoring", "Proctoring Camera"],
       default: "Meeting",
     },
     durationSeconds: {

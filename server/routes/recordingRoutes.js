@@ -887,6 +887,12 @@ router.post(
       ""
     ).trim();
 
+    const rawStreamType =
+      req.headers["x-stream-type"] ||
+      req.query.streamType ||
+      (req.body && typeof req.body === "object" ? req.body.streamType : "") ||
+      "screen";
+    const isCameraStream = String(rawStreamType).toLowerCase().trim() === "camera";
     if (!sessionId) {
       return res.status(400).json({ error: "sessionId is required to upload a proctoring recording." });
     }
@@ -913,7 +919,7 @@ router.post(
         return res.status(403).json({ error: "Forbidden: You do not own this proctoring session." });
       }
 
-      const recordingId = `proc_rec_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const recordingId = `${isCameraStream ? "proc_cam" : "proc_rec"}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       const targetDir = getRecordingsDir();
 
       let uploadResult;
@@ -921,13 +927,22 @@ router.post(
         uploadResult = await streamUploadToTempFile(req, targetDir, recordingId);
       } catch (uploadErr) {
         if (procSession) {
-          procSession.recordingStatus = "failed";
-          procSession.recordingUploadError = uploadErr.message || "Stream upload failed";
+          if (isCameraStream) {
+            procSession.cameraRecordingStatus = "failed";
+            procSession.cameraRecordingUploadError = uploadErr.message || "Camera stream upload failed";
+          } else {
+            procSession.recordingStatus = "failed";
+            procSession.recordingUploadError = uploadErr.message || "Stream upload failed";
+          }
           await procSession.save();
-          emitProctoringSessionUpdate(req.app.get("io"), sessionId, "recording_failed", {
-            recordingStatus: "failed",
-            error: procSession.recordingUploadError,
-          });
+          emitProctoringSessionUpdate(
+            req.app.get("io"),
+            sessionId,
+            isCameraStream ? "camera_recording_failed" : "recording_failed",
+            isCameraStream
+              ? { cameraRecordingStatus: "failed", error: procSession.cameraRecordingUploadError }
+              : { recordingStatus: "failed", error: procSession.recordingUploadError }
+          );
         }
         return res.status(uploadErr.status || 400).json({ error: uploadErr.message || "Failed to upload recording stream" });
       }
@@ -949,13 +964,22 @@ router.post(
         try { fs.unlinkSync(tempFilePath); } catch {}
         createdFilePath = null;
         if (procSession) {
-          procSession.recordingStatus = "failed";
-          procSession.recordingUploadError = mediaCheck.error || "Invalid or corrupted video stream";
+          if (isCameraStream) {
+            procSession.cameraRecordingStatus = "failed";
+            procSession.cameraRecordingUploadError = mediaCheck.error || "Invalid or corrupted camera video stream";
+          } else {
+            procSession.recordingStatus = "failed";
+            procSession.recordingUploadError = mediaCheck.error || "Invalid or corrupted video stream";
+          }
           await procSession.save();
-          emitProctoringSessionUpdate(req.app.get("io"), sessionId, "recording_failed", {
-            recordingStatus: "failed",
-            error: procSession.recordingUploadError,
-          });
+          emitProctoringSessionUpdate(
+            req.app.get("io"),
+            sessionId,
+            isCameraStream ? "camera_recording_failed" : "recording_failed",
+            isCameraStream
+              ? { cameraRecordingStatus: "failed", error: procSession.cameraRecordingUploadError }
+              : { recordingStatus: "failed", error: procSession.recordingUploadError }
+          );
         }
         return res.status(400).json({ error: mediaCheck.error || "Corrupted proctoring media file." });
       }
@@ -993,11 +1017,11 @@ router.post(
       const recording = new Recording({
         recordingId,
         meetingId: sessionId,
-        title: `Proctoring Stream - ${procSession?.assessmentTitle || certAttempt?.certTitle || sessionId}`,
+        title: `${isCameraStream ? "Proctoring Camera & Mic" : "Proctoring Stream"} - ${procSession?.assessmentTitle || certAttempt?.certTitle || sessionId}`,
         hostUserId: ownerId || reqUserId,
         hostName: procSession?.candidateDetails?.fullName || certAttempt?.candidateName || req.user?.fullName || "Candidate",
         hostEmail: procSession?.candidateDetails?.email || certAttempt?.candidateEmail || req.user?.email || "",
-        recordingType: "Proctoring",
+        recordingType: isCameraStream ? "Proctoring Camera" : "Proctoring",
         durationSeconds: parsedDuration,
         filePath,
         fileUrl,
@@ -1015,42 +1039,78 @@ router.post(
       await recording.save();
 
       if (procSession) {
-        procSession.recordingId = recordingId;
-        procSession.recordingUrl = streamUrl;
-        procSession.recordingDurationSeconds = parsedDuration;
-        procSession.recordingFileSize = fileSize;
-        procSession.recordingMimeType = mimeType;
-        procSession.recordingStartedAt = recStart;
-        procSession.recordingCompletedAt = recEnd;
-        procSession.recordingStatus = "available";
-        procSession.recordingUploadError = "";
+        if (isCameraStream) {
+          procSession.cameraRecordingId = recordingId;
+          procSession.cameraRecordingUrl = streamUrl;
+          procSession.cameraRecordingDurationSeconds = parsedDuration;
+          procSession.cameraRecordingFileSize = fileSize;
+          procSession.cameraRecordingMimeType = mimeType;
+          procSession.cameraRecordingStartedAt = recStart;
+          procSession.cameraRecordingCompletedAt = recEnd;
+          procSession.cameraRecordingStatus = "available";
+          procSession.cameraRecordingUploadError = "";
+        } else {
+          procSession.recordingId = recordingId;
+          procSession.recordingUrl = streamUrl;
+          procSession.recordingDurationSeconds = parsedDuration;
+          procSession.recordingFileSize = fileSize;
+          procSession.recordingMimeType = mimeType;
+          procSession.recordingStartedAt = recStart;
+          procSession.recordingCompletedAt = recEnd;
+          procSession.recordingStatus = "available";
+          procSession.recordingUploadError = "";
+        }
         await procSession.save();
       }
 
       if (certAttempt) {
         certAttempt.proctoring = certAttempt.proctoring || {};
-        certAttempt.proctoring.recordingId = recordingId;
-        certAttempt.proctoring.recordingUrl = streamUrl;
-        certAttempt.proctoring.recordingDurationSeconds = parsedDuration;
-        certAttempt.proctoring.recordingFileSize = fileSize;
-        certAttempt.proctoring.recordingMimeType = mimeType;
-        certAttempt.proctoring.recordingStatus = "available";
+        if (isCameraStream) {
+          certAttempt.proctoring.cameraRecordingId = recordingId;
+          certAttempt.proctoring.cameraRecordingUrl = streamUrl;
+          certAttempt.proctoring.cameraRecordingDurationSeconds = parsedDuration;
+          certAttempt.proctoring.cameraRecordingFileSize = fileSize;
+          certAttempt.proctoring.cameraRecordingMimeType = mimeType;
+          certAttempt.proctoring.cameraRecordingStatus = "available";
+        } else {
+          certAttempt.proctoring.recordingId = recordingId;
+          certAttempt.proctoring.recordingUrl = streamUrl;
+          certAttempt.proctoring.recordingDurationSeconds = parsedDuration;
+          certAttempt.proctoring.recordingFileSize = fileSize;
+          certAttempt.proctoring.recordingMimeType = mimeType;
+          certAttempt.proctoring.recordingStatus = "available";
+        }
         await certAttempt.save();
       }
 
       const io = req.app.get("io");
-      emitProctoringSessionUpdate(io, sessionId, "recording_available", {
-        recordingId,
-        recordingUrl: streamUrl,
-        recordingStatus: "available",
-        recordingDurationSeconds: parsedDuration,
-        recordingFileSize: fileSize,
-        recordingMimeType: mimeType,
-      });
+      emitProctoringSessionUpdate(
+        io,
+        sessionId,
+        isCameraStream ? "camera_recording_available" : "recording_available",
+        isCameraStream
+          ? {
+              cameraRecordingId: recordingId,
+              cameraRecordingUrl: streamUrl,
+              cameraRecordingStatus: "available",
+              cameraRecordingDurationSeconds: parsedDuration,
+              cameraRecordingFileSize: fileSize,
+              cameraRecordingMimeType: mimeType,
+            }
+          : {
+              recordingId,
+              recordingUrl: streamUrl,
+              recordingStatus: "available",
+              recordingDurationSeconds: parsedDuration,
+              recordingFileSize: fileSize,
+              recordingMimeType: mimeType,
+            }
+      );
 
       return res.status(201).json({
         success: true,
-        message: "Proctoring recording uploaded and persisted successfully",
+        message: `${isCameraStream ? "Proctoring camera & mic" : "Proctoring"} recording uploaded and persisted successfully`,
+        streamType: isCameraStream ? "camera" : "screen",
         recording,
         recordingUrl: streamUrl,
         recordingStatus: "available",

@@ -1373,6 +1373,7 @@ export default function MasteryZoneCompilerWorkspace({
   const procAnimFrameRef = useRef(null);
   const heartbeatIntervalRef = useRef(null);
   const procRecorderRef = useRef(null);
+  const cameraRecorderRef = useRef(null);
   const violationCooldownRef = useRef(false);
 
   // Quick 1-click camera connection
@@ -1870,10 +1871,23 @@ export default function MasteryZoneCompilerWorkspace({
           const recorder = new ProctoringStreamRecorder({
             apiBase: API_BASE,
             sessionId: activeSid,
+            streamType: "screen",
           });
           procRecorderRef.current = recorder;
           recorder.start({
             screenStream: gateData.screenStream,
+            cameraStream: gateData.cameraStream,
+            micStream: gateData.micStream,
+          });
+        }
+        if (activeSid && !cameraRecorderRef.current && gateData.cameraStream) {
+          const camRecorder = new ProctoringStreamRecorder({
+            apiBase: API_BASE,
+            sessionId: activeSid,
+            streamType: "camera",
+          });
+          cameraRecorderRef.current = camRecorder;
+          camRecorder.start({
             cameraStream: gateData.cameraStream,
             micStream: gateData.micStream,
           });
@@ -1977,9 +1991,12 @@ export default function MasteryZoneCompilerWorkspace({
           isSubmittedRef.current = true;
           setIsTerminated(true);
           setIsSubmittedReadOnly(true);
-          if (procRecorderRef.current) {
+          if (procRecorderRef.current || cameraRecorderRef.current) {
             Promise.race([
-              procRecorderRef.current.stopAndUpload().catch(() => {}),
+              Promise.all([
+                procRecorderRef.current ? procRecorderRef.current.stopAndUpload().catch(() => {}) : Promise.resolve(),
+                cameraRecorderRef.current ? cameraRecorderRef.current.stopAndUpload().catch(() => {}) : Promise.resolve(),
+              ]),
               new Promise((r) => setTimeout(r, 1200)),
             ]).catch(() => {});
           }
@@ -3150,9 +3167,12 @@ export default function MasteryZoneCompilerWorkspace({
         console.warn("Could not save report to localStorage:", e);
       }
 
-      // Finalize and upload proctoring recording in the background without blocking submission or redirect
+      // Finalize and upload proctoring screen + camera/mic recordings in the background without blocking submission or redirect
       if (procRecorderRef.current) {
         void procRecorderRef.current.stopAndUpload().catch(() => {});
+      }
+      if (cameraRecorderRef.current) {
+        void cameraRecorderRef.current.stopAndUpload().catch(() => {});
       }
 
       // Record in ProctoredCodingSession database and await completion so report is immediately ready

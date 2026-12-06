@@ -38,7 +38,7 @@ const AdminProctoringAuditDetail = () => {
 
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
-  const [activeTab, setActiveTab] = useState("overview"); // "overview" | "video" | "violations" | "submission" | "marks"
+  const [activeTab, setActiveTab] = useState("overview"); // "overview" | "video" | "camera" | "violations" | "submission" | "marks"
   const [lightboxImg, setLightboxImg] = useState(null);
 
   // Marks Editing State
@@ -126,6 +126,7 @@ const AdminProctoringAuditDetail = () => {
   const candidate = data?.candidate || {};
   const hardware = data?.hardware || {};
   const recording = data?.recording || {};
+  const cameraRecording = data?.cameraRecording || {};
   const violationsLog = session?.violationsLog || [];
   const lifecycleEvents = session?.lifecycleEvents || [];
   const questionsBreakdown = data?.questionsBreakdown || [];
@@ -260,16 +261,19 @@ const AdminProctoringAuditDetail = () => {
     }
   };
 
-  const videoSrc = useMemo(() => {
-    if (!recording?.url) return "";
-    let fullUrl = recording.url.startsWith("http") ? recording.url : `${API_BASE}${recording.url.startsWith("/") ? recording.url : `/${recording.url}`}`;
+  const buildVideoSrc = (url) => {
+    if (!url) return "";
+    let fullUrl = url.startsWith("http") ? url : `${API_BASE}${url.startsWith("/") ? url : `/${url}`}`;
     const token = typeof localStorage !== "undefined" ? localStorage.getItem("token") : null;
     if (token && !fullUrl.includes("token=")) {
       const sep = fullUrl.includes("?") ? "&" : "?";
       fullUrl = `${fullUrl}${sep}token=${encodeURIComponent(token)}`;
     }
     return fullUrl;
-  }, [recording?.url]);
+  };
+
+  const videoSrc = useMemo(() => buildVideoSrc(recording?.url), [recording?.url]);
+  const cameraVideoSrc = useMemo(() => buildVideoSrc(cameraRecording?.url), [cameraRecording?.url]);
 
   if (loading) {
     return (
@@ -524,6 +528,7 @@ const AdminProctoringAuditDetail = () => {
         {[
           { key: "overview", label: "Telemetry & Overview", icon: LuShield },
           { key: "video", label: "Proctoring Stream Video", icon: LuPlay },
+          { key: "camera", label: "Camera & Mic Recording", icon: LuCamera },
           { key: "violations", label: `Violations & Evidence (${violationsLog.length})`, icon: LuTriangleAlert },
           { key: "submission", label: "Submitted Code & Answers", icon: LuCode },
           { key: "marks", label: "Marks & Notifications Audit", icon: LuSparkles },
@@ -750,121 +755,137 @@ const AdminProctoringAuditDetail = () => {
         </div>
       )}
 
-      {/* TAB 2: PROCTORING STREAM VIDEO */}
-      {activeTab === "video" && (
-        <div className="mz-admin-card" style={{ padding: 24 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
-            <div>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--mz-text-primary)" }}>
-                Continuous Proctoring Stream Recording
-              </h3>
-              <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--mz-text-muted)" }}>
-                Full synchronized video of authorized camera, screen, and ambient audio capture.
-              </p>
-            </div>
+      {/* TAB 2 & TAB 2B: PROCTORING STREAM VIDEO & SEPARATE CAMERA & MIC RECORDING */}
+      {(activeTab === "video" || activeTab === "camera") && (() => {
+        const isCameraTab = activeTab === "camera";
+        const activeRec = isCameraTab ? cameraRecording : recording;
+        const activeSrc = isCameraTab ? cameraVideoSrc : videoSrc;
+        const playerId = isCameraTab ? "proctoring-camera-player" : "proctoring-video-player";
+        const sectionTitle = isCameraTab
+          ? "Candidate Camera & Microphone Recording"
+          : "Continuous Proctoring Stream Recording";
+        const sectionSubtitle = isCameraTab
+          ? "Isolated webcam video and microphone audio stream captured separately from screen sharing."
+          : "Full synchronized video of authorized screen, camera, and ambient audio capture.";
+        const EmptyIcon = isCameraTab ? LuCamera : LuPlay;
 
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontSize: 12, color: "var(--mz-text-muted)", fontWeight: 600 }}>Playback Speed:</span>
-              {[1, 1.25, 1.5, 2].map((spd) => (
-                <button
-                  key={spd}
-                  onClick={() => {
-                    setPlaybackSpeed(spd);
-                    const vid = document.getElementById("proctoring-video-player");
-                    if (vid) vid.playbackRate = spd;
-                  }}
-                  style={{
-                    padding: "3px 8px",
-                    borderRadius: 6,
-                    border: "1px solid var(--mz-border-strong)",
-                    fontSize: 11.5,
-                    fontWeight: playbackSpeed === spd ? 700 : 500,
-                    background: playbackSpeed === spd ? "#4f46e5" : "var(--mz-surface)",
-                    color: playbackSpeed === spd ? "#ffffff" : "var(--mz-text-secondary)",
-                    cursor: "pointer",
-                  }}
-                >
-                  {spd}x
-                </button>
-              ))}
-            </div>
-          </div>
+        return (
+          <div className="mz-admin-card" style={{ padding: 24 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--mz-text-primary)" }}>
+                  {sectionTitle}
+                </h3>
+                <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--mz-text-muted)" }}>
+                  {sectionSubtitle}
+                </p>
+              </div>
 
-          {videoSrc && recording.status === "available" ? (
-            <div style={{ background: "#0f172a", borderRadius: 12, overflow: "hidden", position: "relative" }}>
-              <RecordingVideo
-                id="proctoring-video-player"
-                recording={{
-                  url: recording.url,
-                  recordingId: recording.recordingId || sessionId,
-                  durationSeconds: recording.durationSeconds || session?.durationSeconds || 0,
-                  mimeType: recording.mimeType || "video/webm",
-                  title: session?.assessmentTitle || "Proctoring Stream",
-                  candidateName: session?.candidate?.fullName || "",
-                }}
-                controls
-                playsInline
-                style={{ width: "100%", maxHeight: 520, display: "block" }}
-              />
-              <div
-                style={{
-                  padding: "10px 16px",
-                  background: "#1e293b",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  gap: 10,
-                  fontSize: 12,
-                  color: "var(--mz-text-subtle)",
-                }}
-              >
-                <span>
-                  MIME: <code style={{ color: "#38bdf8" }}>{(recording.mimeType && recording.mimeType.startsWith("video/")) ? recording.mimeType : "video/webm"}</code> • Size:{" "}
-                  <strong style={{ color: "#e2e8f0" }}>
-                    {recording.fileSize ? `${(recording.fileSize / (1024 * 1024)).toFixed(2)} MB` : "Unknown"}
-                  </strong> • Duration:{" "}
-                  <strong style={{ color: "#e2e8f0" }}>
-                    {recording.durationSeconds ? `${recording.durationSeconds}s` : "Not Recorded"}
-                  </strong>
-                </span>
-                <span>Recording Status: <strong style={{ color: "#34d399" }}>Available (Verified)</strong></span>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 12, color: "var(--mz-text-muted)", fontWeight: 600 }}>Playback Speed:</span>
+                {[1, 1.25, 1.5, 2].map((spd) => (
+                  <button
+                    key={spd}
+                    onClick={() => {
+                      setPlaybackSpeed(spd);
+                      const vid = document.getElementById(playerId);
+                      if (vid) vid.playbackRate = spd;
+                    }}
+                    style={{
+                      padding: "3px 8px",
+                      borderRadius: 6,
+                      border: "1px solid var(--mz-border-strong)",
+                      fontSize: 11.5,
+                      fontWeight: playbackSpeed === spd ? 700 : 500,
+                      background: playbackSpeed === spd ? "#4f46e5" : "var(--mz-surface)",
+                      color: playbackSpeed === spd ? "#ffffff" : "var(--mz-text-secondary)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {spd}x
+                  </button>
+                ))}
               </div>
             </div>
-          ) : (
-            <div
-              style={{
-                padding: "56px 20px",
-                textAlign: "center",
-                background: "var(--mz-surface-subtle)",
-                borderRadius: 12,
-                border: "2px dashed var(--mz-border-strong)",
-                color: "var(--mz-text-muted)",
-              }}
-            >
-              <LuPlay style={{ width: 40, height: 40, color: "var(--mz-text-subtle)", margin: "0 auto 12px" }} />
-              <h4 style={{ margin: 0, fontSize: 15, color: "var(--mz-text-primary)", textTransform: "capitalize" }}>
-                Recording Status: {String(recording.status || "not_recorded").replace(/_/g, " ")}
-              </h4>
-              <p style={{ margin: "6px 0 0", fontSize: 13 }}>
-                {recording.status === "recording"
-                  ? "Live session recording is currently in progress and will upload upon completion."
-                  : recording.status === "uploading" || recording.status === "processing"
-                  ? "Recorded stream is currently uploading/processing into persistent storage."
-                  : recording.status === "failed"
-                  ? recording.error || "Recording upload or verification failed for this session."
-                  : "No proctoring video recording was captured or stored for this session."}
-              </p>
-              {(recording.startedAt || recording.completedAt) && (
-                <p style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--mz-text-subtle)" }}>
-                  {recording.startedAt ? `Started: ${new Date(recording.startedAt).toLocaleString()}` : ""}{" "}
-                  {recording.completedAt ? `• Completed: ${new Date(recording.completedAt).toLocaleString()}` : ""}
+
+            {activeSrc && activeRec.status === "available" ? (
+              <div style={{ background: "#0f172a", borderRadius: 12, overflow: "hidden", position: "relative" }}>
+                <RecordingVideo
+                  key={playerId}
+                  id={playerId}
+                  recording={{
+                    url: activeRec.url,
+                    recordingId: activeRec.recordingId || sessionId,
+                    durationSeconds: activeRec.durationSeconds || session?.durationSeconds || 0,
+                    mimeType: activeRec.mimeType || "video/webm",
+                    title: `${isCameraTab ? "Camera & Mic" : "Proctoring Stream"} - ${session?.assessmentTitle || "Session"}`,
+                    candidateName: session?.candidate?.fullName || "",
+                  }}
+                  controls
+                  playsInline
+                  style={{ width: "100%", maxHeight: 520, display: "block" }}
+                />
+                <div
+                  style={{
+                    padding: "10px 16px",
+                    background: "#1e293b",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 10,
+                    fontSize: 12,
+                    color: "var(--mz-text-subtle)",
+                  }}
+                >
+                  <span>
+                    Stream: <strong style={{ color: "#e2e8f0" }}>{isCameraTab ? "Camera + Microphone" : "Screen + Proctoring"}</strong> • MIME:{" "}
+                    <code style={{ color: "#38bdf8" }}>{(activeRec.mimeType && activeRec.mimeType.startsWith("video/")) ? activeRec.mimeType : "video/webm"}</code> • Size:{" "}
+                    <strong style={{ color: "#e2e8f0" }}>
+                      {activeRec.fileSize ? `${(activeRec.fileSize / (1024 * 1024)).toFixed(2)} MB` : "Unknown"}
+                    </strong> • Duration:{" "}
+                    <strong style={{ color: "#e2e8f0" }}>
+                      {activeRec.durationSeconds ? `${activeRec.durationSeconds}s` : "Not Recorded"}
+                    </strong>
+                  </span>
+                  <span>Recording Status: <strong style={{ color: "#34d399" }}>Available (Verified)</strong></span>
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: "56px 20px",
+                  textAlign: "center",
+                  background: "var(--mz-surface-subtle)",
+                  borderRadius: 12,
+                  border: "2px dashed var(--mz-border-strong)",
+                  color: "var(--mz-text-muted)",
+                }}
+              >
+                <EmptyIcon style={{ width: 40, height: 40, color: "var(--mz-text-subtle)", margin: "0 auto 12px" }} />
+                <h4 style={{ margin: 0, fontSize: 15, color: "var(--mz-text-primary)", textTransform: "capitalize" }}>
+                  {isCameraTab ? "Camera & Mic Status" : "Recording Status"}: {String(activeRec.status || "not_recorded").replace(/_/g, " ")}
+                </h4>
+                <p style={{ margin: "6px 0 0", fontSize: 13 }}>
+                  {activeRec.status === "recording"
+                    ? `Live ${isCameraTab ? "camera & mic" : "session"} recording is currently in progress and will upload upon completion.`
+                    : activeRec.status === "uploading" || activeRec.status === "processing"
+                    ? `${isCameraTab ? "Camera & mic stream" : "Recorded stream"} is currently uploading/processing into persistent storage.`
+                    : activeRec.status === "failed"
+                    ? activeRec.error || `${isCameraTab ? "Camera & mic recording" : "Recording"} upload or verification failed for this session.`
+                    : `No ${isCameraTab ? "camera & mic" : "proctoring"} video recording was captured or stored for this session.`}
                 </p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+                {(activeRec.startedAt || activeRec.completedAt) && (
+                  <p style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--mz-text-subtle)" }}>
+                    {activeRec.startedAt ? `Started: ${new Date(activeRec.startedAt).toLocaleString()}` : ""}{" "}
+                    {activeRec.completedAt ? `• Completed: ${new Date(activeRec.completedAt).toLocaleString()}` : ""}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* TAB 3: CHRONOLOGICAL VIOLATIONS & EVIDENCE */}
       {activeTab === "violations" && (
