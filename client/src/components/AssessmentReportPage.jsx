@@ -195,22 +195,27 @@ export default function AssessmentReportPage() {
         const nextScore = data.newScore ?? data.rawScore ?? data.score ?? data.marksObtained;
         const nextPct = data.percentage ?? (typeof nextScore === "number" ? nextScore : undefined);
         const nextStatusStr = String(data.newStatus || data.status || data.evaluationVerdict || "").toLowerCase();
+        const isTerminatedEvt = nextStatusStr === "terminated";
         const nextPassed =
-          typeof data.passed === "boolean"
+          isTerminatedEvt
+            ? false
+            : typeof data.passed === "boolean"
             ? data.passed
             : nextStatusStr
             ? ["passed", "accepted", "pass", "qualified"].includes(nextStatusStr)
             : undefined;
-        if (nextScore !== undefined || nextPct !== undefined || nextPassed !== undefined) {
+        if (nextScore !== undefined || nextPct !== undefined || nextPassed !== undefined || nextStatusStr) {
           setReport((prev) => {
             if (!prev) return prev;
             const resolvedPct = typeof nextPct === "number" ? nextPct : (prev.percentage ?? prev.scorecard?.overallPercentage ?? 0);
             const resolvedMarks = typeof nextScore === "number" ? nextScore : (prev.marksObtained ?? resolvedPct);
             const resolvedPass = typeof nextPassed === "boolean" ? nextPassed : prev.passed;
-            const resolvedStatus = resolvedPass ? "passed" : (nextStatusStr || "failed");
+            const resolvedStatus = isTerminatedEvt ? "terminated" : (resolvedPass ? "passed" : (nextStatusStr || "failed"));
             const resolvedGrade =
-              data.grade ||
-              (resolvedPct >= 90 ? "A+" : resolvedPct >= 80 ? "A" : resolvedPct >= 70 ? "B" : resolvedPct >= 60 ? "C" : "F");
+              isTerminatedEvt
+                ? "F"
+                : data.grade ||
+                  (resolvedPct >= 90 ? "A+" : resolvedPct >= 80 ? "A" : resolvedPct >= 70 ? "B" : resolvedPct >= 60 ? "C" : "F");
             return {
               ...prev,
               score: resolvedMarks,
@@ -218,7 +223,9 @@ export default function AssessmentReportPage() {
               percentage: resolvedPct,
               overallPercentage: resolvedPct,
               passed: resolvedPass,
+              terminated: isTerminatedEvt,
               status: resolvedStatus,
+              evaluationVerdict: data.evaluationVerdict || (isTerminatedEvt ? "TERMINATED" : (resolvedPass ? "PASSED" : "FAILED")),
               grade: resolvedGrade,
               adminNote: data.adminNote !== undefined ? data.adminNote : prev.adminNote,
               scorecard: {
@@ -226,6 +233,7 @@ export default function AssessmentReportPage() {
                 marksObtained: resolvedMarks,
                 overallPercentage: resolvedPct,
                 passed: resolvedPass,
+                partiallyPassed: isTerminatedEvt ? false : (!resolvedPass && resolvedPct > 0),
                 grade: resolvedGrade,
               },
               performance: {
@@ -938,22 +946,32 @@ function formatLocalReport(matched, uObj, rawId) {
     performance.accuracy ??
     (totalTestCases > 0 ? Math.round((totalPassedTests / totalTestCases) * 100) : overallPercentage);
 
-  const grade =
-    scorecard.grade ||
-    performance.grade ||
-    (overallPercentage >= 90
-      ? "A+"
-      : overallPercentage >= 80
-      ? "A"
-      : overallPercentage >= 70
-      ? "B"
-      : overallPercentage >= 60
-      ? "C"
-      : "F");
+  const isTerminatedReport = Boolean(
+    report.terminated ||
+    String(report.status || "").toLowerCase() === "terminated" ||
+    String(report.evaluationVerdict || "").toUpperCase() === "TERMINATED"
+  );
 
-  const isPass = scorecard.passed !== undefined ? scorecard.passed : overallPercentage >= 80;
+  const grade = isTerminatedReport
+    ? "F"
+    : (scorecard.grade ||
+      performance.grade ||
+      report.grade ||
+      (overallPercentage >= 90
+        ? "A+"
+        : overallPercentage >= 80
+        ? "A"
+        : overallPercentage >= 70
+        ? "B"
+        : overallPercentage >= 60
+        ? "C"
+        : "F"));
+
+  const isPass = isTerminatedReport
+    ? false
+    : (scorecard.passed !== undefined ? scorecard.passed : overallPercentage >= 80);
   const isPartiallyPassed =
-    !isPass && (overallPercentage > 0 || totalPassedTests > 0 || navigatorCounts.partial > 0);
+    !isTerminatedReport && !isPass && (overallPercentage > 0 || totalPassedTests > 0 || navigatorCounts.partial > 0);
 
   const ringRadius = 72;
   const ringCircumference = 2 * Math.PI * ringRadius;
@@ -1089,6 +1107,10 @@ function formatLocalReport(matched, uObj, rawId) {
                     ) : isPartiallyPassed ? (
                       <>
                         Partially Passed <AlertTriangle size={13} />
+                      </>
+                    ) : isTerminatedReport ? (
+                      <>
+                        Assessment Terminated <X size={14} strokeWidth={2.8} />
                       </>
                     ) : (
                       <>

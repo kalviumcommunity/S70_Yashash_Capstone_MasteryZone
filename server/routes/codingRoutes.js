@@ -5980,14 +5980,20 @@ router.get("/proctored-session/:sessionId/report", optionalAuthenticateToken, as
     }
 
     const subResult = session.submissionResult || {};
+    const isAdminModified = Boolean(session.adminModifiedAt);
+    const isTerminatedSession =
+      String(session.status || "").toLowerCase() === "terminated" ||
+      String(session.evaluationVerdict || "").toUpperCase() === "TERMINATED";
     const totalQuestions = questions.length;
     const questionsAttempted = questions.filter((q) => q.attempted && !q.isCodeEmpty).length;
     const questionsUnanswered = Math.max(0, totalQuestions - questionsAttempted);
-    const totalMarks = subResult.totalMarks ?? questions.reduce((sum, q) => sum + (q.totalMarks || 100), 0);
+    const totalMarks = subResult.totalMarks ?? session.maxScore ?? questions.reduce((sum, q) => sum + (q.totalMarks || 100), 0);
     const qPassedTests = questions.reduce((sum, q) => sum + (q.passedTests || 0), 0);
     const qTotalTests = questions.reduce((sum, q) => sum + (q.totalTests || 10), 0);
     const marksFromQuestions = questions.reduce((sum, q) => sum + (q.marksObtained || 0), 0);
-    const marksObtained = (subResult.marksObtained != null && subResult.marksObtained > 0)
+    const marksObtained = isAdminModified && session.score !== undefined && session.score !== null
+      ? Number(session.score)
+      : (subResult.marksObtained != null && subResult.marksObtained > 0)
       ? subResult.marksObtained
       : (marksFromQuestions > 0
           ? marksFromQuestions
@@ -6000,15 +6006,21 @@ router.get("/proctored-session/:sessionId/report", optionalAuthenticateToken, as
                       : (subResult.passed ? totalMarks : 0)))));
     const totalTestCases = qTotalTests;
     const totalPassedTests = qPassedTests;
-    const overallPercentage = (subResult.score != null && subResult.score > 0)
+    const overallPercentage = isAdminModified && (session.percentage != null || session.score != null)
+      ? Number(session.percentage ?? session.score ?? 0)
+      : (subResult.score != null && subResult.score > 0)
       ? subResult.score
       : (session.percentage != null && session.percentage > 0
           ? session.percentage
           : (totalMarks > 0 ? Math.round((marksObtained / totalMarks) * 100) : (totalTestCases > 0 ? Math.round((totalPassedTests / totalTestCases) * 100) : 0)));
     const accuracy = totalTestCases > 0 ? Math.round((totalPassedTests / totalTestCases) * 100) : overallPercentage;
-    const grade = subResult.grade || calculateGrade(overallPercentage);
-    const passed = subResult.passed !== undefined ? subResult.passed : overallPercentage >= 80;
-    const partiallyPassed = !passed && (overallPercentage > 0 || totalPassedTests > 0);
+    const grade = isTerminatedSession
+      ? "F"
+      : (isAdminModified ? calculateGrade(overallPercentage) : (subResult.grade || calculateGrade(overallPercentage)));
+    const passed = isTerminatedSession
+      ? false
+      : (isAdminModified ? (String(session.evaluationVerdict || "").toUpperCase() === "PASSED" || String(session.status || "").toLowerCase() === "passed" || (subResult.passed === true && overallPercentage >= 80)) : (subResult.passed !== undefined ? subResult.passed : overallPercentage >= 80));
+    const partiallyPassed = !isTerminatedSession && !passed && (overallPercentage > 0 || totalPassedTests > 0);
 
     const hasProctoringEvidence = Boolean(
       session.deviceInfo?.camera ||
@@ -6093,7 +6105,16 @@ router.get("/proctored-session/:sessionId/report", optionalAuthenticateToken, as
           constraints: primaryProblem.constraints,
           examples: primaryProblem.examples,
         },
-        status: session.status,
+        status: isTerminatedSession ? "terminated" : session.status,
+        evaluationVerdict: session.evaluationVerdict || (isTerminatedSession ? "TERMINATED" : (passed ? "PASSED" : "FAILED")),
+        terminated: isTerminatedSession,
+        grade,
+        passed,
+        score: marksObtained,
+        marksObtained,
+        percentage: overallPercentage,
+        adminNote: session.adminNote || "",
+        adminModifiedAt: session.adminModifiedAt || null,
         startTime: session.serverStartTime,
         submissionTime: subResult.submittedAt || session.updatedAt,
         durationSeconds: scorecard.durationSeconds,

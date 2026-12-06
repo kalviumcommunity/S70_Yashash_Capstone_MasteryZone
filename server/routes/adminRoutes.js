@@ -2578,11 +2578,16 @@ router.put("/modify-marks", async (req, res) => {
         modifiedAt: new Date(),
       });
 
+      const isTerminatedStatus = String(finalStatus || "").toLowerCase() === "terminated";
+      const computedGrade = isTerminatedStatus
+        ? "F"
+        : (parsedPct >= 90 ? "A+" : parsedPct >= 80 ? "A" : parsedPct >= 70 ? "B" : parsedPct >= 60 ? "C" : "F");
+
       session.score = parsedScore;
       session.maxScore = maxScore;
       session.percentage = parsedPct;
       session.status = finalStatus;
-      session.evaluationVerdict = passed ? "PASSED" : "FAILED";
+      session.evaluationVerdict = isTerminatedStatus ? "TERMINATED" : (passed ? "PASSED" : "FAILED");
       session.adminNote = adminNote || `Evaluation modified by Super Admin to ${parsedScore}/${maxScore} (${parsedPct}%) on ${new Date().toLocaleDateString()}`;
       session.adminModifiedAt = new Date();
       session.adminModifiedBy = req.user?.email || "Super Admin";
@@ -2591,8 +2596,9 @@ router.put("/modify-marks", async (req, res) => {
         session.submissionResult.score = parsedPct;
         session.submissionResult.marksObtained = parsedScore;
         session.submissionResult.totalMarks = maxScore;
-        session.submissionResult.passed = passed;
-        session.submissionResult.status = passed ? "PASSED" : "FAILED";
+        session.submissionResult.passed = isTerminatedStatus ? false : passed;
+        session.submissionResult.grade = computedGrade;
+        session.submissionResult.status = isTerminatedStatus ? "terminated" : (passed ? "PASSED" : "FAILED");
         session.markModified("submissionResult");
       }
 
@@ -2686,8 +2692,10 @@ router.put("/modify-marks", async (req, res) => {
           percentage: parsedPct,
           status: session.status,
           newStatus: session.status,
+          evaluationVerdict: session.evaluationVerdict,
+          grade: computedGrade,
           verdict: session.status,
-          passed,
+          passed: isTerminatedStatus ? false : passed,
           adminNote: session.adminNote,
           adminModifiedAt: session.adminModifiedAt,
           adminModifiedBy: session.adminModifiedBy,
@@ -2722,8 +2730,15 @@ router.put("/modify-marks", async (req, res) => {
         session.sessionId,
         "marks_updated",
         {
+          sessionId: session.sessionId,
           score: session.score,
+          newScore: parsedScore,
+          percentage: parsedPct,
           status: session.status,
+          newStatus: session.status,
+          evaluationVerdict: session.evaluationVerdict,
+          grade: computedGrade,
+          passed: isTerminatedStatus ? false : passed,
           notificationSent: session.notificationSent,
           notificationEmailSent: session.notificationEmailSent,
         }
