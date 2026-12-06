@@ -72,6 +72,7 @@ const AdminSettings = () => {
   const [passwordInput, setPasswordInput] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [otpInput, setOtpInput] = useState("");
+  const [otpAttemptsRemaining, setOtpAttemptsRemaining] = useState(5);
   const [verifyingPassword, setVerifyingPassword] = useState(false);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
   const [resendingOtp, setResendingOtp] = useState(false);
@@ -229,6 +230,7 @@ const AdminSettings = () => {
         if (json.debugOtp) {
           setOtpInput(json.debugOtp);
         }
+        setOtpAttemptsRemaining(5);
         setAuthStep("otp");
       } else {
         toast.error(json.message || "Invalid administrator credentials");
@@ -271,7 +273,17 @@ const AdminSettings = () => {
         setAuthStep("unlocked");
         fetchAdmins();
       } else {
+        if (typeof json.remainingAttempts === "number") {
+          setOtpAttemptsRemaining(json.remainingAttempts);
+        } else {
+          setOtpAttemptsRemaining((prev) => Math.max(0, prev - 1));
+        }
         toast.error(json.message || "Invalid or expired OTP code.");
+        if (res.status === 429 || json.locked) {
+          setAuthStep("password");
+          setOtpInput("");
+          setOtpAttemptsRemaining(5);
+        }
       }
     } catch (err) {
       toast.error("Error verifying OTP code");
@@ -299,6 +311,7 @@ const AdminSettings = () => {
         if (json.debugOtp) {
           setOtpInput(json.debugOtp);
         }
+        setOtpAttemptsRemaining(5);
       } else {
         toast.error(json.message || "Failed to resend OTP");
       }
@@ -316,6 +329,7 @@ const AdminSettings = () => {
     setAuthStep("password");
     setPasswordInput("");
     setOtpInput("");
+    setOtpAttemptsRemaining(5);
     toast.info("Administrator Management session locked.");
   };
 
@@ -887,7 +901,23 @@ const AdminSettings = () => {
                       color: "var(--mz-text-muted)",
                     }}
                   >
-                    <span>Single-use • 5 attempts maximum</span>
+                    <span>
+                      Single-use •{" "}
+                      <strong
+                        style={{
+                          color:
+                            otpAttemptsRemaining <= 1
+                              ? "#dc2626"
+                              : otpAttemptsRemaining <= 3
+                                ? "#d97706"
+                                : "var(--mz-text-main)",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {otpAttemptsRemaining}/5
+                      </strong>{" "}
+                      attempts remaining
+                    </span>
                     <button
                       type="button"
                       onClick={handleResendOtp}

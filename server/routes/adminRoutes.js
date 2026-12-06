@@ -5970,6 +5970,9 @@ router.post("/main-admin/verify-otp", async (req, res) => {
       await AdminOtp.deleteOne({ _id: otpRecord._id });
       return res.status(429).json({
         success: false,
+        remainingAttempts: 0,
+        maxAttempts: 5,
+        locked: true,
         message: "Too many failed attempts. Security session locked. Please re-enter your password.",
       });
     }
@@ -5977,9 +5980,12 @@ router.post("/main-admin/verify-otp", async (req, res) => {
     if (otpRecord.otp !== otp.trim()) {
       otpRecord.attempts += 1;
       await otpRecord.save();
+      const remainingAttempts = Math.max(0, 5 - otpRecord.attempts);
       return res.status(400).json({
         success: false,
-        message: `Invalid OTP code. ${5 - otpRecord.attempts} attempts remaining.`,
+        remainingAttempts,
+        maxAttempts: 5,
+        message: `Invalid OTP code. ${remainingAttempts} attempts remaining.`,
       });
     }
 
