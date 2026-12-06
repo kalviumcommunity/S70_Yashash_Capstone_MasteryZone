@@ -33,6 +33,7 @@ const {
   getJudge0Config,
   bundleMultiFileProject,
   executeViaJudge0,
+  executeCode,
   JAVAC_BIN,
   JAVA_BIN,
   PYTHON_BIN,
@@ -109,60 +110,29 @@ async function prepareMultiFileSandbox(project, files) {
   }
 
   const j0Config = getJudge0Config();
-  if (j0Config.configured) {
-    if (!j0Config.valid) {
-      return {
-        ok: false,
-        isUnavailable: true,
-        compileError: j0Config.error,
-        cleanup: () => {},
-      };
-    }
-
+  if (j0Config.configured || isProductionExecutionRestricted() || isPublicUntrustedEnvironment() || !isLocalExecutionPermitted()) {
     const bundledCode = bundleMultiFileProject(lang, files);
     return {
       ok: true,
-      engine: "Judge0",
+      engine: j0Config.configured ? "Judge0/RemoteSandbox" : "RemoteSandbox",
       runInput: async (stdin) => {
         try {
-          const res = await executeViaJudge0(lang, bundledCode, stdin || "", 5000, {
+          const res = await executeCode(lang, bundledCode, stdin || "", 10000, files, {
             rawCode: true,
             isProject: true,
           });
           return res;
-        } catch (j0Err) {
-          if (isPublicUntrustedEnvironment() || !isLocalExecutionPermitted() || (j0Err && j0Err.isConfigError)) {
-            return {
-              output: "",
-              error:
-                j0Err && j0Err.isConfigError
-                  ? j0Err.message
-                  : "Isolated execution sandbox (Judge0) is temporarily unavailable. Please retry shortly.",
-              duration: 0,
-              exitCode: 1,
-              isUnavailable: true,
-              engine: "Judge0",
-            };
-          }
+        } catch (execErr) {
           return {
             output: "",
-            error: `Judge0 execution error: ${j0Err.message}`,
+            error: execErr?.message || "Project execution sandbox is temporarily unavailable. Please retry shortly.",
             duration: 0,
             exitCode: 1,
             isUnavailable: true,
-            engine: "Judge0",
+            engine: "RemoteSandbox",
           };
         }
       },
-      cleanup: () => {},
-    };
-  }
-
-  if (isProductionExecutionRestricted() || isPublicUntrustedEnvironment() || !isLocalExecutionPermitted()) {
-    return {
-      ok: false,
-      isUnavailable: true,
-      compileError: "Production execution requires a configured isolated execution environment (Judge0). Local fallback is disabled.",
       cleanup: () => {},
     };
   }

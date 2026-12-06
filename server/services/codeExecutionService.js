@@ -2231,6 +2231,24 @@ async function executeCode(paramsOrLang, maybeCode, maybeStdin = "", maybeTimeou
     }
   }
 
+  // Fallback to remote isolated sandboxes (Paiza / Wandbox / Piston) when Judge0 is not configured
+  if (!j0Config.configured) {
+    try {
+      const remoteRes = await executeViaRemoteFallback(lang, code, stdin, timeoutMs, {
+        ...options,
+        files: Array.isArray(files) && files.length > 0 ? files : options?.files,
+      });
+      if (remoteRes) {
+        return {
+          ...remoteRes,
+          duration: remoteRes.duration || Date.now() - startTime,
+        };
+      }
+    } catch (remoteErr) {
+      console.warn("Remote sandbox fallback notice:", remoteErr?.message);
+    }
+  }
+
   // Fail-closed check if local execution restricted
   if (isPublicUntrustedEnvironment() || !isLocalExecutionPermitted()) {
     return {
@@ -2604,6 +2622,49 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
           isUnavailable: true,
         }));
       }
+    }
+  }
+
+  if (!j0Config.configured) {
+    try {
+      const fbResults = await Promise.all(
+        testCases.map((tc) =>
+          executeViaRemoteFallback(lang, code, tc.stdin ?? tc.input ?? "", timeoutMs, options).catch((e) => ({
+            output: "",
+            error: e?.message || "Remote sandbox execution error",
+            exitCode: 1,
+            isUnavailable: true,
+          }))
+        )
+      );
+      if (fbResults.some((r) => r && !r.isUnavailable)) {
+        const results = fbResults.map((res, idx) => {
+          const tc = testCases[idx];
+          const expected = String(tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected || "")).trim();
+          const actualClean = (res?.output || "").trim();
+          const passed =
+            res &&
+            res.exitCode === 0 &&
+            !res.error &&
+            !res.isTimeout &&
+            !res.isCompileError &&
+            !res.isRuntimeError &&
+            validateTestCaseOutput(actualClean, expected);
+          return {
+            passed,
+            actual: actualClean,
+            expected,
+            error: passed ? null : (res?.error || (actualClean ? "Output mismatch" : "No output")),
+            duration: res?.duration || 0,
+            isTimeout: Boolean(res?.isTimeout),
+            isCompileError: Boolean(res?.isCompileError),
+            isRuntimeError: Boolean(res?.isRuntimeError),
+          };
+        });
+        return results;
+      }
+    } catch (fbErr) {
+      console.warn("Batch remote fallback notice:", fbErr?.message);
     }
   }
 
