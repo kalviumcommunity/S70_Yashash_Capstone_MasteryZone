@@ -1874,16 +1874,11 @@ export default function CertificationExamWorkspace({
     isRecoveryModalOpenRef.current = false;
     immunityUntilRef.current = Date.now() + 60000;
     try {
-      // Stop recording quickly (max 1.5s wait) and immediately turn off camera, mic, screen share, and fullscreen
+      // Stop recording immediately and upload in the background so report finalization is never delayed
       if (recorderRef.current && recorderRef.current.isRecording) {
-        try {
-          await Promise.race([
-            recorderRef.current.stopAndUpload(),
-            new Promise((resolve) => setTimeout(resolve, 1500)),
-          ]);
-        } catch (recErr) {
+        void recorderRef.current.stopAndUpload().catch((recErr) => {
           console.warn("Recording upload warning during submit:", recErr);
-        }
+        });
       }
       stopAllProctoringMedia();
 
@@ -2122,8 +2117,17 @@ export default function CertificationExamWorkspace({
         onCompleted(data);
       }
 
-      // Navigate automatically to the generated examination report only after successful finalization
-      navigate(targetReportUrl, { replace: true });
+      // Navigate immediately to the generated examination report with cached payload for 0ms render
+      let cachedReportForNav = null;
+      try {
+        const uKey = currentUserId && currentUserId !== "guest" ? currentUserId : "guest";
+        const arr = JSON.parse((uKey !== "guest" ? localStorage.getItem(`mz_${uKey}_assessment_reports`) : sessionStorage.getItem("mz_guest_assessment_reports")) || "[]");
+        cachedReportForNav = arr.find((r) => r.sessionId === attemptId || r.attemptId === attemptId) || null;
+      } catch {}
+      navigate(targetReportUrl, {
+        replace: true,
+        state: { report: data.report || cachedReportForNav },
+      });
     } catch (err) {
       // Preserve saved work and allow the candidate to retry submission
       isSubmittedRef.current = false;

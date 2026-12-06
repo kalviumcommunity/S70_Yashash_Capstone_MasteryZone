@@ -7,6 +7,7 @@ import MasteryZoneGlobalLoader from "./MasteryZoneGlobalLoader";
 import EvaluatingResultsLoader from "./EvaluatingResultsLoader";
 import ThemeToggle from "./ThemeToggle.jsx";
 import { captureVideoSnapshot } from "../utils/proctoringRecorder";
+import { deduplicatedFetch } from "../utils/apiClient";
 import "./proctoredAssessment.css";
 
 // Functional icons from react-icons/lu
@@ -71,8 +72,9 @@ export default function ProctoredAssessmentWorkspace({
 
     const token = localStorage.getItem("token");
     setLoadingModule(true);
-    fetch(`${API_BASE}/api/coding/curriculum/${tId}/${mIdx}`, {
+    deduplicatedFetch(`${API_BASE}/api/coding/curriculum/${tId}/${mIdx}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+      cacheTtlMs: 30000,
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -640,13 +642,13 @@ export default function ProctoredAssessmentWorkspace({
       lastResumeTimeRef.current = Date.now();
       immunityUntilRef.current = Date.now() + 1500;
 
-      // Request true browser fullscreen so no background page is visible
+      // Request true browser fullscreen non-blockingly so exam opens immediately
       try {
         if (!document.fullscreenElement && !document.webkitFullscreenElement) {
           if (document.documentElement.requestFullscreen) {
-            await document.documentElement.requestFullscreen().catch(() => {});
+            document.documentElement.requestFullscreen().catch(() => {});
           } else if (document.documentElement.webkitRequestFullscreen) {
-            await document.documentElement.webkitRequestFullscreen().catch(() => {});
+            document.documentElement.webkitRequestFullscreen().catch(() => {});
           }
         }
       } catch { /* fullscreen may be denied on some browsers */ }
@@ -975,7 +977,10 @@ export default function ProctoredAssessmentWorkspace({
       });
       setEvaluatingState("report_ready");
       if (resolvedSessionId) {
-        navigate(`/assessment-report/${resolvedSessionId}`, { replace: true });
+        navigate(`/assessment-report/${resolvedSessionId}`, {
+          replace: true,
+          state: { report: data.report || localRecord },
+        });
       }
     } catch (err) {
       console.error("Exam submission evaluation error:", err);

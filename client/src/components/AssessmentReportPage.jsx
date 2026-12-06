@@ -107,8 +107,28 @@ export default function AssessmentReportPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Instant 0ms load if report was passed directly via navigation state
-  const initialPassedReport = location.state?.report || location.state?.reportData || null;
+  // Instant 0ms load if report was passed directly via navigation state OR found in local cache
+  const initialPassedReport = React.useMemo(() => {
+    const stateReport = location.state?.report || location.state?.reportData || null;
+    if (stateReport) return stateReport;
+    try {
+      const rawId = (sessionId || "").trim();
+      if (!rawId) return null;
+      const rawUser = localStorage.getItem("user");
+      const uObj = rawUser ? JSON.parse(rawUser) : null;
+      const uId = uObj ? (uObj._id || uObj.id || uObj.userId || "") : "";
+      const keys = uId ? [`mz_${uId}_assessment_reports`, "mz_guest_assessment_reports"] : ["mz_guest_assessment_reports"];
+      for (const k of keys) {
+        const listStr = k.includes("guest") ? (sessionStorage.getItem(k) || localStorage.getItem(k)) : localStorage.getItem(k);
+        if (!listStr) continue;
+        const list = JSON.parse(listStr);
+        if (!Array.isArray(list)) continue;
+        const matched = list.find((r) => r && (r.sessionId === rawId || r.attemptId === rawId || String(r.id) === rawId || `attempt_${r.attemptId}` === rawId));
+        if (matched) return formatLocalReport(matched, uObj, rawId);
+      }
+    } catch {}
+    return null;
+  }, [sessionId, location.state]);
   const [report, setReport] = useState(initialPassedReport);
   const [loading, setLoading] = useState(!initialPassedReport);
   const [error, setError] = useState(null);

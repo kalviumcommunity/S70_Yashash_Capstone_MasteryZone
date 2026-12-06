@@ -1793,13 +1793,13 @@ export default function MasteryZoneCompilerWorkspace({
       }
     }, 60);
 
-    // Enter full-screen mode if not already active
+    // Enter full-screen mode non-blockingly so workspace renders instantly
     if (!document.fullscreenElement && !document.webkitFullscreenElement) {
       try {
         if (document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
+          document.documentElement.requestFullscreen().catch(() => {});
         } else if (document.documentElement.webkitRequestFullscreen) {
-          await document.documentElement.webkitRequestFullscreen();
+          document.documentElement.webkitRequestFullscreen().catch(() => {});
         }
       } catch {}
     }
@@ -3121,9 +3121,9 @@ export default function MasteryZoneCompilerWorkspace({
         console.warn("Could not save report to localStorage:", e);
       }
 
-      // Finalize and upload genuine proctoring recording before closing streams
+      // Finalize and upload proctoring recording in the background without blocking submission or redirect
       if (procRecorderRef.current) {
-        await procRecorderRef.current.stopAndUpload().catch(() => {});
+        void procRecorderRef.current.stopAndUpload().catch(() => {});
       }
 
       // Record in ProctoredCodingSession database and await completion so report is immediately ready
@@ -3380,9 +3380,7 @@ export default function MasteryZoneCompilerWorkspace({
         autoNavigate={true}
         onViewReport={() => {
           setIsNavigatingToReport(true);
-          setTimeout(() => {
-            navigate(`/assessment-report/${reportSid}`, { replace: true });
-          }, 700);
+          navigate(`/assessment-report/${reportSid}`, { replace: true });
         }}
         onRetake={() => {
           cleanupAllMediaAndProctoring();
@@ -5336,9 +5334,7 @@ export default function MasteryZoneCompilerWorkspace({
                 `sub_${(questionId || problemData?.id || "assignment").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 
               setIsNavigatingToReport(true);
-              setTimeout(() => {
-                navigate(`/assessment-report/${sid}`, { replace: true });
-              }, 700);
+              navigate(`/assessment-report/${sid}`, { replace: true });
             }}
           >
             <LuAward size={18} />
@@ -5771,9 +5767,7 @@ export default function MasteryZoneCompilerWorkspace({
                 onClick={() => {
                   const sid = proctoredSessionId || routeSessionId;
                   setIsNavigatingToReport(true);
-                  setTimeout(() => {
-                    navigate(`/assessment-report/${sid}`, { replace: true });
-                  }, 700);
+                  navigate(`/assessment-report/${sid}`, { replace: true });
                 }}
               >
                 <LuAward size={18} />
@@ -5816,9 +5810,7 @@ export default function MasteryZoneCompilerWorkspace({
                 className="mz-proc-btn-report"
                 onClick={() => {
                   setIsNavigatingToReport(true);
-                  setTimeout(() => {
-                    navigate(submissionSuccessData.reportUrl, { replace: true });
-                  }, 700);
+                  navigate(submissionSuccessData.reportUrl, { replace: true });
                 }}
               >
                 <LuAward size={18} />

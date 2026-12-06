@@ -29,7 +29,7 @@ export default function AssessmentSubmissionFlow({
   onRetake = null,
   onReturn = null,
   autoNavigate = false,
-  autoNavigateDelay = 3,
+  autoNavigateDelay = 0,
 }) {
   const navigate = useNavigate();
   const [isNavigating, setIsNavigating] = useState(false);
@@ -64,13 +64,11 @@ export default function AssessmentSubmissionFlow({
   const handleNavigateToReport = () => {
     if (isNavigating) return;
     setIsNavigating(true);
-    setTimeout(() => {
-      if (typeof onViewReport === "function") {
-        onViewReport();
-      } else {
-        navigate(targetReportUrl, { replace: true });
-      }
-    }, 700);
+    if (typeof onViewReport === "function") {
+      onViewReport();
+    } else {
+      navigate(targetReportUrl, { replace: true });
+    }
   };
 
   // Optional auto-redirect countdown to smooth out workflow from submit to report
