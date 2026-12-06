@@ -790,7 +790,7 @@
   width: 40%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #2563eb, #38bdf8, #4f46e5);
+  background: linear-gradient(90deg, #2563eb 0%, #8b5cf6 50%, #ef4444 100%);
   animation: mzTcSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
