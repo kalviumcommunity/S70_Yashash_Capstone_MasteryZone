@@ -1412,6 +1412,113 @@ function normalizeCodeForRemoteSandbox(lang, code, options = {}) {
   return normalizedCode;
 }
 
+const PAIZA_LANGUAGE_MAP = {
+  python: "python3",
+  py: "python3",
+  python3: "python3",
+  javascript: "javascript",
+  js: "javascript",
+  node: "javascript",
+  typescript: "typescript",
+  ts: "typescript",
+  cpp: "cpp",
+  "c++": "cpp",
+  c: "c",
+  java: "java",
+  go: "go",
+  rust: "rust",
+  ruby: "ruby",
+  php: "php",
+};
+
+async function executeViaPaiza(lang, code, stdin = "", timeoutMs = 5000, options = {}) {
+  const normLang = String(lang || "").toLowerCase().trim();
+  const paizaLang = PAIZA_LANGUAGE_MAP[normLang];
+  if (!paizaLang) return null;
+
+  const startTime = Date.now();
+  const normalizedCode = normalizeCodeForRemoteSandbox(normLang, code, options);
+  const apiKey = process.env.PAIZA_API_KEY || "guest";
+  const baseUrl = process.env.PAIZA_API_URL || "https://api.paiza.io";
+
+  const createPayload = JSON.stringify({
+    source_code: String(normalizedCode || ""),
+    language: paizaLang,
+    input: String(stdin || ""),
+    api_key: apiKey,
+    longpoll: true,
+    longpoll_timeout: Math.min(Math.max(Math.ceil(timeoutMs / 1000) + 3, 5), 10),
+  });
+
+  const createUrl = new URL("/runners/create", baseUrl);
+  let det = await judge0HttpRequest(
+    createUrl,
+    "POST",
+    { "Content-Type": "application/json", Accept: "application/json" },
+    createPayload,
+    Math.max(timeoutMs + 6000, 11000)
+  );
+
+  if (!det || !det.id) {
+    throw new Error("Paiza sandbox returned an empty response");
+  }
+
+  const deadline = Date.now() + Math.max(timeoutMs + 7000, 12000);
+  while (det.status !== "completed" && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 200));
+    const detailsUrl = new URL(
+      `/runners/get_details?id=${encodeURIComponent(det.id)}&api_key=${encodeURIComponent(apiKey)}`,
+      baseUrl
+    );
+    det = await judge0HttpRequest(
+      detailsUrl,
+      "GET",
+      { Accept: "application/json" },
+      null,
+      6000
+    );
+  }
+
+  if (!det || det.status !== "completed") {
+    throw new Error("Paiza sandbox execution timed out");
+  }
+
+  const buildFailed =
+    det.build_result === "failure" ||
+    (det.build_exit_code !== null && det.build_exit_code !== undefined && Number(det.build_exit_code) !== 0);
+
+  if (buildFailed) {
+    return {
+      output: "",
+      error: String(det.build_stderr || det.build_stdout || "Compilation error").trim(),
+      duration: Date.now() - startTime,
+      exitCode: Number(det.build_exit_code) || 1,
+      isCompileError: true,
+      engine: "Paiza.io",
+    };
+  }
+
+  const isTimeout = det.result === "timeout";
+  const stdout = String(det.stdout || "");
+  const stderr = String(det.stderr || "");
+  const exitCode =
+    det.exit_code !== null && det.exit_code !== undefined && String(det.exit_code) !== ""
+      ? Number(det.exit_code)
+      : (det.result === "success" ? 0 : 1);
+
+  return {
+    output: stdout,
+    error: isTimeout
+      ? "Time Limit Exceeded"
+      : (exitCode !== 0 ? (stderr.trim() || String(det.build_stderr || "").trim() || `Exited with code ${exitCode}`) : null),
+    duration: Date.now() - startTime,
+    exitCode: isTimeout ? 124 : exitCode,
+    isTimeout,
+    isRuntimeError: !isTimeout && exitCode !== 0,
+    engine: "Paiza.io",
+  };
+}
+
 const WANDBOX_COMPILER_MAP = {
   python: "cpython-3.15.2",
   py: "cpython-3.15.2",
@@ -1469,7 +1576,7 @@ async function executeViaWandbox(lang, code, stdin = "", timeoutMs = 5000, optio
 
   return {
     output: stdout,
-    error: exitCode !== 0 ? (stderr || compilerErr || (resp.signal ? `Terminated (${resp.signal})` : `Exited with code ${exitCode}`)) : (stderr || null),
+    error: exitCode !== 0 ? (stderr || compilerErr || (resp.signal ? `Terminated (${resp.signal})` : `Exited with code ${exitCode}`)) : null,
     duration: Date.now() - startTime,
     exitCode,
     isTimeout,
@@ -1479,6 +1586,12 @@ async function executeViaWandbox(lang, code, stdin = "", timeoutMs = 5000, optio
 }
 
 async function executeViaRemoteFallback(lang, code, stdin = "", timeoutMs = 5000, options = {}) {
+  try {
+    const pz = await executeViaPaiza(lang, code, stdin, timeoutMs, options);
+    if (pz) return pz;
+  } catch (pzErr) {
+    console.warn("Paiza remote fallback notice:", pzErr?.message);
+  }
   try {
     const wb = await executeViaWandbox(lang, code, stdin, timeoutMs, options);
     if (wb) return wb;
@@ -1565,6 +1678,17 @@ async function executeViaPiston(lang, code, stdin = "", timeoutMs = 5000, option
   };
 }
 
+let judge0BrokenUntil = 0;
+const JUDGE0_CIRCUIT_COOLDOWN_MS = 2 * 60 * 1000;
+
+function isJudge0CircuitOpen() {
+  return Date.now() < judge0BrokenUntil;
+}
+
+function tripJudge0Circuit() {
+  judge0BrokenUntil = Date.now() + JUDGE0_CIRCUIT_COOLDOWN_MS;
+}
+
 async function executeViaJudge0(lang, code, stdin = "", timeoutMs = 5000, options = {}) {
   const cfg = getJudge0Config();
   if (!cfg.configured) return null;
@@ -1572,6 +1696,10 @@ async function executeViaJudge0(lang, code, stdin = "", timeoutMs = 5000, option
     const err = new Error(cfg.error);
     err.isConfigError = true;
     throw err;
+  }
+
+  if (isJudge0CircuitOpen()) {
+    throw new Error("Judge0 circuit open; using fast remote fallback");
   }
 
   const normLang = String(lang || "").toLowerCase().trim();
@@ -1623,8 +1751,14 @@ async function executeViaJudge0(lang, code, stdin = "", timeoutMs = 5000, option
     max_file_size: 1024,
   });
 
-  const requestTimeoutMs = Math.max(timeoutMs + 4000, 7000);
-  let j0Result = await judge0HttpRequest(submitUrl, "POST", headers, bodyData, requestTimeoutMs);
+  const requestTimeoutMs = Math.min(Math.max(timeoutMs + 1500, 4500), 6000);
+  let j0Result;
+  try {
+    j0Result = await judge0HttpRequest(submitUrl, "POST", headers, bodyData, requestTimeoutMs);
+  } catch (err) {
+    tripJudge0Circuit();
+    throw err;
+  }
 
   // If Judge0 returned a queued/processing token (status 1 = In Queue, 2 = Processing, or token without status), poll until completion
   if (
@@ -2327,6 +2461,9 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
 
   if (j0Config.configured && j0Config.valid) {
     try {
+      if (isJudge0CircuitOpen()) {
+        throw new Error("Judge0 circuit open; using fast remote fallback");
+      }
       const j0Results = new Array(testCases.length).fill(null);
 
       // Run first test case to detect compilation errors immediately without firing redundant requests
@@ -2408,7 +2545,7 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
             fallbackResults[i] = { ...firstFallback };
           }
         } else if (firstFallback && testCases.length > 1) {
-          const CONCURRENCY = 3;
+          const CONCURRENCY = 5;
           for (let offset = 1; offset < testCases.length; offset += CONCURRENCY) {
             const slice = testCases.slice(offset, offset + CONCURRENCY);
             const batchRes = await Promise.all(
