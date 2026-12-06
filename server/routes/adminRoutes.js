@@ -4698,17 +4698,17 @@ router.get("/proctoring/session/:sessionId", async (req, res) => {
 });
 
 // Mark student notification as viewed
-// PATCH /api/admin/proctoring/session/:sessionId/test-cases — Admin override of individual coding test cases with instant report & cover sync
+// PATCH /api/admin/proctoring/session/:sessionId/test-cases — Admin override of coding test cases with instant sync everywhere
 router.patch("/proctoring/session/:sessionId/test-cases", async (req, res) => {
   try {
     const { sessionId } = req.params;
-    const { questionIndex = 0, testResults = [], adminNote = "" } = req.body;
+    const { questionIndex = 0, testResults = [], passedTests: bodyPassedTests, totalTests: bodyTotalTests, adminNote = "" } = req.body;
     const session = await ProctoredCodingSession.findOne({ sessionId });
     if (!session) {
       return res.status(404).json({ success: false, message: "Proctored session not found" });
     }
 
-    const sanitizedResults = Array.isArray(testResults)
+    let sanitizedResults = Array.isArray(testResults)
       ? testResults.map((tr, i) => ({
           ...tr,
           testIndex: tr.testIndex || i + 1,
@@ -4718,6 +4718,48 @@ router.patch("/proctoring/session/:sessionId/test-cases", async (req, res) => {
           error: tr.passed ? null : (tr.error || "Marked Failed by Admin"),
         }))
       : [];
+
+    // If admin increased totalTests or passedTests numerically without full array, normalize deterministically
+    const requestedTotal = Number(bodyTotalTests) > 0 ? Math.min(100, Math.round(Number(bodyTotalTests))) : sanitizedResults.length;
+    if (requestedTotal > sanitizedResults.length) {
+      for (let i = sanitizedResults.length; i < requestedTotal; i++) {
+        sanitizedResults.push({
+          testIndex: i + 1,
+          testNumber: i + 1,
+          passed: false,
+          actual: "[Failed]",
+          error: "Pending verification",
+        });
+      }
+    } else if (requestedTotal > 0 && requestedTotal < sanitizedResults.length) {
+      sanitizedResults = sanitizedResults.slice(0, requestedTotal);
+    }
+
+    if (typeof bodyPassedTests === "number" && Number.isFinite(bodyPassedTests)) {
+      const targetPassed = Math.max(0, Math.min(sanitizedResults.length, Math.round(bodyPassedTests)));
+      let currentPassed = sanitizedResults.filter((r) => r.passed).length;
+      if (targetPassed > currentPassed) {
+        let need = targetPassed - currentPassed;
+        for (let i = 0; i < sanitizedResults.length && need > 0; i++) {
+          if (!sanitizedResults[i].passed) {
+            sanitizedResults[i].passed = true;
+            sanitizedResults[i].actual = sanitizedResults[i].expected || "[Passed]";
+            sanitizedResults[i].error = null;
+            need -= 1;
+          }
+        }
+      } else if (targetPassed < currentPassed) {
+        let drop = currentPassed - targetPassed;
+        for (let i = sanitizedResults.length - 1; i >= 0 && drop > 0; i--) {
+          if (sanitizedResults[i].passed) {
+            sanitizedResults[i].passed = false;
+            sanitizedResults[i].actual = "[Failed]";
+            sanitizedResults[i].error = "Marked Failed by Admin";
+            drop -= 1;
+          }
+        }
+      }
+    }
 
     const totalTests = sanitizedResults.length || 1;
     const passedTests = sanitizedResults.filter((r) => r.passed).length;
@@ -4761,8 +4803,78 @@ router.patch("/proctoring/session/:sessionId/test-cases", async (req, res) => {
     session.adminModifiedAt = new Date();
     session.adminModifiedBy = req.user?.email || "Super Admin";
     if (adminNote) session.adminNote = adminNote;
+    session.marksHistory = session.marksHistory || [];
+    session.marksHistory.push({
+      modifiedBy: req.user?.email || "Super Admin",
+      previousScore: Number(session.score ?? 0),
+      newScore: computedScore,
+      note: adminNote || `Test cases updated to ${passedTests}/${totalTests} (${pct}%, Grade ${computedGrade})`,
+      modifiedAt: new Date(),
+    });
 
     await session.save();
+
+    // Sync linked ModuleAssessmentAttempt, CertificationAttempt, CodingProgress, and SubjectProgress in parallel
+    await Promise.all([
+      ModuleAssessmentAttempt.updateOne(
+        { sessionId: session.sessionId },
+        {
+          $set: {
+            score: computedScore,
+            marksObtained: computedScore,
+            percentage: pct,
+            passed,
+            grade: computedGrade,
+            status: passed ? "PASSED" : "FAILED",
+            passedTests,
+            totalTests,
+            adminModifiedAt: session.adminModifiedAt,
+          },
+        }
+      ).catch(() => {}),
+      CertificationAttempt.updateOne(
+        { proctoringSessionId: session.sessionId },
+        {
+          $set: {
+            score: computedScore,
+            percentage: pct,
+            passed,
+            grade: computedGrade,
+            passedTests,
+            totalTests,
+          },
+        }
+      ).catch(() => {}),
+      (async () => {
+        if (session.userId && session.trackId && session.moduleIndex !== undefined && session.moduleIndex !== null) {
+          const mKey = `${String(session.trackId).toLowerCase()}_${session.moduleIndex}`;
+          const [cp, sp] = await Promise.all([
+            CodingProgress.findOne({ userId: session.userId }),
+            SubjectProgress.findOne({ userId: session.userId, subjectKey: "coding" }),
+          ]);
+          for (const progDoc of [cp, sp]) {
+            if (!progDoc || !progDoc.moduleProgress) continue;
+            const cur = progDoc.moduleProgress.get ? progDoc.moduleProgress.get(mKey) : progDoc.moduleProgress[mKey];
+            if (cur) {
+              const updated = {
+                ...cur,
+                exercisePassed: passed || cur.exercisePassed,
+                assessmentPassed: passed || cur.assessmentPassed,
+                assessmentScore: Math.max(Number(cur.assessmentScore || 0), pct),
+                bestScore: Math.max(Number(cur.bestScore || 0), pct),
+                isCompleted: passed || cur.isCompleted,
+                status: passed ? "completed" : cur.status,
+              };
+              if (progDoc.moduleProgress.set) progDoc.moduleProgress.set(mKey, updated);
+              else progDoc.moduleProgress[mKey] = updated;
+              progDoc.markModified("moduleProgress");
+              await progDoc.save().catch(() => {});
+            }
+          }
+        }
+      })().catch(() => {}),
+    ]);
+
     clearAdminCache();
 
     const io = req.app.get("io");
@@ -4796,7 +4908,7 @@ router.patch("/proctoring/session/:sessionId/test-cases", async (req, res) => {
 
     return res.json({
       success: true,
-      message: `Updated ${passedTests}/${totalTests} test cases (${pct}%, Grade ${computedGrade}) and synced to user report.`,
+      message: `Updated ${passedTests}/${totalTests} test cases (${pct}%, Grade ${computedGrade}) and synced everywhere.`,
       ...syncPayload,
     });
   } catch (err) {

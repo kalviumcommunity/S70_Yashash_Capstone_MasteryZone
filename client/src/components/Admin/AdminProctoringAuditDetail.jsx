@@ -213,14 +213,38 @@ const AdminProctoringAuditDetail = () => {
     }
   };
 
-  const handleToggleTestCase = (qIdx, tIdx) => {
+  const ensureTestResultsList = (q, fallbackSess = session) => {
+    if (Array.isArray(q?.testResults) && q.testResults.length > 0) {
+      return q.testResults;
+    }
+    const total = Math.max(1, Number(q?.totalTests || fallbackSess?.submissionResult?.totalTests || 10));
+    const passed = Math.max(0, Math.min(total, Number(q?.passedTests ?? fallbackSess?.submissionResult?.passedTests ?? 0)));
+    return Array.from({ length: total }, (_, i) => ({
+      testIndex: i + 1,
+      testNumber: i + 1,
+      passed: i < passed,
+      actual: i < passed ? "[Passed]" : "[Failed]",
+    }));
+  };
+
+  const updateQuestionTestResults = (qIdx, updater) => {
     setData((prev) => {
-      if (!prev || !Array.isArray(prev.questions)) return prev;
-      const nextQuestions = prev.questions.map((q, qi) => {
-        if (qi !== qIdx || !Array.isArray(q.testResults)) return q;
-        const nextResults = q.testResults.map((tr, ti) =>
-          ti === tIdx ? { ...tr, passed: !tr.passed } : tr
-        );
+      if (!prev) return prev;
+      const sourceList =
+        Array.isArray(prev.questionsBreakdown) && prev.questionsBreakdown.length > 0
+          ? prev.questionsBreakdown
+          : [
+              {
+                title: prev.session?.assessmentTitle || "Proctored Assessment",
+                passedTests: prev.session?.submissionResult?.passedTests ?? 0,
+                totalTests: prev.session?.submissionResult?.totalTests || 10,
+                testResults: prev.session?.submissionResult?.testResults || [],
+              },
+            ];
+      const nextBreakdown = sourceList.map((q, qi) => {
+        if (qi !== qIdx) return q;
+        const currentList = ensureTestResultsList(q, prev.session);
+        const nextResults = updater(currentList);
         const passedCount = nextResults.filter((r) => r.passed).length;
         return {
           ...q,
@@ -229,11 +253,71 @@ const AdminProctoringAuditDetail = () => {
           totalTests: nextResults.length,
         };
       });
-      return { ...prev, questions: nextQuestions };
+      return { ...prev, questionsBreakdown: nextBreakdown };
     });
   };
 
-  const handleSaveTestCases = async (qIdx, testResults) => {
+  const handleToggleTestCase = (qIdx, tIdx) => {
+    updateQuestionTestResults(qIdx, (list) =>
+      list.map((tr, ti) => (ti === tIdx ? { ...tr, passed: !tr.passed } : tr))
+    );
+  };
+
+  const handleSetPassedCount = (qIdx, targetPassed) => {
+    updateQuestionTestResults(qIdx, (list) => {
+      const clamped = Math.max(0, Math.min(list.length, Math.round(Number(targetPassed) || 0)));
+      const next = list.map((tr) => ({ ...tr }));
+      let currentPassed = next.filter((r) => r.passed).length;
+      if (clamped > currentPassed) {
+        let need = clamped - currentPassed;
+        for (let i = 0; i < next.length && need > 0; i++) {
+          if (!next[i].passed) {
+            next[i].passed = true;
+            next[i].actual = next[i].expected || "[Passed]";
+            next[i].error = null;
+            need -= 1;
+          }
+        }
+      } else if (clamped < currentPassed) {
+        let drop = currentPassed - clamped;
+        for (let i = next.length - 1; i >= 0 && drop > 0; i--) {
+          if (next[i].passed) {
+            next[i].passed = false;
+            next[i].actual = "[Failed]";
+            next[i].error = "Marked Failed by Admin";
+            drop -= 1;
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSetTotalTests = (qIdx, targetTotal) => {
+    updateQuestionTestResults(qIdx, (list) => {
+      const clampedTotal = Math.max(1, Math.min(100, Math.round(Number(targetTotal) || 1)));
+      if (clampedTotal === list.length) return list;
+      if (clampedTotal > list.length) {
+        const extra = Array.from({ length: clampedTotal - list.length }, (_, k) => ({
+          testIndex: list.length + k + 1,
+          testNumber: list.length + k + 1,
+          passed: true,
+          actual: "[Passed]",
+          error: null,
+        }));
+        return [...list, ...extra];
+      }
+      return list.slice(0, clampedTotal);
+    });
+  };
+
+  const handleSaveTestCases = async (qIdx, rawResults) => {
+    const testResults = ensureTestResultsList(
+      { testResults: rawResults },
+      session
+    );
+    const passedTests = testResults.filter((r) => r.passed).length;
+    const totalTests = testResults.length;
     setSavingTests(true);
     try {
       const token = localStorage.getItem("token");
@@ -243,13 +327,19 @@ const AdminProctoringAuditDetail = () => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ questionIndex: qIdx, testResults }),
+        body: JSON.stringify({
+          questionIndex: qIdx,
+          testResults,
+          passedTests,
+          totalTests,
+          adminNote: adminComment.trim(),
+        }),
       });
       const json = await res.json();
       if (json.success) {
         setEditableScore(json.newScore ?? editableScore);
         setEditableStatus(json.newStatus ?? editableStatus);
-        toast.success(json.message || "Test cases updated & synced to user report!");
+        toast.success(json.message || "Test cases updated & synced everywhere!");
         fetchSessionDetails();
       } else {
         toast.error(json.message || "Failed to save test case updates");
@@ -259,6 +349,134 @@ const AdminProctoringAuditDetail = () => {
     } finally {
       setSavingTests(false);
     }
+  };
+
+  const renderTestCaseEditor = (q, qIdx, { showHeaderTitle = false } = {}) => {
+    const list = ensureTestResultsList(q, session);
+    const passedCnt = list.filter((r) => r.passed).length;
+    const pctPreview = Math.round((passedCnt / (list.length || 1)) * 100);
+    const marksPreview = Math.round((pctPreview / 100) * maxScore);
+    const gradePreview =
+      pctPreview >= 90 ? "A+" : pctPreview >= 80 ? "A" : pctPreview >= 70 ? "B" : pctPreview >= 60 ? "C" : "F";
+
+    return (
+      <div
+        key={qIdx}
+        style={{
+          marginTop: showHeaderTitle ? 0 : 14,
+          padding: 16,
+          borderRadius: 10,
+          background: "var(--mz-surface-subtle)",
+          border: "1px solid var(--mz-border)",
+          marginBottom: showHeaderTitle && qIdx < questionsBreakdown.length - 1 ? 14 : 0,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 12 }}>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--mz-text-primary)" }}>
+              {showHeaderTitle
+                ? (q.title || `Question ${qIdx + 1}`)
+                : `Test Cases (${passedCnt}/${list.length} Passed • ${pctPreview}%)`}
+            </div>
+            <div style={{ fontSize: 12, color: "var(--mz-text-muted)", marginTop: 2 }}>
+              Passed: <strong>{passedCnt}/{list.length}</strong> • Score Preview:{" "}
+              <strong>{marksPreview}/{maxScore} ({pctPreview}%)</strong> • Grade:{" "}
+              <strong>{gradePreview}</strong>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <label style={{ fontSize: 12, fontWeight: 600, color: "var(--mz-text-secondary)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+              Passed:
+              <input
+                type="number"
+                min={0}
+                max={list.length}
+                value={passedCnt}
+                onChange={(e) => handleSetPassedCount(qIdx, e.target.value)}
+                style={{ width: 60, padding: "4px 6px", borderRadius: 6, border: "1px solid var(--mz-border-strong)", fontSize: 12.5, fontWeight: 700, textAlign: "center" }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => handleSetPassedCount(qIdx, passedCnt - 1)}
+              style={{ padding: "5px 9px", borderRadius: 6, border: "1px solid var(--mz-border-strong)", background: "var(--mz-surface)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+            >
+              -1
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetPassedCount(qIdx, passedCnt + 1)}
+              style={{ padding: "5px 9px", borderRadius: 6, border: "1px solid var(--mz-border-strong)", background: "var(--mz-surface)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+            >
+              +1
+            </button>
+            <label style={{ fontSize: 12, fontWeight: 600, color: "var(--mz-text-secondary)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+              Total:
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={list.length}
+                onChange={(e) => handleSetTotalTests(qIdx, e.target.value)}
+                style={{ width: 60, padding: "4px 6px", borderRadius: 6, border: "1px solid var(--mz-border-strong)", fontSize: 12.5, fontWeight: 700, textAlign: "center" }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => handleSetPassedCount(qIdx, list.length)}
+              style={{ padding: "5px 10px", borderRadius: 6, border: "1px solid var(--mz-indigo-border)", background: "var(--mz-indigo-border)", color: "#4338ca", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+            >
+              Pass All
+            </button>
+            <button
+              type="button"
+              disabled={savingTests}
+              onClick={() => handleSaveTestCases(qIdx, list)}
+              style={{
+                padding: "6px 14px",
+                borderRadius: 7,
+                border: "none",
+                background: "#4f46e5",
+                color: "#ffffff",
+                fontSize: 12.5,
+                fontWeight: 700,
+                cursor: savingTests ? "wait" : "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <LuSave size={13} />
+              <span>{savingTests ? "Syncing..." : "Save & Sync Test Cases"}</span>
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {list.map((tr, tIdx) => (
+            <button
+              key={tIdx}
+              type="button"
+              onClick={() => handleToggleTestCase(qIdx, tIdx)}
+              title="Click to toggle Pass / Fail"
+              style={{
+                padding: "5px 11px",
+                borderRadius: 6,
+                fontSize: 11.5,
+                fontWeight: 700,
+                border: `1px solid ${tr.passed ? "#86efac" : "#fca5a5"}`,
+                background: tr.passed ? "var(--mz-green-bg)" : "var(--mz-red-bg)",
+                color: tr.passed ? "#059669" : "#dc2626",
+                cursor: "pointer",
+              }}
+            >
+              Case {tIdx + 1}: {tr.passed ? "Passed" : "Failed"}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
   };
 
   const buildVideoSrc = (url) => {
@@ -1202,58 +1420,7 @@ const AdminProctoringAuditDetail = () => {
                   </div>
                 )}
 
-                {Array.isArray(q.testResults) && q.testResults.length > 0 && (
-                  <div style={{ marginTop: 14 }}>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--mz-text-secondary)" }}>
-                        Test Cases ({q.testResults.filter((r) => r.passed).length}/{q.testResults.length} Passed) — Click any case to toggle Pass/Fail
-                      </span>
-                      <button
-                        type="button"
-                        disabled={savingTests}
-                        onClick={() => handleSaveTestCases(idx, q.testResults)}
-                        style={{
-                          padding: "6px 14px",
-                          borderRadius: 7,
-                          border: "none",
-                          background: "#2563eb",
-                          color: "#ffffff",
-                          fontSize: 12,
-                          fontWeight: 700,
-                          cursor: savingTests ? "wait" : "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
-                        <LuSave size={13} />
-                        <span>{savingTests ? "Syncing..." : "Save Test Case Updates"}</span>
-                      </button>
-                    </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                      {q.testResults.map((tr, tIdx) => (
-                        <button
-                          key={tIdx}
-                          type="button"
-                          onClick={() => handleToggleTestCase(idx, tIdx)}
-                          title="Click to toggle Pass / Fail"
-                          style={{
-                            padding: "5px 11px",
-                            borderRadius: 6,
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            border: `1px solid ${tr.passed ? "#86efac" : "#fca5a5"}`,
-                            background: tr.passed ? "var(--mz-green-bg)" : "var(--mz-red-bg)",
-                            color: tr.passed ? "#059669" : "#dc2626",
-                            cursor: "pointer",
-                          }}
-                        >
-                          Case {tIdx + 1}: {tr.passed ? "Passed" : "Failed"}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                {renderTestCaseEditor(q, idx)}
               </div>
             ))
           )}
@@ -1390,6 +1557,27 @@ const AdminProctoringAuditDetail = () => {
                 <span>{savingMarks ? "Saving & Notifying..." : "Save Marks & Dispatch Notification"}</span>
               </button>
             </div>
+          </div>
+
+          {/* Test Cases Editor Card (Synced Everywhere) */}
+          <div className="mz-admin-card" style={{ padding: 24 }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: 16, fontWeight: 800, color: "var(--mz-text-primary)" }}>
+              Test Cases Editor
+            </h3>
+            <p style={{ margin: "0 0 18px", fontSize: 13, color: "var(--mz-text-muted)" }}>
+              Edit passed/total test cases or toggle individual cases. Increasing the passed count automatically marks extra cases as Passed and syncs across the student report, cover page, and admin records.
+            </p>
+            {(questionsBreakdown.length > 0
+              ? questionsBreakdown
+              : [
+                  {
+                    title: session?.assessmentTitle || "Proctored Assessment",
+                    passedTests: session?.submissionResult?.passedTests ?? 0,
+                    totalTests: session?.submissionResult?.totalTests || 10,
+                    testResults: session?.submissionResult?.testResults || [],
+                  },
+                ]
+            ).map((q, qIdx) => renderTestCaseEditor(q, qIdx, { showHeaderTitle: true }))}
           </div>
 
           {/* Multi-Channel Notification Read Tracker Card */}
