@@ -175,21 +175,27 @@ const AdminProctoring = () => {
 
   const sessions = useMemo(() => {
     const list = data?.sessions || [];
-    return list.filter((s) => {
-      const matchSearch =
-        !searchTerm.trim() ||
-        s.candidateDetails?.fullName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.candidateDetails?.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.assessmentTitle?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.sessionId?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        getAssessmentTicketId(s.sessionId).toLowerCase().includes(searchTerm.toLowerCase());
+    return list
+      .filter((s) => {
+        const matchSearch =
+          !searchTerm.trim() ||
+          s.candidateDetails?.fullName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          s.candidateDetails?.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          s.assessmentTitle?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          s.sessionId?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          getAssessmentTicketId(s.sessionId).toLowerCase().includes(searchTerm.toLowerCase());
 
-      if (!matchSearch) return false;
+        if (!matchSearch) return false;
 
-      if (statusFilter === "all") return true;
-      if (statusFilter === "violations") return (s.violationsCount || 0) > 0;
-      return s.status?.toLowerCase() === statusFilter.toLowerCase();
-    });
+        if (statusFilter === "all") return true;
+        if (statusFilter === "violations") return (s.violationsCount || 0) > 0;
+        return s.status?.toLowerCase() === statusFilter.toLowerCase();
+      })
+      .sort(
+        (a, b) =>
+          (Date.parse(b.submittedAt || b.updatedAt || b.createdAt || b.serverStartTime) || 0) -
+          (Date.parse(a.submittedAt || a.updatedAt || a.createdAt || a.serverStartTime) || 0)
+      );
   }, [data?.sessions, searchTerm, statusFilter]);
 
   const handleOpenAudit = (sessionId) => {

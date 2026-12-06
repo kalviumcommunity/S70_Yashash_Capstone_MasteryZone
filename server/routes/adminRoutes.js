@@ -3815,7 +3815,7 @@ router.get("/assessments", async (req, res) => {
       });
 
       allAssessments = [...formattedCerts, ...formattedProctored, ...formattedMcqs, ...formattedCoding, ...formattedProjects].sort(
-        (a, b) => new Date(b.date) - new Date(a.date)
+        (a, b) => (Date.parse(b.date || b.submittedAt || b.createdAt) || 0) - (Date.parse(a.date || a.submittedAt || a.createdAt) || 0)
       );
 
       const totalCount = allAssessments.length;
@@ -3983,8 +3983,8 @@ router.get("/proctoring", async (req, res) => {
       getCachedGenuineUsers(),
       ProctoredCodingSession.countDocuments(query),
       ProctoredCodingSession.find(query)
-        .select("_id sessionId userId assessmentTitle questionId status durationSeconds score maxScore submissionResult violationsCount deviceInfo violationFlags recordingUrl recordingStatus submittedAt createdAt serverStartTime candidateDetails")
-        .sort({ createdAt: -1 })
+        .select("_id sessionId userId assessmentTitle questionId status durationSeconds score maxScore submissionResult violationsCount deviceInfo violationFlags recordingUrl recordingStatus submittedAt updatedAt createdAt serverStartTime candidateDetails")
+        .sort({ submittedAt: -1, updatedAt: -1, createdAt: -1 })
         .skip(skip)
         .limit(limitNum)
         .lean(),
@@ -4696,7 +4696,7 @@ router.get("/reports", async (req, res) => {
             ticketId: r.ticketId || require("../utils/ticketId").getAssessmentTicketId(sid),
           };
         })
-        .sort((a, b) => new Date(b.date) - new Date(a.date));
+        .sort((a, b) => (Date.parse(b.date || b.submittedAt || b.createdAt) || 0) - (Date.parse(a.date || a.submittedAt || a.createdAt) || 0));
 
       setAdminCache(cacheKey, {
         allReports,
