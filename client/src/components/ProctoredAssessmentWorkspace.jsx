@@ -1047,7 +1047,7 @@ export default function ProctoredAssessmentWorkspace({
       if (window.opener) {
         window.close();
       } else {
-        navigate("/coding", { replace: true });
+        navigate("/coding?tab=learning_path&section=modules", { replace: true, state: { tab: "learning_path", scrollToModules: true } });
       }
     }
   };
@@ -1224,7 +1224,7 @@ export default function ProctoredAssessmentWorkspace({
                           onClick={() => {
                             cleanUpMediaStreams();
                             if (onClose) onClose();
-                            else navigate("/coding", { replace: true });
+                            else navigate("/coding?tab=learning_path&section=modules", { replace: true, state: { tab: "learning_path", scrollToModules: true } });
                           }}
                         >
                           Exit Assessment & Return to Challenges

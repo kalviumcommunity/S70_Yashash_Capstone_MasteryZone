@@ -395,13 +395,26 @@ export default function Coding() {
   // Synchronize active tab whenever URL search params or router state changes
   useEffect(() => {
     const tabParam = searchParams.get("tab") || location.state?.tab;
-    if (tabParam) {
-      const normalized = normalizeTabName(tabParam);
+    const shouldScrollModules =
+      searchParams.get("section") === "modules" ||
+      searchParams.get("focus") === "modules" ||
+      Boolean(location.state?.scrollToModules);
+    if (tabParam || shouldScrollModules) {
+      const normalized = normalizeTabName(tabParam || "learning_path");
       setActiveTab(normalized);
       try {
         sessionStorage.setItem("mz_coding_active_tab", normalized);
       } catch {}
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (shouldScrollModules && normalized === "learning_path") {
+        setTimeout(() => {
+          const el = document.getElementById("mz-c-modules-section");
+          if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }, 80);
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     }
     const trackParam = normalizeTrackId(searchParams.get("track") || location.state?.track);
     if (trackParam) {
@@ -2747,7 +2760,7 @@ export default function Coding() {
                 </div>
 
                 {/* Modules Roadmap List with 3-Step Interactive Progression */}
-                <div className="mz-c-timeline" style={{ marginTop: "20px" }}>
+                <div id="mz-c-modules-section" className="mz-c-timeline" style={{ marginTop: "20px" }}>
                   {loadingCurriculum && (!displayModules || displayModules.length === 0) ? (
                     <div style={{ padding: "40px 20px", textAlign: "center", color: "#64748b" }}>
                       <p>Loading curriculum modules...</p>

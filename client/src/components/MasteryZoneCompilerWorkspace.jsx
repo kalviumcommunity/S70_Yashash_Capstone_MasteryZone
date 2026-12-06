@@ -5825,7 +5825,7 @@ export default function MasteryZoneCompilerWorkspace({
                   if (onClose) {
                     onClose();
                   } else {
-                    navigate("/coding", { replace: true });
+                    navigate("/coding?tab=learning_path&section=modules", { replace: true, state: { tab: "learning_path", scrollToModules: true } });
                   }
                 }}
               >

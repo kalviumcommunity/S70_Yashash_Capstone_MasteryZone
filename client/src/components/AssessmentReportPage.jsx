@@ -805,7 +805,10 @@ function formatLocalReport(matched, uObj, rawId) {
           <p style={{ color: "var(--mz-text-muted, #64748b)", fontSize: "0.9rem", marginBottom: 24 }}>
             {error || "This assessment session does not exist or could not be found."}
           </p>
-          <button className="mz-report-btn mz-report-btn-primary" onClick={() => navigate("/home")}>
+          <button
+            className="mz-report-btn mz-report-btn-primary"
+            onClick={() => navigate("/coding?tab=learning_path&section=modules", { state: { tab: "learning_path", scrollToModules: true } })}
+          >
             <Home size={16} /> Back to Home
           </button>
         </div>
@@ -1127,7 +1130,16 @@ function formatLocalReport(matched, uObj, rawId) {
               <button
                 type="button"
                 className="mz-report-btn mz-report-btn-primary"
-                onClick={() => navigate("/home")}
+                onClick={() => {
+                  const subj = String(report?.subjectKey || "coding").toLowerCase();
+                  if (subj === "coding" || !subj) {
+                    navigate("/coding?tab=learning_path&section=modules", {
+                      state: { tab: "learning_path", scrollToModules: true },
+                    });
+                  } else {
+                    navigate(`/${subj}`);
+                  }
+                }}
               >
                 <Home size={15} /> Back to Home
               </button>
