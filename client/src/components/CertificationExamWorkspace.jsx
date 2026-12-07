@@ -13,6 +13,7 @@ import "./CertificationExamWorkspace.css";
 import {
   LuAward,
   LuShield,
+  LuShieldAlert,
   LuShieldCheck,
   LuClock,
   LuCheck,
