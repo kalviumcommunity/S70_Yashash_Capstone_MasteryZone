@@ -2272,16 +2272,16 @@ export default function MasteryZoneLiveMeeting({
       timestamp: new Date().toISOString(),
     };
 
-    if (socket) {
+    if (socket?.connected) {
       socket.emit("meeting_chat_message", {
         meetingId,
         text: chatInput.trim(),
         user: currentUser,
         clientMsgId: newMsg.id,
       });
+    } else {
+      setChatMessages((prev) => [...prev, newMsg]);
     }
-
-    setChatMessages((prev) => [...prev, newMsg]);
     setChatInput("");
 
     setTimeout(() => {
