@@ -1486,7 +1486,14 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
         return s && s.data?.meetingUser?.userId && String(s.data.meetingUser.userId) === targetUid;
       });
       const admittedSet = admittedUsersByMeeting.get(canonicalId) || new Set();
-      const rejectedSet = rejectedUsersByMeeting.get(canonicalId) || new Set();
+      let rejectedMap = rejectedUsersByMeeting.get(canonicalId);
+      if (rejectedMap instanceof Set) {
+        rejectedMap = new Map();
+        rejectedUsersByMeeting.set(canonicalId, rejectedMap);
+      }
+      if (!rejectedMap) {
+        rejectedMap = new Map();
+      }
       const isAdmitted = Boolean(admittedSet.has(targetUid) || isCurrentlyInRoom);
       const inviteTokenHash = inviteToken
         ? require("crypto").createHash("sha256").update(String(inviteToken)).digest("hex")
@@ -1539,12 +1546,19 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
       }
 
       if (!isHost && !isAdmin && !hasValidInvite && !isAdmitted) {
-        if (rejectedSet.has(targetUid)) {
-          socket.emit("meeting_join_rejected", {
-            meetingId: canonicalId,
-            message: "The host declined your request to join this meeting.",
-          });
-          return;
+        const rejectionEntry = rejectedMap.get(targetUid);
+        if (rejectionEntry) {
+          const isSameSocketRetry = rejectionEntry.socketId === socket.id;
+          const isWithinCooldown = Date.now() - rejectionEntry.rejectedAt < 5000;
+          if (isSameSocketRetry || isWithinCooldown) {
+            socket.emit("meeting_join_rejected", {
+              meetingId: canonicalId,
+              message: "The host declined your request to join this meeting.",
+            });
+            return;
+          }
+          // Fresh visit after cooldown: allow the user to send a new join request to the host
+          rejectedMap.delete(targetUid);
         }
 
         const knockPayload = {
@@ -1719,10 +1733,12 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
       if (pendingMap) pendingMap.delete(requestSocketId);
 
       if (reqInfo?.userId) {
-        if (!rejectedUsersByMeeting.has(canonicalId)) {
-          rejectedUsersByMeeting.set(canonicalId, new Set());
+        let rejMap = rejectedUsersByMeeting.get(canonicalId);
+        if (!(rejMap instanceof Map)) {
+          rejMap = new Map();
+          rejectedUsersByMeeting.set(canonicalId, rejMap);
         }
-        rejectedUsersByMeeting.get(canonicalId).add(reqInfo.userId);
+        rejMap.set(reqInfo.userId, { socketId: requestSocketId, rejectedAt: Date.now() });
       }
 
       const targetSocket = io.sockets.sockets.get(requestSocketId);
@@ -2120,10 +2136,12 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
             const kickedUid = targetSocket.data?.meetingUser?.userId;
             if (kickedUid) {
               admittedUsersByMeeting.get(meetingId)?.delete(kickedUid);
-              if (!rejectedUsersByMeeting.has(meetingId)) {
-                rejectedUsersByMeeting.set(meetingId, new Set());
+              let rejMap = rejectedUsersByMeeting.get(meetingId);
+              if (!(rejMap instanceof Map)) {
+                rejMap = new Map();
+                rejectedUsersByMeeting.set(meetingId, rejMap);
               }
-              rejectedUsersByMeeting.get(meetingId).add(kickedUid);
+              rejMap.set(kickedUid, { socketId: targetSocketId, rejectedAt: Date.now() });
             }
             targetSocket.leave(roomName);
             targetSocket.data.meetingId = null;

@@ -1271,6 +1271,9 @@ export default function MasteryZoneLiveMeeting({
     });
 
     socket.on("meeting_join_rejected", (data) => {
+      try {
+        sessionStorage.removeItem(`mz_joined_${meetingId}`);
+      } catch {}
       setJoinApprovalStatus("rejected");
       setJoinRejectionReason(data?.message || "The host declined your request to join this meeting.");
       stopAllMediaHardware();
