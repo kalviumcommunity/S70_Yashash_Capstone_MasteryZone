@@ -11,6 +11,7 @@ import { getSearchShortcutLabel, matchesSpotlightShortcut } from "../utils/osSho
 import { getRecordingStreamUrl } from "../utils/recordingMedia.js";
 import { performGlobalLogout } from "../utils/sessionAuth.js";
 import { deduplicatedFetch } from "../utils/apiClient.js";
+import { getSharedSocket, releaseSharedSocket } from "../utils/socketClient.js";
 
 const CertificationExamWorkspace = React.lazy(() => import("./CertificationExamWorkspace.jsx"));
 const RecordingVideo = React.lazy(() => import("./RecordingVideo.jsx"));
@@ -368,6 +369,60 @@ const Home = () => {
     return { attempts: [], certificates: [] };
   });
   const [isLoadingCertHistory, setIsLoadingCertHistory] = useState(false);
+
+  const currentUid = useMemo(() => {
+    try {
+      const raw = localStorage.getItem("user") || sessionStorage.getItem("user");
+      const parsed = raw ? JSON.parse(raw) : null;
+      return String(parsed?._id || parsed?.id || parsed?.userId || "guest");
+    } catch {
+      return "guest";
+    }
+  }, []);
+
+  const [navUnreadCounts, setNavUnreadCounts] = useState(() => {
+    try {
+      const raw = localStorage.getItem(`mz_${currentUid}_nav_unread`);
+      if (raw) return { reports: 0, recordings: 0, certifications: 0, ...JSON.parse(raw) };
+    } catch {}
+    return { reports: 0, recordings: 0, certifications: 0 };
+  });
+
+  const markNavTabViewed = useCallback(
+    (tabKey, currentCount) => {
+      setNavUnreadCounts((prev) => {
+        if (!prev[tabKey]) return prev;
+        const next = { ...prev, [tabKey]: 0 };
+        try {
+          localStorage.setItem(`mz_${currentUid}_nav_unread`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      if (typeof currentCount === "number") {
+        try {
+          const seenRaw = localStorage.getItem(`mz_${currentUid}_nav_seen_totals`);
+          const seen = seenRaw ? JSON.parse(seenRaw) : {};
+          seen[tabKey] = currentCount;
+          localStorage.setItem(`mz_${currentUid}_nav_seen_totals`, JSON.stringify(seen));
+        } catch {}
+      }
+    },
+    [currentUid]
+  );
+
+  const bumpNavUnread = useCallback(
+    (tabKey, delta = 1) => {
+      if (activeNavTab === tabKey || delta <= 0) return;
+      setNavUnreadCounts((prev) => {
+        const next = { ...prev, [tabKey]: (prev[tabKey] || 0) + delta };
+        try {
+          localStorage.setItem(`mz_${currentUid}_nav_unread`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [activeNavTab, currentUid]
+  );
 
   const getEarnedCertInfo = useCallback(
     (certId) => {
@@ -902,6 +957,12 @@ const Home = () => {
       fetchRecordings(true);
     } else {
       fetchCodingPlatformData();
+      // Background sync for unread sidebar badges when returning to Home dashboard
+      setTimeout(() => {
+        fetchReports(false);
+        fetchRecordings(false);
+        fetchCertHistory();
+      }, 350);
     }
   }, []);
 
@@ -919,19 +980,147 @@ const Home = () => {
 
   const prevTabRef = useRef(activeNavTab);
   useEffect(() => {
+    if (activeNavTab === "reports") {
+      markNavTabViewed("reports", reportsList.length);
+    } else if (activeNavTab === "recordings") {
+      markNavTabViewed("recordings", recordingsList.length);
+    } else if (activeNavTab === "certifications") {
+      markNavTabViewed("certifications", certHistory.certificates?.length || 0);
+    }
+  }, [activeNavTab, reportsList.length, recordingsList.length, certHistory.certificates?.length, markNavTabViewed]);
+
+  // Sync unread red notification counts when newly saved items arrive while viewing another tab
+  useEffect(() => {
+    const syncSeenDelta = (tabKey, currentLen) => {
+      if (activeNavTab === tabKey) {
+        markNavTabViewed(tabKey, currentLen);
+        return;
+      }
+      try {
+        const seenRaw = localStorage.getItem(`mz_${currentUid}_nav_seen_totals`);
+        const seen = seenRaw ? JSON.parse(seenRaw) : {};
+        if (seen[tabKey] == null) {
+          seen[tabKey] = currentLen;
+          localStorage.setItem(`mz_${currentUid}_nav_seen_totals`, JSON.stringify(seen));
+        } else if (currentLen > seen[tabKey]) {
+          const diff = currentLen - seen[tabKey];
+          seen[tabKey] = currentLen;
+          localStorage.setItem(`mz_${currentUid}_nav_seen_totals`, JSON.stringify(seen));
+          bumpNavUnread(tabKey, diff);
+        }
+      } catch {}
+    };
+
+    syncSeenDelta("reports", reportsList.length);
+  }, [reportsList.length, activeNavTab, currentUid, bumpNavUnread, markNavTabViewed]);
+
+  useEffect(() => {
+    if (activeNavTab === "recordings") {
+      markNavTabViewed("recordings", recordingsList.length);
+      return;
+    }
+    try {
+      const seenRaw = localStorage.getItem(`mz_${currentUid}_nav_seen_totals`);
+      const seen = seenRaw ? JSON.parse(seenRaw) : {};
+      if (seen.recordings == null) {
+        seen.recordings = recordingsList.length;
+        localStorage.setItem(`mz_${currentUid}_nav_seen_totals`, JSON.stringify(seen));
+      } else if (recordingsList.length > seen.recordings) {
+        const diff = recordingsList.length - seen.recordings;
+        seen.recordings = recordingsList.length;
+        localStorage.setItem(`mz_${currentUid}_nav_seen_totals`, JSON.stringify(seen));
+        bumpNavUnread("recordings", diff);
+      }
+    } catch {}
+  }, [recordingsList.length, activeNavTab, currentUid, bumpNavUnread, markNavTabViewed]);
+
+  useEffect(() => {
+    const certCount = certHistory.certificates?.length || 0;
+    if (activeNavTab === "certifications") {
+      markNavTabViewed("certifications", certCount);
+      return;
+    }
+    try {
+      const seenRaw = localStorage.getItem(`mz_${currentUid}_nav_seen_totals`);
+      const seen = seenRaw ? JSON.parse(seenRaw) : {};
+      if (seen.certifications == null) {
+        seen.certifications = certCount;
+        localStorage.setItem(`mz_${currentUid}_nav_seen_totals`, JSON.stringify(seen));
+      } else if (certCount > seen.certifications) {
+        const diff = certCount - seen.certifications;
+        seen.certifications = certCount;
+        localStorage.setItem(`mz_${currentUid}_nav_seen_totals`, JSON.stringify(seen));
+        bumpNavUnread("certifications", diff);
+      }
+    } catch {}
+  }, [certHistory.certificates?.length, activeNavTab, currentUid, bumpNavUnread, markNavTabViewed]);
+
+  // Socket.IO + Window events for instant red unread badge updates when new items are saved
+  useEffect(() => {
+    const handleCertSaved = () => {
+      bumpNavUnread("certifications", 1);
+      fetchCertHistory();
+    };
+    window.addEventListener("mz_cert_updated", handleCertSaved);
+
+    let socket = null;
+    try {
+      const socketTarget = API_BASE || window.location.origin;
+      socket = getSharedSocket(socketTarget);
+      const matchesCurrentUser = (payload) => {
+        if (!payload || !payload.userId) return true;
+        return String(payload.userId) === String(currentUid);
+      };
+      const onNewReport = (payload) => {
+        if (!matchesCurrentUser(payload)) return;
+        fetchReports(false);
+      };
+      const onNewRecording = (payload) => {
+        if (!matchesCurrentUser(payload)) return;
+        fetchRecordings(false);
+      };
+      const onNewCert = (payload) => {
+        if (!matchesCurrentUser(payload)) return;
+        fetchCertHistory();
+      };
+      socket.on("NEW_REPORT", onNewReport);
+      socket.on("NEW_SUBMISSION", onNewReport);
+      socket.on("ASSESSMENT_MARKS_UPDATED", onNewReport);
+      socket.on("NEW_RECORDING_SAVED", onNewRecording);
+      socket.on("NEW_CERTIFICATE", onNewCert);
+      return () => {
+        window.removeEventListener("mz_cert_updated", handleCertSaved);
+        socket.off("NEW_REPORT", onNewReport);
+        socket.off("NEW_SUBMISSION", onNewReport);
+        socket.off("ASSESSMENT_MARKS_UPDATED", onNewReport);
+        socket.off("NEW_RECORDING_SAVED", onNewRecording);
+        socket.off("NEW_CERTIFICATE", onNewCert);
+        releaseSharedSocket(socket);
+      };
+    } catch {
+      return () => {
+        window.removeEventListener("mz_cert_updated", handleCertSaved);
+      };
+    }
+  }, [currentUid, bumpNavUnread]);
+
+  useEffect(() => {
     if (prevTabRef.current !== activeNavTab) {
       prevTabRef.current = activeNavTab;
       if (activeNavTab === "reports") {
+        markNavTabViewed("reports", reportsList.length);
         fetchReports(reportsList.length === 0);
       } else if (activeNavTab === "recordings") {
+        markNavTabViewed("recordings", recordingsList.length);
         fetchRecordings(recordingsList.length === 0);
       } else if (activeNavTab === "certifications") {
+        markNavTabViewed("certifications", certHistory.certificates?.length || 0);
         fetchCertHistory();
       } else if (activeNavTab === "home") {
         fetchCodingPlatformData();
       }
     }
-  }, [activeNavTab, reportsList.length, recordingsList.length]);
+  }, [activeNavTab, reportsList.length, recordingsList.length, certHistory.certificates?.length, markNavTabViewed]);
 
   useEffect(() => {
     if (activeNavTab === "recordings") {
@@ -1828,6 +2017,7 @@ const Home = () => {
             type="button"
             className={`mz-sidebar-item ${activeNavTab === "reports" ? "active" : ""}`}
             onClick={() => {
+              markNavTabViewed("reports", reportsList.length);
               navigate("/reports");
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
@@ -1835,8 +2025,10 @@ const Home = () => {
           >
             <LuFileText className="mz-sidebar-item-icon" />
             <span className="mz-sidebar-item-label">Reports</span>
-            {reportsList.length > 0 && (
-              <span className="mz-sidebar-badge-count">{reportsList.length}</span>
+            {navUnreadCounts.reports > 0 && activeNavTab !== "reports" && (
+              <span className="mz-sidebar-badge-unread" data-testid="sidebar-unread-reports">
+                {navUnreadCounts.reports}
+              </span>
             )}
           </button>
 
@@ -1845,6 +2037,7 @@ const Home = () => {
             type="button"
             className={`mz-sidebar-item ${activeNavTab === "recordings" ? "active" : ""}`}
             onClick={() => {
+              markNavTabViewed("recordings", recordingsList.length);
               navigate("/recordings");
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
@@ -1853,9 +2046,9 @@ const Home = () => {
           >
             <LuVideo className="mz-sidebar-item-icon" />
             <span className="mz-sidebar-item-label">Recordings</span>
-            {recordingsList.length > 0 && (
-              <span className="mz-sidebar-badge-count" style={{ background: "#2563eb" }}>
-                {recordingsList.length}
+            {navUnreadCounts.recordings > 0 && activeNavTab !== "recordings" && (
+              <span className="mz-sidebar-badge-unread" data-testid="sidebar-unread-recordings">
+                {navUnreadCounts.recordings}
               </span>
             )}
           </button>
@@ -1865,6 +2058,7 @@ const Home = () => {
             type="button"
             className={`mz-sidebar-item ${activeNavTab === "certifications" ? "active" : ""}`}
             onClick={() => {
+              markNavTabViewed("certifications", certHistory.certificates?.length || 0);
               navigate("/certificates");
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
@@ -1873,9 +2067,9 @@ const Home = () => {
           >
             <LuAward className="mz-sidebar-item-icon" />
             <span className="mz-sidebar-item-label">Certificates</span>
-            {certHistory.certificates?.length > 0 && (
-              <span className="mz-sidebar-badge-count" style={{ background: "#7c3aed" }}>
-                {certHistory.certificates.length}
+            {navUnreadCounts.certifications > 0 && activeNavTab !== "certifications" && (
+              <span className="mz-sidebar-badge-unread" data-testid="sidebar-unread-certifications">
+                {navUnreadCounts.certifications}
               </span>
             )}
           </button>
