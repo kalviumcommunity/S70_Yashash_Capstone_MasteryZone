@@ -945,17 +945,6 @@ const Progress = () => {
 
           {/* Right Header Actions */}
           <div className="mz-p-topbar-right">
-            {/* Reset Learning Process Action */}
-            <button
-              type="button"
-              className="mz-p-btn-reset-learning"
-              onClick={() => setIsResetModalOpen(true)}
-              title="Reset learning process, modules, tests, and activity logs"
-            >
-              <LuRotateCcw size={15} />
-              <span>Reset Learning Process</span>
-            </button>
-
             {/* Quick Log Action */}
             <button
               type="button"
@@ -2239,23 +2228,6 @@ const Progress = () => {
               >
                 Open Full Profile Settings
               </button>
-              <div style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--mz-border)" }}>
-                <p style={{ fontSize: "12px", color: "var(--mz-text-muted)", margin: "0 0 8px 0" }}>
-                  Need to restart your learning paths or retake curriculum modules and tests?
-                </p>
-                <button
-                  type="button"
-                  className="mz-p-btn-reset-learning"
-                  style={{ width: "100%", justifyContent: "center" }}
-                  onClick={() => {
-                    setIsSettingsModalOpen(false);
-                    setIsResetModalOpen(true);
-                  }}
-                >
-                  <LuRotateCcw size={15} />
-                  <span>Reset Learning Process</span>
-                </button>
-              </div>
             </div>
           </div>
         </div>

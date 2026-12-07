@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
 import {
   LuX,
   LuUser,
@@ -67,6 +68,55 @@ const AdminUserDetailModal = ({
 
   // Local state for user details so edits update immediately
   const [localData, setLocalData] = useState(userDetail);
+
+  useEffect(() => {
+    setLocalData(userDetail);
+  }, [userDetail]);
+
+  useEffect(() => {
+    const uid = localData?.user?._id;
+    if (!uid) return;
+    const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+    if (!token) return;
+
+    const refreshUserDetail = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/admin/users/${uid}?fresh=1`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.data) {
+            setLocalData(json.data);
+          }
+        }
+      } catch {}
+    };
+
+    const socket = getSharedSocket();
+    const handleEvent = (payload) => {
+      if (!payload?.userId || String(payload.userId) === String(uid)) {
+        refreshUserDetail();
+      }
+    };
+
+    socket.on("LEARNING_ANALYTICS_UPDATED", handleEvent);
+    socket.on("NEW_SUBMISSION", handleEvent);
+    socket.on("ASSESSMENT_MARKS_UPDATED", handleEvent);
+    socket.on("ADMIN_USERS_UPDATED", handleEvent);
+    socket.on("live_session_update", handleEvent);
+    socket.on("live_session_ended", handleEvent);
+
+    return () => {
+      socket.off("LEARNING_ANALYTICS_UPDATED", handleEvent);
+      socket.off("NEW_SUBMISSION", handleEvent);
+      socket.off("ASSESSMENT_MARKS_UPDATED", handleEvent);
+      socket.off("ADMIN_USERS_UPDATED", handleEvent);
+      socket.off("live_session_update", handleEvent);
+      socket.off("live_session_ended", handleEvent);
+      releaseSharedSocket(socket);
+    };
+  }, [localData?.user?._id]);
 
   // Copy helper with visual feedback
   const [copiedKey, setCopiedKey] = useState(null);
@@ -959,8 +1009,18 @@ const AdminUserDetailModal = ({
                         }
                       });
                       let modTimeSecs = 0;
-                      (cp.modules || []).forEach((m) => { modTimeSecs += Number(m?.timeSpentSeconds || 0); });
-                      spList.forEach((sp) => (sp.modules || []).forEach((m) => { modTimeSecs += Number(m?.timeSpentSeconds || 0); }));
+                      (cp.modules || []).forEach((m) => { modTimeSecs += Number(m?.timeSpentSeconds || m?.studyTimeSeconds || 0); });
+                      if (cp.moduleProgress && typeof cp.moduleProgress === "object") {
+                        const mpEntries = cp.moduleProgress instanceof Map ? Array.from(cp.moduleProgress.entries()) : Object.entries(cp.moduleProgress);
+                        mpEntries.forEach(([, m]) => { modTimeSecs += Number(m?.studyTimeSeconds || m?.timeSpentSeconds || 0); });
+                      }
+                      spList.forEach((sp) => {
+                        (sp.modules || []).forEach((m) => { modTimeSecs += Number(m?.timeSpentSeconds || m?.studyTimeSeconds || 0); });
+                        if (sp.moduleProgress && typeof sp.moduleProgress === "object") {
+                          const spEntries = sp.moduleProgress instanceof Map ? Array.from(sp.moduleProgress.entries()) : Object.entries(sp.moduleProgress);
+                          spEntries.forEach(([, m]) => { modTimeSecs += Number(m?.studyTimeSeconds || m?.timeSpentSeconds || 0); });
+                        }
+                      });
                       const totalSpentSecs = Math.max(modTimeSecs, watchSecs);
                       const fmtDur = (sec) => {
                         const s = Math.max(0, Math.round(sec));

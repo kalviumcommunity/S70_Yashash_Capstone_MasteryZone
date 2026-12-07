@@ -1851,6 +1851,10 @@ router.post("/curriculum/study", authenticateToken, async (req, res) => {
     }
 
     // Real-time broadcast
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
     const io = req.app.get("io");
     if (io) {
       io.to(`user_${userId}`).emit("coding_progress_updated", {
@@ -1859,6 +1863,7 @@ router.post("/curriculum/study", authenticateToken, async (req, res) => {
         moduleIndex: idx,
         isStudied: true,
       });
+      io.emit("LEARNING_ANALYTICS_UPDATED", { userId, type: "study", trackId, moduleIndex: idx });
     }
 
     invalidateUserAll(userId);

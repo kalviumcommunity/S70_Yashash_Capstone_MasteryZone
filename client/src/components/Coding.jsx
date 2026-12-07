@@ -2720,19 +2720,7 @@ export default function Coding() {
                       <span className="mz-c-track-active-tag">
                         <span className="mz-c-track-dot" /> ACTIVE TRACK
                       </span>
-                      <span className="mz-c-track-completed-tag">
-                        {completedCount} of {totalCount} modules completed
-                      </span>
                     </div>
-                    <button
-                      type="button"
-                      className="mz-c-track-hero-reset-btn"
-                      onClick={() => setIsResetModalOpen(true)}
-                      title="Reset Learning Process (modules, tests, and assignments)"
-                    >
-                      <LuRotateCcw size={13} />
-                      <span>Reset Progress</span>
-                    </button>
                   </div>
 
                   <div className="mz-c-track-hero-body">
@@ -2746,19 +2734,6 @@ export default function Coding() {
                   </div>
 
                   <div className="mz-c-track-hero-footer">
-                    <div className="mz-c-track-hero-progress-wrap">
-                      <div className="mz-c-track-hero-progress-info">
-                        <span>Curriculum Completion</span>
-                        <span>{completionPercentage}%</span>
-                      </div>
-                      <div className="mz-c-track-hero-progress-track">
-                        <div
-                          className="mz-c-track-hero-progress-fill"
-                          style={{ width: `${completionPercentage}%` }}
-                        />
-                      </div>
-                    </div>
-
                     <button
                       type="button"
                       className="mz-c-track-hero-cta"
@@ -2824,21 +2799,6 @@ export default function Coding() {
                                     {mod.title}
                                   </h3>
                                 </div>
-                                <span
-                                  className={`mz-c-mod-status-pill ${
-                                    isComplete
-                                      ? "passed"
-                                      : isStudyDone || isCodingDone || isAssessmentDone
-                                      ? "in-progress"
-                                      : "available"
-                                  }`}
-                                >
-                                  {isComplete
-                                    ? "Completed"
-                                    : isStudyDone || isCodingDone || isAssessmentDone
-                                    ? "In Progress"
-                                    : "Available"}
-                                </span>
                               </div>
 
                               <p className="mz-c-module-desc">

@@ -811,9 +811,11 @@ router.get("/users/:id", async (req, res) => {
     }
 
     const cacheKey = `admin_user_detail_${id}_${req.query.tz || ""}`;
-    const cached = getAdminCache(cacheKey, 10000);
-    if (cached) {
-      return res.status(200).json(cached);
+    if (req.query.fresh !== "1") {
+      const cached = getAdminCache(cacheKey, 10000);
+      if (cached) {
+        return res.status(200).json(cached);
+      }
     }
 
     const user = await User.findById(id)
@@ -3712,7 +3714,13 @@ router.get("/learning-analytics", async (req, res) => {
 
       if (Array.isArray(cp.modules)) {
         cp.modules.forEach((m) => {
-          eng.timeSpentSeconds += Number(m?.timeSpentSeconds || 0);
+          eng.timeSpentSeconds += Number(m?.timeSpentSeconds || m?.studyTimeSeconds || 0);
+        });
+      }
+      if (cp.moduleProgress && typeof cp.moduleProgress === "object") {
+        const mpEntries = cp.moduleProgress instanceof Map ? Array.from(cp.moduleProgress.entries()) : Object.entries(cp.moduleProgress);
+        mpEntries.forEach(([, m]) => {
+          eng.timeSpentSeconds += Number(m?.studyTimeSeconds || m?.timeSpentSeconds || 0);
         });
       }
       if (Array.isArray(cp.visitedResources)) {
@@ -3730,7 +3738,13 @@ router.get("/learning-analytics", async (req, res) => {
       if (!eng) return;
       if (Array.isArray(sp.modules)) {
         sp.modules.forEach((m) => {
-          eng.timeSpentSeconds += Number(m?.timeSpentSeconds || 0);
+          eng.timeSpentSeconds += Number(m?.timeSpentSeconds || m?.studyTimeSeconds || 0);
+        });
+      }
+      if (sp.moduleProgress && typeof sp.moduleProgress === "object") {
+        const spEntries = sp.moduleProgress instanceof Map ? Array.from(sp.moduleProgress.entries()) : Object.entries(sp.moduleProgress);
+        spEntries.forEach(([, m]) => {
+          eng.timeSpentSeconds += Number(m?.studyTimeSeconds || m?.timeSpentSeconds || 0);
         });
       }
     });
