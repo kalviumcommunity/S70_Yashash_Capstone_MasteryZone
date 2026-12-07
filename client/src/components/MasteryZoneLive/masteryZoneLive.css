@@ -2661,3 +2661,43 @@ body.mzl-in-meeting .mzl-meeting-view {
   border-color: #1e293b !important;
   color: #f1f5f9 !important;
 }
+
+/* ==========================================================================
+   6. FULL-SCREEN EMOJI PARTY BLASTER (LEFT & RIGHT CORNERS)
+   ========================================================================== */
+.mzl-emoji-blast-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 99998;
+  overflow: hidden;
+}
+
+.mzl-emoji-blast-item {
+  position: fixed;
+  bottom: 18px;
+  font-size: 32px;
+  line-height: 1;
+  user-select: none;
+  will-change: transform, opacity;
+  animation: mzlEmojiBlast 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes mzlEmojiBlast {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(calc(var(--tx) * 0.25), calc(var(--ty) * 0.35)) scale(var(--scale, 1.2)) rotate(calc(var(--rot) * 0.3));
+  }
+  70% {
+    opacity: 1;
+    transform: translate(calc(var(--tx) * 0.85), calc(var(--ty) * 0.92)) scale(var(--scale, 1.1)) rotate(calc(var(--rot) * 0.85));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--tx), calc(var(--ty) + 120px)) scale(0.75) rotate(var(--rot));
+  }
+}

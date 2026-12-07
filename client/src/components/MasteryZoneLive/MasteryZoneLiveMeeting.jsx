@@ -47,6 +47,7 @@ import ThemeToggle from "../ThemeToggle.jsx";
 import { useTheme } from "../../context/ThemeContext";
 import MasteryZoneWhiteboard from "./MasteryZoneWhiteboard";
 import useNavigationLock from "../../hooks/useNavigationLock";
+import { createBackgroundBlurStream } from "../../utils/backgroundBlurProcessor";
 import "./masteryZoneLive.css";
 
 const getApiBase = () => {
@@ -87,7 +88,26 @@ const getDefaultIceServers = () => {
   return servers;
 };
 
-const EMOJI_OPTIONS = ["💖", "👍", "🎉", "👏", "😂", "🔥", "🚀", "💡"];
+const EMOJI_OPTIONS = [
+  "💖",
+  "👍",
+  "🎉",
+  "👏",
+  "😂",
+  "🔥",
+  "🚀",
+  "💡",
+  "🤩",
+  "🙌",
+  "🥳",
+  "❤️",
+  "💯",
+  "✨",
+  "🤯",
+  "😎",
+  "🫶",
+  "🎊",
+];
 
 function PersistentVideoTile({ stream, isLocal, isMuted, isScreenSharing, isVideoOff, isBlurred, selectedAudioOutput, style = {} }) {
   const videoRef = useRef(null);
@@ -125,7 +145,6 @@ function PersistentVideoTile({ stream, isLocal, isMuted, isScreenSharing, isVide
       className={`mzl-video-element ${isLocal && !isScreenSharing ? "mzl-mirror" : ""}`}
       style={{
         display: isVideoOff ? "none" : "block",
-        filter: isBlurred ? "blur(8px)" : "none",
         ...style,
       }}
     />
@@ -206,6 +225,9 @@ export default function MasteryZoneLiveMeeting({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
   const [isBlurActive, setIsBlurActive] = useState(false);
+  const [emojiBlasts, setEmojiBlasts] = useState([]);
+  const blurProcessorRef = useRef(null);
+  const rawCameraTrackRef = useRef(null);
   const [showCaptions, setShowCaptions] = useState(false);
   const [showReactionsMenu, setShowReactionsMenu] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -1231,7 +1253,9 @@ export default function MasteryZoneLiveMeeting({
 
     socket.on("meeting_reaction_received", ({ emoji, user }) => {
       const id = Date.now() + Math.random();
-      setStageReactions((prev) => [...prev, { id, emoji, senderName: user?.fullName || "Peer" }]);
+      const senderName = user?.fullName || "Peer";
+      setStageReactions((prev) => [...prev, { id, emoji, senderName }]);
+      triggerEmojiPartyBlaster(emoji);
       setTimeout(() => {
         setStageReactions((prev) => prev.filter((r) => r.id !== id));
       }, 4000);
@@ -1507,6 +1531,106 @@ export default function MasteryZoneLiveMeeting({
     toast.info(nextState ? "✋ You raised your hand" : "Hand lowered");
   };
 
+  const triggerEmojiPartyBlaster = useCallback((emoji) => {
+    const burstId = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const items = Array.from({ length: 28 }).map((_, idx) => {
+      const fromLeft = idx % 2 === 0;
+      const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 720;
+      const tx = (fromLeft ? 1 : -1) * Math.round(vw * (0.12 + ((idx * 37) % 75) / 100));
+      const ty = -Math.round(vh * (0.3 + ((idx * 53) % 62) / 100));
+      const rot = `${(fromLeft ? 1 : -1) * (90 + ((idx * 47) % 360))}deg`;
+      const scale = (0.95 + ((idx * 17) % 55) / 100).toFixed(2);
+      const delay = `${((idx % 6) * 0.035).toFixed(3)}s`;
+      return {
+        id: `${burstId}_${idx}`,
+        emoji,
+        fromLeft,
+        tx: `${tx}px`,
+        ty: `${ty}px`,
+        rot,
+        scale,
+        delay,
+      };
+    });
+    setEmojiBlasts((prev) => [...prev.slice(-84), ...items]);
+    setTimeout(() => {
+      const idSet = new Set(items.map((i) => i.id));
+      setEmojiBlasts((prev) => prev.filter((item) => !idSet.has(item.id)));
+    }, 2400);
+  }, []);
+
+  const handleToggleBackgroundBlur = async () => {
+    const nextBlur = !isBlurActive;
+    if (nextBlur) {
+      if (isVideoOff) {
+        setIsBlurActive(true);
+        toast.info("Background blur will apply when camera is turned on");
+        return;
+      }
+      const currentVideoTrack =
+        rawCameraTrackRef.current && rawCameraTrackRef.current.readyState === "live"
+          ? rawCameraTrackRef.current
+          : localStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live");
+      if (!currentVideoTrack) {
+        toast.warn("Turn on your camera first to use background blur");
+        return;
+      }
+      rawCameraTrackRef.current = currentVideoTrack;
+      try {
+        if (blurProcessorRef.current) {
+          blurProcessorRef.current.stop();
+          blurProcessorRef.current = null;
+        }
+        const processor = await createBackgroundBlurStream(currentVideoTrack);
+        blurProcessorRef.current = processor;
+        const blurredTrack = processor.blurredVideoTrack;
+
+        if (blurredTrack) {
+          const audioTracks = localStreamRef.current ? localStreamRef.current.getAudioTracks() : [];
+          const nextStream = new MediaStream([...audioTracks, blurredTrack]);
+          localStreamRef.current = nextStream;
+          setLocalStreamState(nextStream);
+          peerConnectionsRef.current.forEach((pc) => {
+            const sender =
+              pc.getSenders().find((s) => s.track?.kind === "video") ||
+              (pc.getTransceivers
+                ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender
+                : null);
+            if (sender) sender.replaceTrack(blurredTrack).catch(() => {});
+          });
+        }
+        setIsBlurActive(true);
+        toast.info("Person-aware background blur enabled (only background blurred)");
+      } catch (err) {
+        console.warn("Background blur initialization error:", err);
+        toast.error("Could not start background blur on this device");
+      }
+    } else {
+      if (blurProcessorRef.current) {
+        blurProcessorRef.current.stop();
+        blurProcessorRef.current = null;
+      }
+      const rawTrack = rawCameraTrackRef.current;
+      if (rawTrack && rawTrack.readyState === "live" && !isVideoOff) {
+        const audioTracks = localStreamRef.current ? localStreamRef.current.getAudioTracks() : [];
+        const restoredStream = new MediaStream([...audioTracks, rawTrack]);
+        localStreamRef.current = restoredStream;
+        setLocalStreamState(restoredStream);
+        peerConnectionsRef.current.forEach((pc) => {
+          const sender =
+            pc.getSenders().find((s) => s.track?.kind === "video") ||
+            (pc.getTransceivers
+              ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender
+              : null);
+          if (sender) sender.replaceTrack(rawTrack).catch(() => {});
+        });
+      }
+      setIsBlurActive(false);
+      toast.info("Background blur turned off");
+    }
+  };
+
   const handleSendReaction = (emoji) => {
     // Show reaction locally immediately for snappy real-time feedback
     const localId = Date.now() + Math.random();
@@ -1514,6 +1638,7 @@ export default function MasteryZoneLiveMeeting({
       ...prev,
       { id: localId, emoji, senderName: currentUser?.fullName || currentUser?.username || "You" },
     ]);
+    triggerEmojiPartyBlaster(emoji);
     setTimeout(() => {
       setStageReactions((prev) => prev.filter((r) => r.id !== localId));
     }, 3500);
@@ -2789,6 +2914,28 @@ export default function MasteryZoneLiveMeeting({
 
   return (
     <div className="mzl-meeting-view" data-testid="mastery-zone-live-meeting" style={{ background: "#0f172a", color: "#f8fafc" }}>
+      {/* Full-Screen Emoji Party Blaster from Left & Right Corners */}
+      {emojiBlasts.length > 0 && (
+        <div className="mzl-emoji-blast-overlay" aria-hidden="true" data-testid="emoji-party-blaster">
+          {emojiBlasts.map((item) => (
+            <span
+              key={item.id}
+              className="mzl-emoji-blast-item"
+              style={{
+                ...(item.fromLeft ? { left: "14px" } : { right: "14px" }),
+                "--tx": item.tx,
+                "--ty": item.ty,
+                "--rot": item.rot,
+                "--scale": item.scale,
+                animationDelay: item.delay,
+              }}
+            >
+              {item.emoji}
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Dedicated hidden audio players so two-way WebRTC audio always plays */}
       {Object.entries(remoteStreams).map(([peerSid, stream]) => (
         <RemoteAudioPlayer
@@ -4463,8 +4610,11 @@ export default function MasteryZoneLiveMeeting({
               background: "#1e293b",
               border: "1px solid #334155",
               borderRadius: 24,
-              padding: "6px 12px",
+              padding: "8px 14px",
               display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "center",
+              maxWidth: 360,
               gap: 8,
               boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
               zIndex: 100,
@@ -4475,7 +4625,8 @@ export default function MasteryZoneLiveMeeting({
                 key={em}
                 type="button"
                 onClick={() => handleSendReaction(em)}
-                style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer", padding: 2 }}
+                data-testid={`emoji-react-${em}`}
+                style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer", padding: 3 }}
               >
                 {em}
               </button>
@@ -4542,11 +4693,9 @@ export default function MasteryZoneLiveMeeting({
           {/* Background Blur Toggle */}
           <button
             type="button"
-            onClick={() => {
-              setIsBlurActive(!isBlurActive);
-              toast.info(!isBlurActive ? "Background blur activated" : "Background blur turned off");
-            }}
-            title="Toggle Background Blur"
+            onClick={handleToggleBackgroundBlur}
+            title="Toggle Background Blur (Keeps your face sharp)"
+            data-testid="toggle-background-blur-btn"
             style={{
               width: 42,
               height: 42,
