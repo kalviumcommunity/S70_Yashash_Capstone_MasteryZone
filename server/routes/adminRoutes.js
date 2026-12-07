@@ -229,6 +229,8 @@ const parseDateRange = (range = "30d", customStart, customEnd) => {
     startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   } else if (rangeLower === "3m" || rangeLower === "90d") {
     startDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  } else if (rangeLower === "1y" || rangeLower === "365d") {
+    startDate = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
   } else {
     // Default 30 Days
     startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);

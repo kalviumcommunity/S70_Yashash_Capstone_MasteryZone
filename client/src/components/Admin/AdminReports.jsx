@@ -59,7 +59,9 @@ const AdminReports = () => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
   const [filterType, setFilterType] = useState("all"); // "all" | "Certification Report" | "Assessment Report" | "MCQ Assessment Report"
-  const [dateRange, setDateRange] = useState("all"); // "all" | "today" | "yesterday" | "7d" | "30d" | "90d"
+  const [dateRange, setDateRange] = useState("all"); // "all" | "today" | "yesterday" | "7d" | "30d" | "90d" | "1y" | "custom"
+  const [customStartDate, setCustomStartDate] = useState("");
+  const [customEndDate, setCustomEndDate] = useState("");
   const [copiedCodeId, setCopiedCodeId] = useState(null);
 
   // Modal State for Inspecting / Modifying Report
@@ -93,6 +95,10 @@ const AdminReports = () => {
       if (selectedSearch.trim()) params.append("search", selectedSearch.trim());
       if (selectedType !== "all") params.append("type", selectedType);
       if (selectedRange && selectedRange !== "all") params.append("range", selectedRange);
+      if (selectedRange === "custom") {
+        if (customStartDate) params.append("startDate", customStartDate);
+        if (customEndDate) params.append("endDate", customEndDate);
+      }
 
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/reports?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -119,24 +125,27 @@ const AdminReports = () => {
     }
   };
 
-  const prevFiltersRef = useRef({ search, filterType, dateRange });
+  const prevFiltersRef = useRef({ search, filterType, dateRange, customStartDate, customEndDate });
   useEffect(() => {
     if (
       prevFiltersRef.current.search !== search ||
       prevFiltersRef.current.filterType !== filterType ||
-      prevFiltersRef.current.dateRange !== dateRange
+      prevFiltersRef.current.dateRange !== dateRange ||
+      prevFiltersRef.current.customStartDate !== customStartDate ||
+      prevFiltersRef.current.customEndDate !== customEndDate
     ) {
-      prevFiltersRef.current = { search, filterType, dateRange };
+      prevFiltersRef.current = { search, filterType, dateRange, customStartDate, customEndDate };
       if (page !== 1) {
         setPage(1);
         return;
       }
     }
+    if (dateRange === "custom" && !customStartDate && !customEndDate) return undefined;
     const timer = setTimeout(() => {
       fetchReports(page, search, filterType, dateRange);
     }, 200);
     return () => clearTimeout(timer);
-  }, [page, search, filterType, dateRange]);
+  }, [page, search, filterType, dateRange, customStartDate, customEndDate]);
 
   useEffect(() => {
     fetchReports();
@@ -756,7 +765,7 @@ const AdminReports = () => {
         </div>
 
         {/* Date Range Selector */}
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span style={{ fontSize: 12, color: "var(--mz-text-muted)", fontWeight: 600 }}>Date Range:</span>
           <select
             value={dateRange}
@@ -779,7 +788,47 @@ const AdminReports = () => {
             <option value="7d">Last 7 Days</option>
             <option value="30d">Last 30 Days</option>
             <option value="90d">Last 90 Days</option>
+            <option value="1y">Last 1 Year</option>
+            <option value="custom">Custom Date</option>
           </select>
+
+          {dateRange === "custom" && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <input
+                type="date"
+                aria-label="Custom start date"
+                value={customStartDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                style={{
+                  padding: "6px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--mz-border-strong)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: "var(--mz-surface)",
+                  color: "var(--mz-text-secondary)",
+                  outline: "none",
+                }}
+              />
+              <span style={{ fontSize: 12, color: "var(--mz-text-muted)" }}>to</span>
+              <input
+                type="date"
+                aria-label="Custom end date"
+                value={customEndDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                style={{
+                  padding: "6px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--mz-border-strong)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: "var(--mz-surface)",
+                  color: "var(--mz-text-secondary)",
+                  outline: "none",
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
 
