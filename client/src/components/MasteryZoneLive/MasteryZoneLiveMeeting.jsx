@@ -2467,6 +2467,9 @@ export default function MasteryZoneLiveMeeting({
         localStorage.setItem("userName", participantName.trim());
       }
     } catch {}
+    if (!isHost) {
+      setJoinApprovalStatus("waiting");
+    }
     setHasJoined(true);
     setIsJoiningRoom(false);
   };
@@ -3193,7 +3196,7 @@ export default function MasteryZoneLiveMeeting({
     );
   }
 
-  if (hasJoined && (joinApprovalStatus === "waiting" || joinApprovalStatus === "rejected")) {
+  if (hasJoined && ((!isHost && joinApprovalStatus !== "admitted") || joinApprovalStatus === "waiting" || joinApprovalStatus === "rejected")) {
     const isRejected = joinApprovalStatus === "rejected";
     return (
       <div
