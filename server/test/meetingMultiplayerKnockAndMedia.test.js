@@ -345,6 +345,28 @@ async function run() {
     assert(createdMeetingId, "Expected valid meetingId");
     console.log(`  ✅ [PASS] Host created meeting ${createdMeetingId}`);
 
+    // 1b. Unauthenticated users MUST be rejected from GET, REST /join, and Socket.IO join_meeting
+    const unauthGet = await fetch(`${baseUrl}/api/meetings/${createdMeetingId}`);
+    assert.strictEqual(unauthGet.status, 401, "Expected 401 for unauthenticated GET /api/meetings/:id");
+    const unauthJoin = await fetch(`${baseUrl}/api/meetings/${createdMeetingId}/join`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fullName: "Guest Intruder" }),
+    });
+    assert.strictEqual(unauthJoin.status, 401, "Expected 401 for unauthenticated POST /api/meetings/:id/join");
+
+    const unauthSocket = ioClient(baseUrl, { transports: ["websocket"] });
+    await waitForEvent(unauthSocket, "connect");
+    const unauthSocketErrPromise = waitForEvent(unauthSocket, "meeting_error");
+    unauthSocket.emit("join_meeting", {
+      meetingId: createdMeetingId,
+      user: { fullName: "Guest Intruder" },
+    });
+    const unauthSocketErr = await unauthSocketErrPromise;
+    assert(unauthSocketErr.message.includes("Authentication required"), "Expected auth required socket error");
+    unauthSocket.disconnect();
+    console.log("  ✅ [PASS] Unauthenticated GET, REST /join, and Socket join_meeting strictly rejected");
+
     // 2. Peer B hits REST /join before socket join -> must return requiresApproval: true and must NOT pre-admit in DB
     const restJoinB = await fetch(`${baseUrl}/api/meetings/${createdMeetingId}/join`, {
       method: "POST",

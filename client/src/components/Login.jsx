@@ -34,7 +34,9 @@ const Login = () => {
   const [isGuestSubmitting, setIsGuestSubmitting] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTarget = location.state?.from?.pathname || "/home";
+  const redirectTarget = location.state?.from?.pathname
+    ? `${location.state.from.pathname}${location.state.from.search || ""}`
+    : "/home";
 
   // Enforce zero credential retention: reset fields on mount & show inactivity notice if present
   useEffect(() => {

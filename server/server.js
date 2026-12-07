@@ -1449,23 +1449,18 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
       const canonicalId = meeting ? meeting.meetingId : cleanId;
       const roomName = `meeting_${canonicalId}`;
 
-      // Authoritative user identity lookup: never trust unverified client credentials
-      let targetUid = socket.data?.userId ? String(socket.data.userId) : "";
-      let verifiedUser = null;
-      if (targetUid) {
-        try {
-          verifiedUser = await User.findById(targetUid).select("fullName username email role avatar").lean();
-        } catch {}
+      // Require authenticated user account before joining any meeting
+      if (!socket.data?.userId) {
+        socket.emit("meeting_error", { message: "Authentication required. Please log in to join this meeting." });
+        return;
       }
 
-      if (!targetUid) {
-        const candidateGuestId = String(user?._id || user?.userId || user?.id || "").trim();
-        if (/^guest_[a-zA-Z0-9_-]{4,32}$/.test(candidateGuestId)) {
-          targetUid = candidateGuestId;
-        } else {
-          targetUid = `guest_${socket.id.slice(0, 8)}`;
-        }
-      }
+      // Authoritative user identity lookup: never trust unverified client credentials
+      const targetUid = String(socket.data.userId);
+      let verifiedUser = null;
+      try {
+        verifiedUser = await User.findById(targetUid).select("fullName username email role avatar").lean();
+      } catch {}
 
       const targetName = verifiedUser?.fullName || verifiedUser?.username || user?.fullName || user?.username || "Learner";
       const targetEmail = verifiedUser?.email || user?.email || "";

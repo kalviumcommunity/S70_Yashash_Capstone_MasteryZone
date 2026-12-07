@@ -207,7 +207,7 @@ function buildIceServersConfig() {
   };
 }
 
-router.get("/ice-config", optionalAuthToken, (req, res) => {
+router.get("/ice-config", authenticateToken, (req, res) => {
   try {
     const config = buildIceServersConfig();
     res.json({
@@ -502,7 +502,7 @@ router.post("/create", authenticateToken, async (req, res) => {
 // -------------------------------------------------------------
 // 3. GET /api/meetings/:meetingId
 // -------------------------------------------------------------
-router.get("/:meetingId", optionalAuthToken, async (req, res) => {
+router.get("/:meetingId", authenticateToken, async (req, res) => {
   try {
     const cleanId = normalizeMeetingId(req.params.meetingId);
     const nonDashed = cleanId.replace(/-/g, "");
@@ -561,7 +561,7 @@ router.get("/:meetingId", optionalAuthToken, async (req, res) => {
 // -------------------------------------------------------------
 // 4. POST /api/meetings/:meetingId/join
 // -------------------------------------------------------------
-router.post("/:meetingId/join", optionalAuthToken, async (req, res) => {
+router.post("/:meetingId/join", authenticateToken, async (req, res) => {
   try {
     const cleanId = normalizeMeetingId(req.params.meetingId);
     const nonDashed = cleanId.replace(/-/g, "");
@@ -582,27 +582,17 @@ router.post("/:meetingId/join", optionalAuthToken, async (req, res) => {
       });
     }
 
-    let userId;
-    let callerName;
-    let user = null;
-    let isHost = false;
-
-    if (req.user) {
-      userId = String(req.user.userId || req.user.id || req.user?._id);
-      user = await User.findById(userId).select("fullName username email avatarUrl").lean();
-      callerName = user?.fullName || user?.username || req.user?.name || "Participant";
-      isHost = String(meeting.hostUserId) === String(userId);
-    } else {
-      // Unauthenticated caller: preserve a valid guest_* identifier for session continuity, but NEVER allow host privileges
-      const rawGuestId = String(req.body?.guestId || "").trim();
-      if (/^guest_[a-zA-Z0-9_-]{4,32}$/.test(rawGuestId)) {
-        userId = rawGuestId;
-      } else {
-        userId = "guest_" + crypto.randomBytes(6).toString("hex");
-      }
-      callerName = String(req.body?.fullName || req.query?.name || "Guest").trim() || "Guest";
-      isHost = false; // Unauthenticated guest can NEVER claim host privileges
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required. Please log in to join this meeting.",
+      });
     }
+
+    const userId = String(req.user.userId || req.user.id || req.user?._id);
+    const user = await User.findById(userId).select("fullName username email avatarUrl").lean();
+    const callerName = user?.fullName || user?.username || req.user?.name || "Participant";
+    const isHost = String(meeting.hostUserId) === String(userId);
 
     const isAdmin = Boolean(req.user?.role === "admin" || req.user?.role === "SUPER_ADMIN" || req.user?.isMainAdmin);
     const isExistingParticipant = (meeting.participants || []).some((p) => String(p.userId) === String(userId));
@@ -672,7 +662,7 @@ router.post("/:meetingId/join", optionalAuthToken, async (req, res) => {
 // -------------------------------------------------------------
 // 4b. POST /api/meetings/:meetingId/invite (Email Invitation)
 // -------------------------------------------------------------
-router.post("/:meetingId/invite", optionalAuthToken, async (req, res) => {
+router.post("/:meetingId/invite", authenticateToken, async (req, res) => {
   try {
     const cleanId = normalizeMeetingId(req.params.meetingId);
     const nonDashed = cleanId.replace(/-/g, "");
@@ -821,7 +811,7 @@ router.post("/:meetingId/invite", optionalAuthToken, async (req, res) => {
 // -------------------------------------------------------------
 // 5. POST /api/meetings/:meetingId/leave
 // -------------------------------------------------------------
-router.post("/:meetingId/leave", optionalAuthToken, async (req, res) => {
+router.post("/:meetingId/leave", authenticateToken, async (req, res) => {
   try {
     const cleanId = normalizeMeetingId(req.params.meetingId);
     const nonDashed = cleanId.replace(/-/g, "");
