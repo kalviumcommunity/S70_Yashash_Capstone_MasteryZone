@@ -1210,4 +1210,134 @@ router.post("/:meetingId/submit-solution", authenticateToken, async (req, res) =
   }
 });
 
+const PREDEFINED_MEETING_REPORT_REASONS = [
+  "Inappropriate or Disrespectful Behavior",
+  "Disrupting or Spamming the Meeting",
+  "Harassment or Abusive Language",
+  "Unauthorized Screen Sharing or Content",
+  "Suspicious Activity or Impersonation",
+  "Academic Integrity / Policy Violation",
+];
+
+// ============================================================================
+// POST /api/meetings/:meetingId/report-user — Host reports participant & sends warning email
+// ============================================================================
+router.post("/:meetingId/report-user", authenticateToken, async (req, res) => {
+  try {
+    const cleanId = normalizeMeetingId(req.params.meetingId);
+    const nonDashed = cleanId.replace(/-/g, "");
+    const meeting = await Meeting.findOne({
+      $or: [{ meetingId: cleanId }, { meetingId: nonDashed }, { invitationCode: cleanId }],
+    });
+    if (!meeting) {
+      return res.status(404).json({ success: false, message: "Meeting not found" });
+    }
+
+    const requesterId = String(req.user.userId || req.user.id || req.user._id || "");
+    const isAdmin = req.user.role === "admin" || req.user.role === "SUPER_ADMIN";
+    const isHost = Boolean(meeting.hostUserId) && String(meeting.hostUserId) === requesterId;
+    if (!isHost && !isAdmin) {
+      return res.status(403).json({ success: false, message: "Only the meeting host can report participants." });
+    }
+
+    const { targetUserId, targetName, targetEmail, reason, details = "" } = req.body || {};
+    if (!reason || !PREDEFINED_MEETING_REPORT_REASONS.includes(String(reason).trim())) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a valid predefined report reason.",
+        allowedReasons: PREDEFINED_MEETING_REPORT_REASONS,
+      });
+    }
+
+    let resolvedUser = null;
+    if (targetUserId && /^[0-9a-fA-F]{24}$/.test(String(targetUserId))) {
+      resolvedUser = await User.findById(targetUserId).select("fullName username email").lean();
+    }
+    const finalEmail = (resolvedUser?.email || targetEmail || "").trim().toLowerCase();
+    const finalName = resolvedUser?.fullName || resolvedUser?.username || targetName || "Participant";
+    const hostName = req.user.fullName || req.user.username || meeting.hostName || "Meeting Host";
+
+    // Log report in ActivityLog & notify Super Admin
+    try {
+      const { logActivityAndBroadcast } = require("../utils/activityLogger");
+      logActivityAndBroadcast({
+        userId: resolvedUser?._id || targetUserId || null,
+        userEmail: finalEmail,
+        userName: finalName,
+        type: "MEETING_USER_REPORTED",
+        title: `Participant Reported in Meeting: ${reason}`,
+        detail: `${hostName} reported ${finalName}${finalEmail ? ` (${finalEmail})` : ""} in "${meeting.title || meeting.meetingId}" — Reason: ${reason}${details ? `. Notes: ${details}` : ""}`,
+        category: "security",
+        severity: "high",
+        metadata: {
+          meetingId: meeting.meetingId,
+          reason,
+          details,
+          reportedBy: requesterId,
+        },
+        io: req.app.get("io"),
+      }).catch(() => {});
+    } catch {}
+
+    try {
+      const { pushAdminNotification } = require("../utils/adminNotificationHelper");
+      pushAdminNotification({
+        title: `Meeting Participant Reported (${reason})`,
+        message: `${finalName} was reported by ${hostName} in "${meeting.title || meeting.meetingId}". Reason: ${reason}`,
+        type: "security",
+        severity: "warning",
+        actionUrl: "/admin/live-activity",
+        io: req.app.get("io"),
+      }).catch(() => {});
+    } catch {}
+
+    // Dispatch warning email to the reported user's email
+    let warningEmailSent = false;
+    if (finalEmail && finalEmail.includes("@")) {
+      const { sendMail, dispatchMailBackground } = require("../utils/mailer");
+      const safeReason = String(reason).replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const safeDetails = String(details || "").trim().replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const safeTitle = String(meeting.title || meeting.meetingId).replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const safeName = String(finalName).replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+      warningEmailSent = true;
+      dispatchMailBackground(async () => {
+        return await sendMail({
+          to: finalEmail,
+          subject: `⚠️ Official Warning: Conduct Report in Live Meeting (${meeting.title || meeting.meetingId})`,
+          html: `
+            <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #fecaca; border-radius: 12px; overflow: hidden;">
+              <div style="background: linear-gradient(135deg, #dc2626, #b91c1c); padding: 20px 24px; color: #ffffff;">
+                <h2 style="margin: 0; font-size: 18px;">⚠️ Mastery Zone — Official Meeting Conduct Warning</h2>
+              </div>
+              <div style="padding: 24px; color: #1e293b; line-height: 1.6;">
+                <p style="margin-top: 0;">Dear <strong>${safeName}</strong>,</p>
+                <p>You have received an official conduct warning following a report submitted by the host during the live session <strong>${safeTitle}</strong>.</p>
+                <div style="background: #fef2f2; border-left: 4px solid #dc2626; padding: 14px 16px; border-radius: 6px; margin: 16px 0;">
+                  <div style="font-size: 13px; color: #991b1b; font-weight: 700; text-transform: uppercase;">Reported Reason</div>
+                  <div style="font-size: 15px; font-weight: 700; color: #7f1d1d; margin-top: 4px;">${safeReason}</div>
+                  ${safeDetails ? `<div style="font-size: 13px; color: #475569; margin-top: 8px;">Additional Notes: ${safeDetails}</div>` : ""}
+                </div>
+                <p style="font-size: 14px; color: #475569;">Please adhere to the Mastery Zone Code of Conduct in all live sessions. Repeated violations may result in removal from sessions or account suspension.</p>
+                <p style="margin-bottom: 0; font-size: 13px; color: #64748b;">— Mastery Zone Trust & Safety</p>
+              </div>
+            </div>
+          `,
+        });
+      }, { type: "meeting_conduct_warning", recipient: finalEmail });
+    }
+
+    res.json({
+      success: true,
+      message: warningEmailSent
+        ? `Reported ${finalName} and dispatched warning email to ${finalEmail}.`
+        : `Reported ${finalName} (no email address on record for this participant).`,
+      warningEmailSent,
+    });
+  } catch (err) {
+    console.error("Report user in meeting error:", err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 module.exports = router;

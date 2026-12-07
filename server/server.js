@@ -1252,6 +1252,179 @@ io.on("connection", (socket) => {
     return roomMatches(srcSocket) && roomMatches(targetSocket);
   };
 
+// Track meeting waiting-room knock approvals & rejections per meeting session
+const admittedUsersByMeeting = global.__mzAdmittedUsersByMeeting || new Map();
+const rejectedUsersByMeeting = global.__mzRejectedUsersByMeeting || new Map();
+const pendingKnocksByMeeting = global.__mzPendingKnocksByMeeting || new Map();
+global.__mzAdmittedUsersByMeeting = admittedUsersByMeeting;
+global.__mzRejectedUsersByMeeting = rejectedUsersByMeeting;
+global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
+
+  const completeMeetingJoin = async ({
+    targetSocket,
+    meeting,
+    canonicalId,
+    cleanId,
+    nonDashed,
+    targetUid,
+    targetName,
+    targetEmail,
+    targetRole,
+    verifiedUser,
+    user,
+    mediaState,
+    isHost,
+  }) => {
+    const roomName = `meeting_${canonicalId}`;
+    targetSocket.join(roomName);
+    if (cleanId && cleanId !== canonicalId) targetSocket.join(`meeting_${cleanId}`);
+    if (nonDashed && nonDashed !== canonicalId) targetSocket.join(`meeting_${nonDashed}`);
+
+    targetSocket.data.meetingId = canonicalId;
+    targetSocket.data.meetingUser = {
+      _id: targetUid,
+      userId: targetUid,
+      fullName: targetName,
+      username: verifiedUser?.username || user?.username || "learner",
+      email: targetEmail,
+      avatarUrl: verifiedUser?.avatarUrl || user?.avatarUrl || "",
+      role: targetRole,
+      isHost,
+    };
+
+    const roomSockets = io.sockets.adapter.rooms.get(roomName) || new Set();
+
+    meeting.participants.forEach((p) => {
+      if (!p.leftAt) {
+        const isSameUser =
+          (targetUid && String(p.userId) === targetUid) ||
+          (!p.socketId && targetUid && String(p.userId) === targetUid) ||
+          (targetName && targetName !== "Learner" && p.fullName === targetName);
+        const isSameSocket = p.socketId === targetSocket.id;
+        const isStaleSocket = p.socketId && !roomSockets.has(p.socketId);
+
+        if (isStaleSocket || (!isSameSocket && isSameUser) || (!p.socketId && isSameUser)) {
+          p.leftAt = new Date();
+        }
+      }
+    });
+
+    const existingIdx = meeting.participants.findIndex(
+      (p) =>
+        p.socketId === targetSocket.id ||
+        (targetUid && String(p.userId) === targetUid && !p.leftAt) ||
+        (!p.leftAt && targetName !== "Learner" && p.fullName === targetName)
+    );
+
+    const pData = {
+      userId: targetUid || String(targetSocket.id),
+      socketId: targetSocket.id,
+      fullName: targetName,
+      username: verifiedUser?.username || user?.username || "learner",
+      email: targetEmail || "",
+      avatarUrl: verifiedUser?.avatarUrl || user?.avatarUrl || "",
+      role: isHost ? "host" : "participant",
+      isMuted: mediaState?.isMuted ?? false,
+      isVideoOff: mediaState?.isVideoOff ?? false,
+      isScreenSharing: mediaState?.isScreenSharing ?? false,
+      isHandRaised: mediaState?.isHandRaised ?? false,
+      joinedAt: new Date(),
+      leftAt: null,
+    };
+
+    if (existingIdx >= 0) {
+      meeting.participants[existingIdx] = {
+        ...meeting.participants[existingIdx].toObject(),
+        ...pData,
+      };
+    } else {
+      meeting.participants.push(pData);
+    }
+    await meeting.save();
+
+    logActivityAndBroadcast({
+      userId: targetUid,
+      userEmail: targetEmail,
+      userName: targetName,
+      type: "MEETING_JOINED",
+      title: "Joined Meeting Session",
+      detail: `${targetName} joined meeting "${meeting.title || canonicalId}"`,
+      category: "meeting",
+      severity: "info",
+      device: "Desktop / WebRTC",
+      io,
+    }).catch(() => {});
+
+    const liveSockets = io.sockets.adapter.rooms.get(roomName) || new Set();
+    liveSockets.add(targetSocket.id);
+
+    const seenRoster = new Set();
+    const activeParticipants = [];
+    for (let i = meeting.participants.length - 1; i >= 0; i--) {
+      const p = meeting.participants[i];
+      if (p.leftAt || !p.socketId || !liveSockets.has(p.socketId)) continue;
+      const uKey = String(p.userId || p.socketId);
+      const nameKey = (p.fullName || "").trim().toLowerCase();
+      if (seenRoster.has(uKey) || (nameKey && nameKey !== "learner" && seenRoster.has(nameKey))) continue;
+      seenRoster.add(uKey);
+      if (nameKey && nameKey !== "learner") seenRoster.add(nameKey);
+      activeParticipants.unshift(p);
+    }
+
+    targetSocket.emit("meeting_joined_success", {
+      meetingId: canonicalId,
+      title: meeting.title,
+      groupTitle: meeting.groupTitle,
+      hostUserId: meeting.hostUserId,
+      hostName: meeting.hostName,
+      isHost,
+      meeting: {
+        meetingId: canonicalId,
+        title: meeting.title,
+        groupTitle: meeting.groupTitle,
+        hostUserId: meeting.hostUserId,
+        hostName: meeting.hostName,
+        status: meeting.status,
+        messages: meeting.messages || [],
+        whiteboardData: meeting.whiteboardData || "[]",
+        isHost,
+      },
+      sharedCode: meeting.sharedCode,
+      codingPermission: meeting.codingPermission || "collaborative",
+      workspaceFiles: meeting.workspaceFiles || [],
+      activeFileId: meeting.activeFileId || "file_0",
+      testCases: meeting.testCases || [],
+      codeReviews: meeting.codeReviews || [],
+      whiteboardData: meeting.whiteboardData || "[]",
+      sharedTasks: meeting.sharedTasks || [],
+      notes: meeting.notes,
+      messages: meeting.messages || [],
+      participants: activeParticipants,
+      socketId: targetSocket.id,
+    });
+
+    targetSocket.to(roomName).emit("meeting_peer_joined", {
+      socketId: targetSocket.id,
+      user: pData,
+    });
+
+    io.to(roomName).emit("meeting_participants_updated", activeParticipants);
+
+    // If host just joined, forward any waiting knock requests to them immediately
+    if (isHost) {
+      const pendingMap = pendingKnocksByMeeting.get(canonicalId);
+      if (pendingMap && pendingMap.size > 0) {
+        pendingMap.forEach((reqInfo) => {
+          if (io.sockets.sockets.get(reqInfo.socketId)) {
+            targetSocket.emit("meeting_join_request", reqInfo);
+          } else {
+            pendingMap.delete(reqInfo.socketId);
+          }
+        });
+      }
+    }
+  };
+
   socket.on("join_meeting", async ({ meetingId, user, mediaState, token, inviteToken }) => {
     if (!meetingId) return;
     const cleanId = String(meetingId).trim().toLowerCase();
@@ -1368,148 +1541,174 @@ io.on("connection", (socket) => {
       }
 
       const roomName = `meeting_${canonicalId}`;
-      socket.join(roomName);
-      if (cleanId !== canonicalId) socket.join(`meeting_${cleanId}`);
-      if (nonDashed !== canonicalId) socket.join(`meeting_${nonDashed}`);
+      const admittedSet = admittedUsersByMeeting.get(canonicalId) || new Set();
+      const rejectedSet = rejectedUsersByMeeting.get(canonicalId) || new Set();
 
-      socket.data.meetingId = canonicalId;
-      socket.data.meetingUser = {
-        _id: targetUid,
-        userId: targetUid,
-        fullName: targetName,
-        username: verifiedUser?.username || user?.username || "learner",
-        email: targetEmail,
-        role: targetRole,
-        isHost,
-      };
-
-      const roomSockets = io.sockets.adapter.rooms.get(roomName) || new Set();
-
-      // Clean up stale or disconnected participants from this meeting record
-      // And mark any previous participant records for this user as left so a user never has multiple active tiles
-      meeting.participants.forEach((p) => {
-        if (!p.leftAt) {
-          const isSameUser =
-            (targetUid && String(p.userId) === targetUid) ||
-            (!p.socketId && targetUid && String(p.userId) === targetUid) ||
-            (targetName && targetName !== "Learner" && p.fullName === targetName);
-          const isSameSocket = p.socketId === socket.id;
-          const isStaleSocket = p.socketId && !roomSockets.has(p.socketId);
-
-          if (isStaleSocket || (!isSameSocket && isSameUser) || (!p.socketId && isSameUser)) {
-            p.leftAt = new Date();
-          }
+      if (!isHost && !isAdmin && !hasValidInvite && !isAdmitted && !admittedSet.has(targetUid)) {
+        if (rejectedSet.has(targetUid)) {
+          socket.emit("meeting_join_rejected", {
+            meetingId: canonicalId,
+            message: "The host declined your request to join this meeting.",
+          });
+          return;
         }
-      });
 
-      // Find existing record by socketId, or active matching user
-      const existingIdx = meeting.participants.findIndex(
-        (p) =>
-          p.socketId === socket.id ||
-          (targetUid && String(p.userId) === targetUid && !p.leftAt) ||
-          (!p.leftAt && targetName !== "Learner" && p.fullName === targetName)
-      );
-
-      const pData = {
-        userId: targetUid || String(socket.id),
-        socketId: socket.id,
-        fullName: targetName,
-        username: user?.username || "learner",
-        email: user?.email || "",
-        avatarUrl: user?.avatarUrl || "",
-        role: isHost ? "host" : "participant",
-        isMuted: mediaState?.isMuted ?? false,
-        isVideoOff: mediaState?.isVideoOff ?? false,
-        isScreenSharing: mediaState?.isScreenSharing ?? false,
-        isHandRaised: mediaState?.isHandRaised ?? false,
-        joinedAt: new Date(),
-        leftAt: null,
-      };
-
-      if (existingIdx >= 0) {
-        meeting.participants[existingIdx] = {
-          ...meeting.participants[existingIdx].toObject(),
-          ...pData,
-        };
-      } else {
-        meeting.participants.push(pData);
-      }
-      await meeting.save();
-
-      // Log genuine meeting activity for Admin Live Telemetry
-      logActivityAndBroadcast({
-        userId: targetUid,
-        userEmail: targetEmail,
-        userName: targetName,
-        type: "MEETING_JOINED",
-        title: "Joined Meeting Session",
-        detail: `${targetName} joined meeting "${meeting.title || canonicalId}"`,
-        category: "meeting",
-        severity: "info",
-        device: "Desktop / WebRTC",
-        io,
-      }).catch(() => {});
-
-      const liveSockets = io.sockets.adapter.rooms.get(roomName) || new Set();
-      liveSockets.add(socket.id);
-
-      // Return strictly unique active participants (deduplicated by userId and fullName)
-      const seenRoster = new Set();
-      const activeParticipants = [];
-      for (let i = meeting.participants.length - 1; i >= 0; i--) {
-        const p = meeting.participants[i];
-        if (p.leftAt || !p.socketId || !liveSockets.has(p.socketId)) continue;
-        const uKey = String(p.userId || p.socketId);
-        const nameKey = (p.fullName || "").trim().toLowerCase();
-        if (seenRoster.has(uKey) || (nameKey && nameKey !== "learner" && seenRoster.has(nameKey))) continue;
-        seenRoster.add(uKey);
-        if (nameKey && nameKey !== "learner") seenRoster.add(nameKey);
-        activeParticipants.unshift(p);
-      }
-
-      socket.emit("meeting_joined_success", {
-        meetingId: canonicalId,
-        title: meeting.title,
-        groupTitle: meeting.groupTitle,
-        hostUserId: meeting.hostUserId,
-        hostName: meeting.hostName,
-        isHost,
-        meeting: {
+        const knockPayload = {
+          requestId: socket.id,
+          socketId: socket.id,
+          userId: targetUid,
+          fullName: targetName,
+          username: verifiedUser?.username || user?.username || "learner",
+          email: targetEmail,
+          avatarUrl: verifiedUser?.avatarUrl || user?.avatarUrl || "",
+          requestedAt: new Date().toISOString(),
           meetingId: canonicalId,
-          title: meeting.title,
-          groupTitle: meeting.groupTitle,
-          hostUserId: meeting.hostUserId,
-          hostName: meeting.hostName,
-          status: meeting.status,
-          messages: meeting.messages || [],
-          whiteboardData: meeting.whiteboardData || "[]",
-          isHost,
-        },
-        sharedCode: meeting.sharedCode,
-        codingPermission: meeting.codingPermission || "collaborative",
-        workspaceFiles: meeting.workspaceFiles || [],
-        activeFileId: meeting.activeFileId || "file_0",
-        testCases: meeting.testCases || [],
-        codeReviews: meeting.codeReviews || [],
-        whiteboardData: meeting.whiteboardData || "[]",
-        sharedTasks: meeting.sharedTasks || [],
-        notes: meeting.notes,
-        messages: meeting.messages || [],
-        participants: activeParticipants,
-        socketId: socket.id,
-      });
+          cleanId,
+          nonDashed,
+          targetRole,
+          verifiedUser,
+          user,
+          mediaState,
+        };
 
-      // Notify other peers in this room that a peer joined
-      socket.to(roomName).emit("meeting_peer_joined", {
-        socketId: socket.id,
-        user: pData,
-      });
+        if (!pendingKnocksByMeeting.has(canonicalId)) {
+          pendingKnocksByMeeting.set(canonicalId, new Map());
+        }
+        pendingKnocksByMeeting.get(canonicalId).set(socket.id, knockPayload);
 
-      // Broadcast updated participant roster
-      io.to(roomName).emit("meeting_participants_updated", activeParticipants);
+        socket.emit("meeting_waiting_approval", {
+          meetingId: canonicalId,
+          title: meeting.title || "Live Study Session",
+          hostName: meeting.hostName || "Host",
+        });
+
+        // Notify host socket(s) currently in the room
+        const roomSockets = io.sockets.adapter.rooms.get(roomName) || new Set();
+        roomSockets.forEach((sid) => {
+          const s = io.sockets.sockets.get(sid);
+          if (s && s.data?.meetingUser?.isHost) {
+            s.emit("meeting_join_request", {
+              requestId: socket.id,
+              socketId: socket.id,
+              userId: targetUid,
+              fullName: targetName,
+              username: knockPayload.username,
+              email: targetEmail,
+              avatarUrl: knockPayload.avatarUrl,
+              requestedAt: knockPayload.requestedAt,
+              meetingId: canonicalId,
+            });
+          }
+        });
+        return;
+      }
+
+      if (isHost) {
+        admittedSet.add(targetUid);
+        admittedUsersByMeeting.set(canonicalId, admittedSet);
+      }
+
+      await completeMeetingJoin({
+        targetSocket: socket,
+        meeting,
+        canonicalId,
+        cleanId,
+        nonDashed,
+        targetUid,
+        targetName,
+        targetEmail,
+        targetRole,
+        verifiedUser,
+        user,
+        mediaState,
+        isHost,
+      });
     } catch (err) {
       console.error("join_meeting error:", err);
       socket.emit("meeting_error", { message: err.message });
+    }
+  });
+
+  socket.on("meeting_admit_user", async ({ meetingId, requestSocketId }) => {
+    if (!meetingId || !requestSocketId) return;
+    try {
+      const cleanId = String(meetingId).trim().toLowerCase();
+      const nonDashed = cleanId.replace(/-/g, "");
+      const meeting = await Meeting.findOne({
+        $or: [{ meetingId: cleanId }, { meetingId: nonDashed }, { invitationCode: cleanId }],
+      });
+      if (!meeting || !isMeetingHostOrAdmin(socket, meeting)) {
+        socket.emit("meeting_error", { message: "Only the meeting host can admit participants." });
+        return;
+      }
+
+      const canonicalId = meeting.meetingId;
+      const pendingMap = pendingKnocksByMeeting.get(canonicalId);
+      const reqInfo = pendingMap?.get(requestSocketId);
+      const targetSocket = io.sockets.sockets.get(requestSocketId);
+      if (pendingMap) pendingMap.delete(requestSocketId);
+      if (!reqInfo || !targetSocket) return;
+
+      if (!admittedUsersByMeeting.has(canonicalId)) {
+        admittedUsersByMeeting.set(canonicalId, new Set());
+      }
+      admittedUsersByMeeting.get(canonicalId).add(reqInfo.userId);
+      rejectedUsersByMeeting.get(canonicalId)?.delete(reqInfo.userId);
+
+      await completeMeetingJoin({
+        targetSocket,
+        meeting,
+        canonicalId,
+        cleanId: reqInfo.cleanId,
+        nonDashed: reqInfo.nonDashed,
+        targetUid: reqInfo.userId,
+        targetName: reqInfo.fullName,
+        targetEmail: reqInfo.email,
+        targetRole: reqInfo.targetRole,
+        verifiedUser: reqInfo.verifiedUser,
+        user: reqInfo.user,
+        mediaState: reqInfo.mediaState,
+        isHost: false,
+      });
+    } catch (err) {
+      console.error("meeting_admit_user error:", err);
+    }
+  });
+
+  socket.on("meeting_reject_user", async ({ meetingId, requestSocketId, reason }) => {
+    if (!meetingId || !requestSocketId) return;
+    try {
+      const cleanId = String(meetingId).trim().toLowerCase();
+      const nonDashed = cleanId.replace(/-/g, "");
+      const meeting = await Meeting.findOne({
+        $or: [{ meetingId: cleanId }, { meetingId: nonDashed }, { invitationCode: cleanId }],
+      }).select("meetingId hostUserId").lean();
+      if (!meeting || !isMeetingHostOrAdmin(socket, meeting)) {
+        socket.emit("meeting_error", { message: "Only the meeting host can reject join requests." });
+        return;
+      }
+
+      const canonicalId = meeting.meetingId;
+      const pendingMap = pendingKnocksByMeeting.get(canonicalId);
+      const reqInfo = pendingMap?.get(requestSocketId);
+      if (pendingMap) pendingMap.delete(requestSocketId);
+
+      if (reqInfo?.userId) {
+        if (!rejectedUsersByMeeting.has(canonicalId)) {
+          rejectedUsersByMeeting.set(canonicalId, new Set());
+        }
+        rejectedUsersByMeeting.get(canonicalId).add(reqInfo.userId);
+      }
+
+      const targetSocket = io.sockets.sockets.get(requestSocketId);
+      if (targetSocket) {
+        targetSocket.emit("meeting_join_rejected", {
+          meetingId: canonicalId,
+          message: reason || "The host declined your request to join this meeting.",
+        });
+      }
+    } catch (err) {
+      console.error("meeting_reject_user error:", err);
     }
   });
 
@@ -1887,13 +2086,28 @@ io.on("connection", (socket) => {
           io.to(targetSocketId).emit("meeting_host_muted_you");
         }
       } else if (action === "kick_user" && targetSocketId) {
-        const roomSockets = io.sockets.adapter.rooms.get(`meeting_${meetingId}`);
+        const roomName = `meeting_${meetingId}`;
+        const roomSockets = io.sockets.adapter.rooms.get(roomName);
         if (roomSockets && roomSockets.has(targetSocketId)) {
           io.to(targetSocketId).emit("meeting_host_kicked_you");
           const targetSocket = io.sockets.sockets.get(targetSocketId);
           if (targetSocket) {
-            targetSocket.leave(`meeting_${meetingId}`);
+            const kickedUid = targetSocket.data?.meetingUser?.userId;
+            if (kickedUid) {
+              admittedUsersByMeeting.get(meetingId)?.delete(kickedUid);
+              if (!rejectedUsersByMeeting.has(meetingId)) {
+                rejectedUsersByMeeting.set(meetingId, new Set());
+              }
+              rejectedUsersByMeeting.get(meetingId).add(kickedUid);
+            }
+            targetSocket.leave(roomName);
+            targetSocket.data.meetingId = null;
           }
+          io.to(roomName).emit("meeting_peer_left", { socketId: targetSocketId });
+          await Meeting.updateOne(
+            { meetingId, "participants.socketId": targetSocketId },
+            { $set: { "participants.$.leftAt": new Date() } }
+          ).catch(() => {});
         }
       }
     } catch (hostErr) {

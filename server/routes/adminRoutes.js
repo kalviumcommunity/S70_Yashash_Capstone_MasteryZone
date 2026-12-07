@@ -5556,28 +5556,31 @@ router.get("/recordings", async (req, res) => {
       usersMap[String(u._id)] = u;
     });
 
-    const [dbRecords, proctoredSessions] = await Promise.all([
+    const [dbRecords] = await Promise.all([
       Recording.find({
-        $or: [
-          { hostUserId: { $in: genuineUserIds } },
-          { hostEmail: { $in: genuineUserEmails } },
-        ],
-      })
-        .select("_id recordingId meetingId hostUserId hostEmail title durationSeconds fileSize filePath fileUrl gridfsId mimeType recordingType activityTimeline participants count status createdAt updatedAt")
-        .sort({ createdAt: -1 })
-        .lean(),
-      ProctoredCodingSession.find({
         $and: [
-          { recordingUrl: { $exists: true, $ne: "" } },
           {
             $or: [
-              { userId: { $in: genuineUserIds } },
-              { "candidateDetails.email": { $in: genuineUserEmails } },
+              { hostUserId: { $in: genuineUserIds } },
+              { hostEmail: { $in: genuineUserEmails } },
             ],
           },
+          {
+            recordingType: {
+              $nin: [
+                "proctoring",
+                "proctoring_screen",
+                "proctoring_camera",
+                "Proctoring",
+                "Proctoring Audit",
+                "Camera & Mic Proctoring",
+              ],
+            },
+          },
+          { recordingId: { $not: /^proc_/i } },
         ],
       })
-        .select("_id sessionId userId candidateDetails assessmentTitle recordingUrl durationSeconds status violationsCount violationFlags deviceInfo startedAt completedAt createdAt updatedAt")
+        .select("_id recordingId meetingId hostUserId hostEmail hostName title durationSeconds fileSize filePath fileUrl gridfsId mimeType recordingType activityTimeline participantsCount participantNames chapters status createdAt updatedAt startTime")
         .sort({ createdAt: -1 })
         .lean(),
     ]);
@@ -5652,56 +5655,7 @@ router.get("/recordings", async (req, res) => {
       });
     });
 
-    // Map Proctored Examination Sessions with Recordings
-    proctoredSessions.forEach((p) => {
-      let filename = p.recordingUrl ? path.basename(p.recordingUrl) : "";
-      if (!filename && p.sessionId) {
-        const matchedDisk = Object.keys(diskFiles).find((df) => df.includes(p.sessionId));
-        if (matchedDisk) filename = matchedDisk;
-      }
-
-      const diskInfo = diskFiles[filename];
-      const actualSize = diskInfo ? diskInfo.sizeBytes : (p.recordingFileSize || 0);
-      if (actualSize <= 0 && (!p.recordingUrl || p.recordingUrl.trim() === "")) return;
-
-      const matchedUser = usersMap[String(p.userId)];
-      const candidateName = p.candidateDetails?.fullName || matchedUser?.fullName || matchedUser?.username || "Candidate";
-      const candidateEmail = p.candidateDetails?.email || matchedUser?.email || "";
-      const durationSec = p.recordingDurationSeconds || p.durationSeconds || 0;
-
-      const timeline = Array.isArray(p.violationsLog) && p.violationsLog.length > 0
-        ? p.violationsLog.map((v) => ({
-            type: "violation_detected",
-            event: `Security Event: ${v.type || "Focus Interruption"}`,
-            description: v.detail || "Candidate triggered an anomalous focus loss or tab navigation",
-            timestamp: v.timestamp || new Date(),
-            user: candidateName,
-            role: "Security Sentinel",
-          }))
-        : [];
-
-      unifiedRecordings.push({
-        id: p._id,
-        recordingId: p.sessionId || `proc_${p._id}`,
-        meetingId: p.sessionId || "",
-        title: `${p.assessmentTitle || "Proctored Examination"} — Candidate Audit`,
-        recordingType: "Proctoring",
-        hostName: candidateName,
-        hostEmail: candidateEmail,
-        durationSeconds: durationSec,
-        fileSizeMB: (actualSize / (1024 * 1024)).toFixed(2),
-        fileSizeBytes: actualSize,
-        fileUrl: `/recordings/${filename}`,
-        streamUrl: `/api/recordings/stream/${filename || p.sessionId}`,
-        status: actualSize > 0 ? "ready" : "error",
-        participantsCount: 1,
-        participantNames: [candidateName],
-        chapters: [],
-        activityTimeline: timeline,
-        createdAt: p.createdAt || new Date(),
-      });
-    });
-
+    // Only user meeting recordings appear in Admin Recordings (proctoring audit recordings stay in Proctoring Audit)
     // SORT: Newest FIRST (requirement 1)
     unifiedRecordings.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 

@@ -132,6 +132,41 @@ function PersistentVideoTile({ stream, isLocal, isMuted, isScreenSharing, isVide
   );
 }
 
+function RemoteAudioPlayer({ stream, selectedAudioOutput }) {
+  const audioRef = useRef(null);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (stream) {
+      if (el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
+      el.play().catch(() => {});
+    } else {
+      el.srcObject = null;
+    }
+  }, [stream]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (el && selectedAudioOutput && typeof el.setSinkId === "function") {
+      el.setSinkId(selectedAudioOutput).catch(() => {});
+    }
+  }, [selectedAudioOutput]);
+
+  return <audio ref={audioRef} autoPlay playsInline style={{ display: "none" }} />;
+}
+
+const PREDEFINED_REPORT_REASONS = [
+  "Inappropriate or Disrespectful Behavior",
+  "Disrupting or Spamming the Meeting",
+  "Harassment or Abusive Language",
+  "Unauthorized Screen Sharing or Content",
+  "Suspicious Activity or Impersonation",
+  "Academic Integrity / Policy Violation",
+];
+
 export default function MasteryZoneLiveMeeting({
   meetingId,
   currentUser,
@@ -176,6 +211,15 @@ export default function MasteryZoneLiveMeeting({
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showDeviceSettingsModal, setShowDeviceSettingsModal] = useState(false);
   const [showLeaveConfirmModal, setShowLeaveConfirmModal] = useState(false);
+
+  // Knock / Host Join Approval & Host Moderation (Report User)
+  const [joinApprovalStatus, setJoinApprovalStatus] = useState("idle"); // "idle" | "waiting" | "admitted" | "rejected"
+  const [joinRejectionReason, setJoinRejectionReason] = useState("");
+  const [joinRequests, setJoinRequests] = useState([]);
+  const [reportTargetUser, setReportTargetUser] = useState(null);
+  const [reportReason, setReportReason] = useState(PREDEFINED_REPORT_REASONS[0]);
+  const [reportDetails, setReportDetails] = useState("");
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
 
   // Centralized Navigation Lock (traps trackpad horizontal swipe-back and browser Back button)
   useNavigationLock({
@@ -415,7 +459,7 @@ export default function MasteryZoneLiveMeeting({
     let cancelled = false;
     const fetchMeeting = async () => {
       try {
-        const token = localStorage.getItem("token") || "";
+        const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
         const inviteToken = new URLSearchParams(window.location.search).get("inviteToken") || "";
         let res;
         try {
@@ -676,14 +720,30 @@ export default function MasteryZoneLiveMeeting({
       setLocalStreamState(updatedStream);
       setIsVideoOff(false);
 
-      // Update WebRTC peer connections
-      peerConnectionsRef.current.forEach((pc) => {
-        const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
+      // Update WebRTC peer connections & renegotiate if adding a new sender
+      peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+        const sender =
+          pc.getSenders().find((s) => s.track && s.track.kind === "video") ||
+          (pc.getTransceivers
+            ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender
+            : null);
         if (sender) {
           sender.replaceTrack(newVideoTrack).catch(() => {});
         } else {
           try {
             pc.addTrack(newVideoTrack, updatedStream);
+            if (pc.signalingState === "stable" && socket?.connected) {
+              pc.createOffer()
+                .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+                .then((offer) => {
+                  socket.emit("webrtc_offer", {
+                    meetingId,
+                    targetSocketId: peerSocketId,
+                    offer,
+                  });
+                })
+                .catch(() => {});
+            }
           } catch {}
         }
       });
@@ -724,13 +784,29 @@ export default function MasteryZoneLiveMeeting({
       setLocalStreamState(updatedStream);
       setIsMuted(false);
 
-      peerConnectionsRef.current.forEach((pc) => {
-        const sender = pc.getSenders().find((s) => s.track && s.track.kind === "audio");
+      peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+        const sender =
+          pc.getSenders().find((s) => s.track && s.track.kind === "audio") ||
+          (pc.getTransceivers
+            ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "audio")?.sender
+            : null);
         if (sender) {
           sender.replaceTrack(newAudioTrack).catch(() => {});
         } else {
           try {
             pc.addTrack(newAudioTrack, updatedStream);
+            if (pc.signalingState === "stable" && socket?.connected) {
+              pc.createOffer()
+                .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+                .then((offer) => {
+                  socket.emit("webrtc_offer", {
+                    meetingId,
+                    targetSocketId: peerSocketId,
+                    offer,
+                  });
+                })
+                .catch(() => {});
+            }
           } catch {}
         }
       });
@@ -892,7 +968,7 @@ export default function MasteryZoneLiveMeeting({
     if (!socket || !meetingId || !hasJoined) return;
 
     const doJoin = () => {
-      const token = localStorage.getItem("token") || "";
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
       const inviteToken = new URLSearchParams(window.location.search).get("inviteToken") || "";
       const effectiveUser = {
         ...currentUser,
@@ -1016,7 +1092,27 @@ export default function MasteryZoneLiveMeeting({
       }
     };
 
+    socket.on("meeting_waiting_approval", () => {
+      setJoinApprovalStatus("waiting");
+    });
+
+    socket.on("meeting_join_rejected", (data) => {
+      setJoinApprovalStatus("rejected");
+      setJoinRejectionReason(data?.message || "The host declined your request to join this meeting.");
+      stopAllMediaHardware();
+    });
+
+    socket.on("meeting_join_request", (reqInfo) => {
+      if (!reqInfo?.socketId) return;
+      setJoinRequests((prev) => {
+        if (prev.some((r) => r.socketId === reqInfo.socketId)) return prev;
+        return [...prev, reqInfo];
+      });
+      toast.info(`${reqInfo.fullName || "A user"} is requesting to join the meeting`);
+    });
+
     socket.on("meeting_joined_success", (data) => {
+      setJoinApprovalStatus("admitted");
       const m = data.meeting || data;
       if (m) {
         setMeetingData((prev) => ({
@@ -1186,6 +1282,9 @@ export default function MasteryZoneLiveMeeting({
     });
 
     return () => {
+      socket.off("meeting_waiting_approval");
+      socket.off("meeting_join_rejected");
+      socket.off("meeting_join_request");
       socket.off("meeting_joined_success");
       socket.off("meeting_peer_joined");
       socket.off("webrtc_offer_received");
@@ -1244,13 +1343,23 @@ export default function MasteryZoneLiveMeeting({
         });
       }
     } else {
-      // User is muting
+      // User is muting: stop hardware microphone track completely so mic is NOT active/accessible
       setIsMuted(true);
       if (localStreamRef.current) {
-        localStreamRef.current.getAudioTracks().forEach((track) => {
-          track.enabled = false;
+        const audioTracks = localStreamRef.current.getAudioTracks();
+        audioTracks.forEach((track) => {
+          try { track.stop(); } catch {}
+          try { localStreamRef.current.removeTrack(track); } catch {}
         });
+        const remaining = new MediaStream(localStreamRef.current.getTracks());
+        localStreamRef.current = remaining;
+        setLocalStreamState(remaining);
       }
+      peerConnectionsRef.current.forEach((pc) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === "audio") ||
+                       (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "audio")?.sender : null);
+        if (sender) sender.replaceTrack(null).catch(() => {});
+      });
       if (socket) {
         socket.emit("meeting_media_toggle", {
           meetingId,
@@ -1297,13 +1406,25 @@ export default function MasteryZoneLiveMeeting({
         });
       }
     } else {
-      // User is turning camera OFF
+      // User is turning camera OFF: stop hardware camera track completely so camera is NOT active/accessible
       setIsVideoOff(true);
       if (localStreamRef.current) {
-        localStreamRef.current.getVideoTracks().forEach((track) => {
-          track.enabled = false;
+        const videoTracks = localStreamRef.current
+          .getVideoTracks()
+          .filter((t) => !t.label.toLowerCase().includes("screen"));
+        videoTracks.forEach((track) => {
+          try { track.stop(); } catch {}
+          try { localStreamRef.current.removeTrack(track); } catch {}
         });
+        const remaining = new MediaStream(localStreamRef.current.getTracks());
+        localStreamRef.current = remaining;
+        setLocalStreamState(remaining);
       }
+      peerConnectionsRef.current.forEach((pc) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === "video") ||
+                       (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender : null);
+        if (sender) sender.replaceTrack(null).catch(() => {});
+      });
       if (socket) {
         socket.emit("meeting_media_toggle", {
           meetingId,
@@ -1722,7 +1843,7 @@ export default function MasteryZoneLiveMeeting({
 
       const finalDuration = durationFromBlob || exactSeconds;
 
-      const token = localStorage.getItem("token") || "";
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
       const nameSet = new Set();
       if (currentUser?.fullName) nameSet.add(currentUser.fullName);
       (participants || []).forEach((p) => {
@@ -1911,6 +2032,63 @@ export default function MasteryZoneLiveMeeting({
         targetSocketId,
       });
       toast.warn(`Removed ${name} from meeting`);
+    }
+  };
+
+  const handleAdmitJoinRequest = (reqInfo) => {
+    if (!isHost || !socket || !reqInfo?.socketId) return;
+    socket.emit("meeting_admit_user", {
+      meetingId,
+      requestSocketId: reqInfo.socketId,
+    });
+    setJoinRequests((prev) => prev.filter((r) => r.socketId !== reqInfo.socketId));
+    toast.success(`Admitted ${reqInfo.fullName || "user"} to the meeting`);
+  };
+
+  const handleRejectJoinRequest = (reqInfo) => {
+    if (!isHost || !socket || !reqInfo?.socketId) return;
+    socket.emit("meeting_reject_user", {
+      meetingId,
+      requestSocketId: reqInfo.socketId,
+      reason: "The host declined your request to join this meeting.",
+    });
+    setJoinRequests((prev) => prev.filter((r) => r.socketId !== reqInfo.socketId));
+    toast.info(`Declined join request from ${reqInfo.fullName || "user"}`);
+  };
+
+  const handleSubmitUserReport = async (e) => {
+    e.preventDefault();
+    if (!reportTargetUser || !reportReason || isSubmittingReport) return;
+    setIsSubmittingReport(true);
+    try {
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+      const res = await fetch(`${API_BASE}/api/meetings/${meetingId}/report-user`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          targetUserId: reportTargetUser.userId || reportTargetUser._id,
+          targetSocketId: reportTargetUser.socketId,
+          targetName: reportTargetUser.fullName,
+          targetEmail: reportTargetUser.email,
+          reason: reportReason,
+          details: reportDetails.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || "Failed to submit report");
+      }
+      toast.success(json.message || `Reported ${reportTargetUser.fullName} and sent warning email.`);
+      setReportTargetUser(null);
+      setReportReason(PREDEFINED_REPORT_REASONS[0]);
+      setReportDetails("");
+    } catch (err) {
+      toast.error(err.message || "Could not submit participant report");
+    } finally {
+      setIsSubmittingReport(false);
     }
   };
 
@@ -2129,7 +2307,7 @@ export default function MasteryZoneLiveMeeting({
     }
     setIsSendingInvite(true);
     try {
-      const token = localStorage.getItem("token") || "";
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
       const res = await fetch(`${API_BASE}/api/meetings/${meetingId}/invite`, {
         method: "POST",
         headers: {
@@ -2535,8 +2713,328 @@ export default function MasteryZoneLiveMeeting({
     );
   }
 
+  if (hasJoined && (joinApprovalStatus === "waiting" || joinApprovalStatus === "rejected")) {
+    const isRejected = joinApprovalStatus === "rejected";
+    return (
+      <div
+        className="mzl-meeting-view"
+        style={{
+          background: "#0f172a",
+          color: "#f8fafc",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          minHeight: "100vh",
+          padding: 24,
+        }}
+      >
+        <div
+          style={{
+            maxWidth: 460,
+            width: "100%",
+            background: "#1e293b",
+            border: `1px solid ${isRejected ? "#ef4444" : "#334155"}`,
+            borderRadius: 16,
+            padding: "32px 28px",
+            textAlign: "center",
+            boxShadow: "0 20px 50px rgba(0,0,0,0.45)",
+          }}
+        >
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: "50%",
+              margin: "0 auto 16px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: isRejected ? "rgba(239,68,68,0.15)" : "rgba(37,99,235,0.18)",
+              color: isRejected ? "#f87171" : "#60a5fa",
+            }}
+          >
+            {isRejected ? <LuCircleAlert size={28} /> : <LuClock size={28} />}
+          </div>
+          <h2 style={{ margin: "0 0 8px", fontSize: 20, fontWeight: 800, color: "#ffffff" }}>
+            {isRejected ? "Join Request Declined" : "Waiting for Host Approval"}
+          </h2>
+          <p style={{ margin: "0 0 20px", fontSize: 14, color: "#94a3b8", lineHeight: 1.6 }}>
+            {isRejected
+              ? joinRejectionReason || "The host declined your request to join this meeting."
+              : `Your request to join "${meetingData.title || meetingId}" has been sent to ${meetingData.hostName || "the host"}. You will enter automatically once confirmed.`}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              stopAllMediaHardware();
+              onLeaveMeeting?.();
+            }}
+            style={{
+              padding: "10px 20px",
+              borderRadius: 8,
+              border: "1px solid #475569",
+              background: "#0f172a",
+              color: "#f8fafc",
+              fontWeight: 700,
+              fontSize: 13.5,
+              cursor: "pointer",
+            }}
+          >
+            {isRejected ? "Return to Live Study" : "Cancel & Leave"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="mzl-meeting-view" data-testid="mastery-zone-live-meeting" style={{ background: "#0f172a", color: "#f8fafc" }}>
+      {/* Dedicated hidden audio players so two-way WebRTC audio always plays */}
+      {Object.entries(remoteStreams).map(([peerSid, stream]) => (
+        <RemoteAudioPlayer
+          key={`audio_${peerSid}`}
+          stream={stream}
+          selectedAudioOutput={selectedAudioOutputDevice}
+        />
+      ))}
+
+      {/* Host Join Request Approval Overlay (Knock Queue) */}
+      {isHost && joinRequests.length > 0 && (
+        <div
+          data-testid="host-knock-queue"
+          style={{
+            position: "fixed",
+            top: 64,
+            right: 20,
+            zIndex: 9999,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            maxWidth: 370,
+            width: "calc(100vw - 32px)",
+          }}
+        >
+          {joinRequests.map((req) => (
+            <div
+              key={req.socketId}
+              style={{
+                background: "#1e293b",
+                border: "1px solid #3b82f6",
+                borderRadius: 14,
+                padding: "14px 16px",
+                boxShadow: "0 16px 36px rgba(0,0,0,0.5)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: "50%",
+                    background: "linear-gradient(135deg, #2563eb, #4f46e5)",
+                    color: "#ffffff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 16,
+                    fontWeight: 800,
+                    flexShrink: 0,
+                  }}
+                >
+                  {(req.fullName || "U")[0].toUpperCase()}
+                </div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "#60a5fa", textTransform: "uppercase" }}>
+                    Join Request
+                  </div>
+                  <div style={{ fontSize: 14.5, fontWeight: 800, color: "#ffffff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {req.fullName || "Learner"}
+                  </div>
+                  <div style={{ fontSize: 12, color: "#94a3b8", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {req.email || `@${req.username || "learner"}`}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => handleAdmitJoinRequest(req)}
+                  data-testid={`admit-user-${req.socketId}`}
+                  style={{
+                    flex: 1,
+                    padding: "8px 12px",
+                    borderRadius: 8,
+                    border: "none",
+                    background: "#16a34a",
+                    color: "#ffffff",
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  Confirm & Admit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRejectJoinRequest(req)}
+                  data-testid={`reject-user-${req.socketId}`}
+                  style={{
+                    flex: 1,
+                    padding: "8px 12px",
+                    borderRadius: 8,
+                    border: "1px solid #ef4444",
+                    background: "rgba(239,68,68,0.12)",
+                    color: "#fca5a5",
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  Reject
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Host Report Participant Modal */}
+      {reportTargetUser && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10000,
+            background: "rgba(2, 6, 23, 0.72)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <form
+            onSubmit={handleSubmitUserReport}
+            style={{
+              maxWidth: 460,
+              width: "100%",
+              background: "#1e293b",
+              border: "1px solid #334155",
+              borderRadius: 16,
+              padding: "22px 24px",
+              color: "#f8fafc",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.55)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "#ffffff" }}>
+                  Report Participant
+                </h3>
+                <div style={{ fontSize: 12.5, color: "#94a3b8", marginTop: 2 }}>
+                  {reportTargetUser.fullName} {reportTargetUser.email ? `(${reportTargetUser.email})` : ""}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportTargetUser(null)}
+                style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: 18 }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ fontSize: 12, fontWeight: 700, color: "#cbd5e1" }}>
+              Select Predefined Reason (Warning Email will be sent to user):
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {PREDEFINED_REPORT_REASONS.map((reason) => (
+                <label
+                  key={reason}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    border: reportReason === reason ? "1px solid #ef4444" : "1px solid #334155",
+                    background: reportReason === reason ? "rgba(239,68,68,0.12)" : "#0f172a",
+                    cursor: "pointer",
+                    fontSize: 13,
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="meetingReportReason"
+                    value={reason}
+                    checked={reportReason === reason}
+                    onChange={() => setReportReason(reason)}
+                  />
+                  <span>{reason}</span>
+                </label>
+              ))}
+            </div>
+
+            <textarea
+              rows={2}
+              placeholder="Optional additional notes..."
+              value={reportDetails}
+              onChange={(e) => setReportDetails(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "8px 10px",
+                borderRadius: 8,
+                border: "1px solid #334155",
+                background: "#0f172a",
+                color: "#f8fafc",
+                fontSize: 13,
+                resize: "vertical",
+                boxSizing: "border-box",
+              }}
+            />
+
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                onClick={() => setReportTargetUser(null)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: 8,
+                  border: "1px solid #475569",
+                  background: "transparent",
+                  color: "#cbd5e1",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmittingReport}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: "#dc2626",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  cursor: isSubmittingReport ? "not-allowed" : "pointer",
+                  opacity: isSubmittingReport ? 0.7 : 1,
+                }}
+              >
+                {isSubmittingReport ? "Sending Warning..." : "Submit Report & Send Warning Email"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {/* =========================================================================
           1. GOOGLE MEET TOP HEADER BAR
           ========================================================================= */}
@@ -2599,6 +3097,31 @@ export default function MasteryZoneLiveMeeting({
             >
               {meetingId}
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(inviteLink);
+                toast.success("Meeting join link copied! Share it with participants.");
+              }}
+              data-testid="share-meeting-link-btn"
+              title="Share / Copy Meeting Joining Link"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                background: "#1e293b",
+                border: "1px solid #334155",
+                color: "#e2e8f0",
+                padding: "4px 10px",
+                borderRadius: 8,
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <LuCopy size={12} />
+              <span>Share Link</span>
+            </button>
           </div>
         </div>
 
@@ -3690,14 +4213,30 @@ export default function MasteryZoneLiveMeeting({
                           <LuMic size={14} color="#16a34a" title="Microphone On" />
                         )}
                         {isHost && !p.isLocal && (
-                          <button
-                            type="button"
-                            onClick={() => handleHostKickUser(p.socketId, p.fullName)}
-                            title="Remove participant"
-                            style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8" }}
-                          >
-                            <LuUserX size={14} />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReportTargetUser(p);
+                                setReportReason(PREDEFINED_REPORT_REASONS[0]);
+                                setReportDetails("");
+                              }}
+                              title="Report participant & send warning email"
+                              data-testid={`report-user-${p.socketId}`}
+                              style={{ background: "none", border: "none", cursor: "pointer", color: "#f59e0b" }}
+                            >
+                              <LuCircleAlert size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleHostKickUser(p.socketId, p.fullName)}
+                              title="Remove participant"
+                              data-testid={`kick-user-${p.socketId}`}
+                              style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444" }}
+                            >
+                              <LuUserX size={14} />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

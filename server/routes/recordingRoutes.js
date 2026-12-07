@@ -827,6 +827,10 @@ router.post(
       });
 
       await recording.save();
+      try {
+        const adminRouter = require("./adminRoutes");
+        if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+      } catch {}
 
       // Broadcast socket event if meetingId exists
       const io = req.app.get("io");
@@ -1037,6 +1041,10 @@ router.post(
       });
 
       await recording.save();
+      try {
+        const adminRouter = require("./adminRoutes");
+        if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+      } catch {}
 
       if (procSession) {
         if (isCameraStream) {
@@ -1447,6 +1455,10 @@ router.delete("/:recordingId", authenticateToken, async (req, res) => {
       recording.status = "deletion_failed";
       recording.deletionError = delResult.error || "Filesystem unlink error";
       await recording.save();
+      try {
+        const adminRouter = require("./adminRoutes");
+        if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+      } catch {}
 
       return res.status(500).json({
         error: `Failed to safely delete recording file: ${delResult.error}. Database record retained for recovery.`,
