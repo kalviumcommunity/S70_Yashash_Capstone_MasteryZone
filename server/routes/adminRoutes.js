@@ -254,14 +254,14 @@ router.get("/overview", async (req, res) => {
     }
 
     const { startDate, endDate } = parseDateRange(range, qStart, qEnd);
-    const newUsersInRange = genuineData.users.filter((u) => {
-      const d = u.createdAt;
-      return d && d >= startDate && d <= endDate;
-    }).length;
 
     // 1. Genuine Registered Users (directly counted via indexed queries or cache)
     const genuineData = await getCachedGenuineUsers();
     const totalRegisteredUsers = genuineData.users.length;
+    const newUsersInRange = genuineData.users.filter((u) => {
+      const d = u.createdAt;
+      return d && d >= startDate && d <= endDate;
+    }).length;
     const activeUsersInRange = genuineData.users.filter((u) => {
       const d = u.lastActiveDate || u.updatedAt || u.createdAt;
       return d && d >= startDate && d <= endDate;
