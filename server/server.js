@@ -1496,10 +1496,7 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
         (!targetEmail || String(entry.email).toLowerCase() === String(targetEmail).toLowerCase())
       ));
 
-      if (meeting.isPrivate && !isHost && !isAdmitted && !isAdmin && !hasValidInvite) {
-        socket.emit("meeting_error", { message: "Access denied. This is a private meeting." });
-        return;
-      }
+      // Authenticated users with the meeting link proceed to host knock approval (below) unless already host/admin/invited/admitted
 
       // If meeting was ended and creator re-joins, reactivate it
       if (meeting.status === "ended") {

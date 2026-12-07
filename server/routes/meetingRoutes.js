@@ -529,14 +529,6 @@ router.get("/:meetingId", authenticateToken, async (req, res) => {
     const authenticatedUser = req.user ? await User.findById(currentUserId).select("email").lean() : null;
     const hasInvite = isValidMeetingInviteToken(meeting, req.query?.inviteToken, authenticatedUser?.email);
 
-    if (meeting.isPrivate && !isHost && !isParticipant && !isAdmin && !hasInvite) {
-      return res.status(403).json({
-        success: false,
-        isPrivate: true,
-        message: "This is a private meeting. You are not authorized to view or join it.",
-      });
-    }
-
     if (meeting.status === "ended" || meeting.isEnded === true) {
       return res.status(200).json({
         success: true,
@@ -598,14 +590,6 @@ router.post("/:meetingId/join", authenticateToken, async (req, res) => {
     const isExistingParticipant = (meeting.participants || []).some((p) => String(p.userId) === String(userId));
     const inviteEmail = user?.email || String(req.body?.email || "").trim().toLowerCase();
     const hasInvite = isValidMeetingInviteToken(meeting, req.body?.inviteToken, inviteEmail);
-
-    if (meeting.isPrivate && !isHost && !isExistingParticipant && !isAdmin && !hasInvite) {
-      return res.status(403).json({
-        success: false,
-        isPrivate: true,
-        message: "This is a private meeting. You are not authorized to join it.",
-      });
-    }
 
     if (meeting.status === "ended") {
       if (isHost) {

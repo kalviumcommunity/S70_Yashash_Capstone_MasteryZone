@@ -226,11 +226,21 @@ export default function MasteryZoneLiveLanding({
 
   const handleJoinSubmit = (e) => {
     e?.preventDefault();
-    let cleanCode = inputCode.trim().toLowerCase();
-    if (!cleanCode) {
+    const rawInput = inputCode.trim();
+    if (!rawInput) {
       toast.error("Please enter a meeting code or link");
       return;
     }
+
+    let extractedInviteToken = "";
+    try {
+      if (rawInput.includes("?") && rawInput.includes("inviteToken=")) {
+        const queryPart = rawInput.split("?")[1] || "";
+        extractedInviteToken = new URLSearchParams(queryPart).get("inviteToken") || "";
+      }
+    } catch {}
+
+    let cleanCode = rawInput.toLowerCase();
     if (cleanCode.includes("/meeting/")) {
       cleanCode = cleanCode.split("/meeting/").pop().split("?")[0].split("/")[0];
     } else if (cleanCode.includes("meetingid=")) {
@@ -243,7 +253,9 @@ export default function MasteryZoneLiveLanding({
       cleanCode = `${alphanumeric.slice(0, 3)}-${alphanumeric.slice(3, 7)}-${alphanumeric.slice(7, 10)}`;
     }
     setShowJoinModal(false);
-    onJoinMeetingById(cleanCode);
+    onJoinMeetingById(
+      extractedInviteToken ? `${cleanCode}?inviteToken=${encodeURIComponent(extractedInviteToken)}` : cleanCode
+    );
   };
 
   const handleQuickLaunchTrack = async (track) => {

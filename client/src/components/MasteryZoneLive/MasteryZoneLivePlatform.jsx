@@ -369,7 +369,15 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
     if (isActionPending) return;
     setIsActionPending(true);
     try {
-      let cleanCode = String(code || "").trim().toLowerCase();
+      const rawCode = String(code || "").trim();
+      let inviteToken = "";
+      try {
+        if (rawCode.includes("?") && rawCode.includes("inviteToken=")) {
+          inviteToken = new URLSearchParams(rawCode.split("?")[1] || "").get("inviteToken") || "";
+        }
+      } catch {}
+
+      let cleanCode = rawCode.split("?")[0].trim().toLowerCase();
       if (cleanCode.includes("/meeting/")) {
         cleanCode = cleanCode.split("/meeting/").pop().split("?")[0].split("/")[0];
       }
@@ -385,6 +393,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
       const payload = {
         fullName: effectiveUserName,
         guestId: effectiveUserId,
+        ...(inviteToken ? { inviteToken } : {}),
       };
 
       let res;
@@ -420,10 +429,10 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
       } else {
         sessionStorage.removeItem(`mz_host_${actualMeetingId}`);
       }
-      toast.success(`Joined meeting room: ${actualMeetingId}`);
+      toast.success(`Connecting to meeting room: ${actualMeetingId}`);
       setActiveMeetingId(actualMeetingId);
       if (window.location.pathname.startsWith("/live") || window.location.pathname.startsWith("/meeting")) {
-        navigate(`/meeting/${actualMeetingId}`);
+        navigate(`/meeting/${actualMeetingId}${inviteToken ? `?inviteToken=${encodeURIComponent(inviteToken)}` : ""}`);
       }
     } catch (err) {
       toast.error(err.message || "Meeting code invalid or inactive");
