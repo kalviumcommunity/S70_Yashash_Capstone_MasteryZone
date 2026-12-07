@@ -1135,8 +1135,7 @@ export default function MasteryZoneLiveMeeting({
 
     if (allowRenegotiate && needsOffer && pc.signalingState === "stable" && socket?.connected && peerSocketId) {
       try {
-        const rawOffer = await pc.createOffer();
-        const offer = { type: rawOffer.type, sdp: boostSdpVideoBitrate(rawOffer.sdp, isScreenSharingRef.current ? 3500 : 2500) };
+        const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         socket.emit("webrtc_offer", {
           meetingId,
@@ -1315,8 +1314,7 @@ export default function MasteryZoneLiveMeeting({
       toast.info(`${user.fullName || "A peer"} joined the meeting`);
       const pc = createPeerConnection(socketId);
       try {
-        const rawOffer = await pc.createOffer();
-        const offer = { type: rawOffer.type, sdp: boostSdpVideoBitrate(rawOffer.sdp, isScreenSharingRef.current ? 3500 : 2500) };
+        const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         socket.emit("webrtc_offer", {
           meetingId,
@@ -1345,8 +1343,7 @@ export default function MasteryZoneLiveMeeting({
         // Attach local audio/video/screen tracks to matched sendrecv transceivers BEFORE creating answer
         await attachOrUpdatePeerMedia(pc, fromSocketId, { allowRenegotiate: false });
         await processQueuedCandidates(fromSocketId, pc);
-        const rawAnswer = await pc.createAnswer();
-        const answer = { type: rawAnswer.type, sdp: boostSdpVideoBitrate(rawAnswer.sdp, isScreenSharingRef.current ? 3500 : 2500) };
+        const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         socket.emit("webrtc_answer", {
           meetingId,
