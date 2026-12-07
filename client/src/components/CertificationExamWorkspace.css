@@ -368,9 +368,16 @@
 }
 
 .mz-palette-circle-btn.flagged:not(.active) {
-  background: var(--mz-amber-bg);
-  color: var(--mz-amber-text);
-  border: 1px solid var(--mz-amber-border);
+  background: #fff7ed;
+  color: #ea580c;
+  border: 1.5px solid #f97316;
+  font-weight: 800;
+}
+
+.mz-palette-circle-btn.active.flagged {
+  background: #ea580c;
+  color: #ffffff;
+  box-shadow: 0 0 0 2.5px rgba(249, 115, 22, 0.45), 0 2px 6px rgba(234, 88, 12, 0.35);
 }
 
 .mz-palette-strip-divider {
@@ -927,6 +934,20 @@
   border-color: var(--mz-emerald-border);
 }
 
+.mz-sidebar-grid-btn.flagged:not(.active) {
+  background: #fff7ed;
+  color: #ea580c;
+  border-color: #f97316;
+  font-weight: 800;
+}
+
+.mz-sidebar-grid-btn.active.flagged {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #ea580c;
+  box-shadow: 0 0 0 2.5px rgba(249, 115, 22, 0.45), 0 2px 6px rgba(234, 88, 12, 0.35);
+}
+
 .mz-sidebar-grid-btn.coding {
   background: var(--mz-purple-bg);
   border-color: var(--mz-purple-border);
@@ -1326,12 +1347,12 @@
   overflow: hidden;
 }
 
-/* Floating Picture-in-Picture (PIP) Proctoring Widget - docked safely on bottom left away from editor controls */
+/* Floating Picture-in-Picture (PIP) Proctoring Widget - docked safely on bottom right away from editor & test panels */
 .mz-cert-pip-proctor {
   position: fixed;
-  bottom: 24px;
-  left: 24px;
-  width: 176px;
+  bottom: 34px;
+  right: 18px;
+  width: 156px;
   background: rgba(15, 23, 42, 0.94);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);

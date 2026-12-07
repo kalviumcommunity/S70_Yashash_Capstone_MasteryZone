@@ -1303,10 +1303,12 @@ export default function CertificationExamWorkspace({
 
       const target = e.target;
       const tag = target?.tagName?.toUpperCase();
-      if (
-        tag === "INPUT" ||
+      const isTextInput =
         tag === "TEXTAREA" ||
         tag === "SELECT" ||
+        (tag === "INPUT" && !["radio", "checkbox", "button"].includes(String(target?.type || "").toLowerCase()));
+      if (
+        isTextInput ||
         target?.isContentEditable ||
         (typeof target?.closest === "function" && target.closest(".monaco-editor"))
       ) {
@@ -2598,8 +2600,8 @@ export default function CertificationExamWorkspace({
 
                 let cls = "mz-palette-circle-btn";
                 if (isCurrent) cls += " active";
+                if (isFlagged) cls += " flagged";
                 else if (isAnswered) cls += " answered";
-                else if (isFlagged) cls += " flagged";
 
                 return (
                   <button
@@ -2949,8 +2951,8 @@ export default function CertificationExamWorkspace({
 
                 let cls = "mz-sidebar-grid-btn";
                 if (isCurrent) cls += " active";
+                if (isFlagged) cls += " flagged";
                 else if (isAnswered) cls += " answered";
-                else if (isFlagged) cls += " flagged";
 
                 return (
                   <button
@@ -3103,7 +3105,7 @@ export default function CertificationExamWorkspace({
                     >
                       <LuFlag
                         size={14}
-                        color={flaggedMcqs.has(currentQuestionIndex) ? "#eab308" : "#475569"}
+                        color={flaggedMcqs.has(currentQuestionIndex) ? "#f97316" : "#475569"}
                       />
                       <span>
                         {flaggedMcqs.has(currentQuestionIndex) ? "Flagged ✓" : "Flag Question"}
