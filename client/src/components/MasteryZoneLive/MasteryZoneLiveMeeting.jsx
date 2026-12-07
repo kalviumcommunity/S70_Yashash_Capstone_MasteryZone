@@ -949,16 +949,30 @@ export default function MasteryZoneLiveMeeting({
       });
     };
 
+    socket.on("connect", doJoin);
     if (socket.connected) {
       doJoin();
-    } else {
-      socket.once("connect", doJoin);
     }
 
     return () => {
       socket.off("connect", doJoin);
     };
   }, [socket, meetingId, hasJoined, participantName]);
+
+  // Ensure host pulls any waiting knock requests whenever socket connects or isHost resolves
+  useEffect(() => {
+    if (!socket || !meetingId || !isHost) return;
+    const fetchPendingKnocks = () => {
+      socket.emit("meeting_get_pending_requests", { meetingId });
+    };
+    socket.on("connect", fetchPendingKnocks);
+    if (socket.connected) {
+      fetchPendingKnocks();
+    }
+    return () => {
+      socket.off("connect", fetchPendingKnocks);
+    };
+  }, [socket, meetingId, isHost]);
 
   // -------------------------------------------------------------
   // WebRTC Peer Connection & Encoding Helpers
@@ -2504,6 +2518,105 @@ export default function MasteryZoneLiveMeeting({
           fontFamily: "'Plus Jakarta Sans', Inter, -apple-system, BlinkMacSystemFont, sans-serif",
         }}
       >
+        {isHost && joinRequests.length > 0 && (
+          <div
+            data-testid="host-knock-queue-lobby"
+            style={{
+              position: "fixed",
+              top: 76,
+              right: 20,
+              zIndex: 9999,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              maxWidth: 370,
+              width: "calc(100vw - 32px)",
+            }}
+          >
+            {joinRequests.map((req) => (
+              <div
+                key={`lobby_${req.socketId}`}
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #3b82f6",
+                  borderRadius: 14,
+                  padding: "14px 16px",
+                  boxShadow: "0 16px 36px rgba(15, 23, 42, 0.16)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <div
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: "50%",
+                      background: "linear-gradient(135deg, #2563eb, #4f46e5)",
+                      color: "#ffffff",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 15,
+                      fontWeight: 800,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {(req.fullName || "U")[0].toUpperCase()}
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "#2563eb", textTransform: "uppercase" }}>
+                      Join Request
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {req.fullName || "Learner"}
+                    </div>
+                    {req.email && (
+                      <div style={{ fontSize: 12, color: "#64748b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {req.email}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    onClick={() => handleRejectJoinRequest(req)}
+                    style={{
+                      padding: "7px 14px",
+                      borderRadius: 8,
+                      border: "1px solid #fecaca",
+                      background: "#fef2f2",
+                      color: "#dc2626",
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAdmitJoinRequest(req)}
+                    style={{
+                      padding: "7px 14px",
+                      borderRadius: 8,
+                      border: "none",
+                      background: "#2563eb",
+                      color: "#ffffff",
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Confirm &amp; Admit
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         <header
           style={{
             height: 64,

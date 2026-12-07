@@ -58,7 +58,7 @@ export function getSharedSocket(targetUrl, options = {}) {
   // Ensure latest token from storage is used on reconnect attempts
   if (socket.io) {
     socket.io.on("reconnect_attempt", () => {
-      const freshToken = localStorage.getItem("token") || "";
+      const freshToken = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
       if (freshToken) {
         socket.auth = { ...socket.auth, token: freshToken };
       }

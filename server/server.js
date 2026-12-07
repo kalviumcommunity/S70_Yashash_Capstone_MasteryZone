@@ -1576,24 +1576,31 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
           hostName: meeting.hostName || "Host",
         });
 
+        const reqNotifyPayload = {
+          requestId: socket.id,
+          socketId: socket.id,
+          userId: targetUid,
+          fullName: targetName,
+          username: knockPayload.username,
+          email: targetEmail,
+          avatarUrl: knockPayload.avatarUrl,
+          requestedAt: knockPayload.requestedAt,
+          meetingId: canonicalId,
+        };
+
         // Notify host socket(s) currently in the room
         const roomSockets = io.sockets.adapter.rooms.get(roomName) || new Set();
         roomSockets.forEach((sid) => {
           const s = io.sockets.sockets.get(sid);
-          if (s && s.data?.meetingUser?.isHost) {
-            s.emit("meeting_join_request", {
-              requestId: socket.id,
-              socketId: socket.id,
-              userId: targetUid,
-              fullName: targetName,
-              username: knockPayload.username,
-              email: targetEmail,
-              avatarUrl: knockPayload.avatarUrl,
-              requestedAt: knockPayload.requestedAt,
-              meetingId: canonicalId,
-            });
+          if (s && (s.data?.meetingUser?.isHost || (meeting.hostUserId && String(s.data?.userId) === String(meeting.hostUserId)))) {
+            s.emit("meeting_join_request", reqNotifyPayload);
           }
         });
+
+        // Also notify host's personal authenticated user room (covers lobby, reconnects, or multi-tab)
+        if (meeting.hostUserId) {
+          io.to(`user_${String(meeting.hostUserId)}`).emit("meeting_join_request", reqNotifyPayload);
+        }
         return;
       }
 
@@ -1621,6 +1628,30 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
       console.error("join_meeting error:", err);
       socket.emit("meeting_error", { message: err.message });
     }
+  });
+
+  socket.on("meeting_get_pending_requests", async ({ meetingId }) => {
+    if (!meetingId) return;
+    try {
+      const cleanId = String(meetingId).trim().toLowerCase();
+      const nonDashed = cleanId.replace(/-/g, "");
+      const meeting = await Meeting.findOne({
+        $or: [{ meetingId: cleanId }, { meetingId: nonDashed }, { invitationCode: cleanId }],
+      }).select("meetingId hostUserId").lean();
+      if (!meeting || !isMeetingHostOrAdmin(socket, meeting)) return;
+
+      const canonicalId = meeting.meetingId;
+      const pendingMap = pendingKnocksByMeeting.get(canonicalId);
+      if (pendingMap && pendingMap.size > 0) {
+        pendingMap.forEach((reqInfo) => {
+          if (io.sockets.sockets.get(reqInfo.socketId)) {
+            socket.emit("meeting_join_request", reqInfo);
+          } else {
+            pendingMap.delete(reqInfo.socketId);
+          }
+        });
+      }
+    } catch {}
   });
 
   socket.on("meeting_admit_user", async ({ meetingId, requestSocketId }) => {
