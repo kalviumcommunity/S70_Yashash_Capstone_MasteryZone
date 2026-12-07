@@ -235,7 +235,7 @@ const AdminOverview = () => {
   const datePickerRef = useRef(null);
   const chartSvgRef = useRef(null);
 
-  const fetchOverview = async (range = filterRange, start = customStart, end = customEnd, isBackground = false) => {
+  const fetchOverview = async (range = filterRange, start = customStart, end = customEnd, isBackground = false, forceFresh = false) => {
     try {
       if (!isBackground && !overviewData) {
         setLoading(true);
@@ -249,10 +249,13 @@ const AdminOverview = () => {
       if (range === "custom" && start && end) {
         url += `&startDate=${start}&endDate=${end}`;
       }
+      if (forceFresh) {
+        url += `&fresh=1`;
+      }
 
       const res = await deduplicatedFetch(url, {
         headers: { Authorization: `Bearer ${token}` },
-        cacheTtlMs: 5000,
+        cacheTtlMs: forceFresh ? 0 : 2000,
       });
 
       if (res.ok) {
@@ -275,10 +278,11 @@ const AdminOverview = () => {
   };
 
   useEffect(() => {
-    fetchOverview(filterRange, customStart, customEnd);
+    if (filterRange === "custom" && (!customStart || !customEnd)) return;
+    fetchOverview(filterRange, customStart, customEnd, false, true);
     const interval = setInterval(() => {
       if (isDocumentVisible()) {
-        fetchOverview(filterRange, customStart, customEnd, true);
+        fetchOverview(filterRange, customStart, customEnd, true, true);
       }
     }, 20000); // 20s auto-refresh for real-time live data
 
@@ -293,7 +297,7 @@ const AdminOverview = () => {
     const socket = getSharedSocket();
     const handleRealTimeEvent = () => {
       invalidateCachePattern("/api/admin/overview");
-      fetchOverview(filterRange, customStart, customEnd, true);
+      fetchOverview(filterRange, customStart, customEnd, true, true);
     };
 
     socket.on("live_session_update", handleRealTimeEvent);
@@ -314,7 +318,7 @@ const AdminOverview = () => {
       socket.off("ADMIN_USERS_UPDATED", handleRealTimeEvent);
       releaseSharedSocket(socket);
     };
-  }, [filterRange]);
+  }, [filterRange, customStart, customEnd]);
 
   const handleSelectRange = (rangeKey, label) => {
     setFilterRange(rangeKey);
@@ -322,7 +326,6 @@ const AdminOverview = () => {
     setDateLabel(label);
     if (rangeKey !== "custom") {
       setShowDatePicker(false);
-      fetchOverview(rangeKey, customStart, customEnd);
     }
   };
 
@@ -334,7 +337,7 @@ const AdminOverview = () => {
     const label = `${startObj.toLocaleDateString("en-US", { month: "short", day: "numeric" })} - ${endObj.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
     setDateLabel(label);
     setShowDatePicker(false);
-    fetchOverview("custom", customStart, customEnd);
+    fetchOverview("custom", customStart, customEnd, false, true);
   };
 
   const stats = overviewData?.stats || {};
@@ -482,8 +485,13 @@ const AdminOverview = () => {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24, maxWidth: 1280, margin: "0 auto", paddingBottom: 48, position: "relative" }}>
-      {/* Background Fetching Indicator */}
-      {isFetching && <div className="mz-top-loading-bar" />}
+      {/* Background Fetching Indicator (fixed overlay so it never shifts page layout) */}
+      {isFetching && (
+        <div
+          className="mz-top-loading-bar"
+          style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 9999, pointerEvents: "none" }}
+        />
+      )}
 
       {/* Error Banner if any */}
       {errorState && (
@@ -501,9 +509,6 @@ const AdminOverview = () => {
           </div>
           <div>
             <h1 className="mz-admin-page-title">Platform Overview</h1>
-            <p className="mz-admin-page-subtitle">
-              Real-time platform telemetry, user metrics, and verified database statistics
-            </p>
           </div>
         </div>
 
@@ -647,10 +652,10 @@ const AdminOverview = () => {
                 <LuUserCheck style={{ width: 20, height: 20 }} />
               </div>
               <span className="mz-admin-metric-badge" style={{ background: "var(--mz-green-bg)", color: "#059669" }}>
-                Live 24h
+                {dateLabel}
               </span>
             </div>
-            <p className="mz-admin-metric-label">Active Today</p>
+            <p className="mz-admin-metric-label">Active Users</p>
             <h3 className="mz-admin-metric-value">
               {Number(stats.activeToday?.value || 0).toLocaleString()}
             </h3>
@@ -696,7 +701,7 @@ const AdminOverview = () => {
                 <LuFileText style={{ width: 20, height: 20 }} />
               </div>
               <span className="mz-admin-metric-badge" style={{ background: "var(--mz-amber-bg)", color: "#d97706" }}>
-                Exams
+                {dateLabel}
               </span>
             </div>
             <p className="mz-admin-metric-label">Assessments</p>
@@ -719,7 +724,7 @@ const AdminOverview = () => {
                 <LuCode style={{ width: 20, height: 20 }} />
               </div>
               <span className="mz-admin-metric-badge" style={{ background: "var(--mz-indigo-bg, #e0e7ff)", color: "#4f46e5" }}>
-                Compiler
+                {dateLabel}
               </span>
             </div>
             <p className="mz-admin-metric-label">Coding Submissions</p>
@@ -757,7 +762,7 @@ const AdminOverview = () => {
             <div style={{ height: 8, background: "var(--mz-surface-muted)", borderRadius: 9999, overflow: "hidden" }}>
               <div
                 style={{
-                  width: `${Math.max(2, Math.min(100, stats.storageUsed?.percentage || 0))}%`,
+                  width: `${Math.min(100, stats.storageUsed?.percentage || 0)}%`,
                   height: "100%",
                   background: "linear-gradient(90deg, #6366f1 0%, #a855f7 100%)",
                   borderRadius: 9999,

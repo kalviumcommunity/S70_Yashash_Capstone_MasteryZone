@@ -244,15 +244,20 @@ const parseDateRange = (range = "30d", customStart, customEnd) => {
 // ─────────────────────────────────────────────────────────────────────────────
 router.get("/overview", async (req, res) => {
   try {
-    const { range = "30d", startDate: qStart, endDate: qEnd } = req.query;
+    const { range = "30d", startDate: qStart, endDate: qEnd, fresh } = req.query;
     const cacheKey = `overview_${range}_${qStart || ""}_${qEnd || ""}`;
-    const cachedData = getAdminCache(cacheKey, 30000);
-    if (cachedData) {
-      return res.status(200).json(cachedData);
+    if (fresh !== "1") {
+      const cachedData = getAdminCache(cacheKey, 3000);
+      if (cachedData) {
+        return res.status(200).json(cachedData);
+      }
     }
 
     const { startDate, endDate } = parseDateRange(range, qStart, qEnd);
-    const now = new Date();
+    const newUsersInRange = genuineData.users.filter((u) => {
+      const d = u.createdAt;
+      return d && d >= startDate && d <= endDate;
+    }).length;
 
     // 1. Genuine Registered Users (directly counted via indexed queries or cache)
     const genuineData = await getCachedGenuineUsers();
@@ -302,9 +307,9 @@ router.get("/overview", async (req, res) => {
     const { userIds: genuineUserIds, userEmails: genuineUserEmails, resolveUser } = genuineData;
 
     const [
-      certAllTime,
-      moduleAllTime,
-      totalCodingSubmissionsAllTime,
+      certInRange,
+      moduleInRange,
+      codingSubmissionsInRange,
       dailySubmissions,
       dailyCerts,
       dailyActivities,
@@ -313,17 +318,20 @@ router.get("/overview", async (req, res) => {
       recentSubmissions,
       recentProjects,
       proctoredCount,
-      projectAllTime,
-      proctoredAllTime,
+      projectInRange,
+      proctoredInRange,
     ] = await Promise.all([
       CertificationAttempt.countDocuments({
         $or: [{ userId: { $in: genuineUserIds } }, { candidateEmail: { $in: genuineUserEmails } }],
+        createdAt: { $gte: startDate, $lte: endDate },
       }),
       ModuleAssessmentAttempt.countDocuments({
         userId: { $in: genuineUserIds },
+        createdAt: { $gte: startDate, $lte: endDate },
       }),
       ChallengeSubmission.countDocuments({
         userId: { $in: genuineUserIds },
+        createdAt: { $gte: startDate, $lte: endDate },
       }),
       ChallengeSubmission.aggregate([
         { $match: { userId: { $in: genuineUserIds }, createdAt: { $gte: startDate, $lte: endDate } } },
@@ -358,12 +366,13 @@ router.get("/overview", async (req, res) => {
         },
       ]),
       ChallengeSubmission.aggregate([
-        { $match: { userId: { $in: genuineUserIds } } },
+        { $match: { userId: { $in: genuineUserIds }, createdAt: { $gte: startDate, $lte: endDate } } },
         { $group: { _id: "$language", count: { $sum: 1 } } },
         { $sort: { count: -1 } },
       ]),
       CertificationAttempt.find({
         $or: [{ userId: { $in: genuineUserIds } }, { candidateEmail: { $in: genuineUserEmails } }],
+        createdAt: { $gte: startDate, $lte: endDate },
       })
         .select("_id candidateName candidateEmail certTitle score percentage passed finalVerdict status createdAt submittedAt userId")
         .sort({ createdAt: -1 })
@@ -371,6 +380,7 @@ router.get("/overview", async (req, res) => {
         .lean(),
       ChallengeSubmission.find({
         userId: { $in: genuineUserIds },
+        createdAt: { $gte: startDate, $lte: endDate },
       })
         .select("_id challengeTitle status score language adminNote createdAt userId")
         .sort({ createdAt: -1 })
@@ -378,6 +388,7 @@ router.get("/overview", async (req, res) => {
         .lean(),
       ProjectSubmission.find({
         userId: { $in: genuineUserIds },
+        createdAt: { $gte: startDate, $lte: endDate },
       })
         .select("_id sessionId projectTitle status passed marksObtained totalMarks percentage candidateDetails submittedAt createdAt userId")
         .sort({ createdAt: -1 })
@@ -389,13 +400,15 @@ router.get("/overview", async (req, res) => {
       }),
       ProjectSubmission.countDocuments({
         userId: { $in: genuineUserIds },
+        createdAt: { $gte: startDate, $lte: endDate },
       }),
       ProctoredCodingSession.countDocuments({
         userId: { $in: genuineUserIds },
+        createdAt: { $gte: startDate, $lte: endDate },
       }),
     ]);
 
-    const totalAssessmentsAllTime = certAllTime + moduleAllTime + projectAllTime + proctoredAllTime + totalCodingSubmissionsAllTime;
+    const totalAssessmentsInRange = certInRange + moduleInRange + projectInRange + proctoredInRange + codingSubmissionsInRange;
 
     // 4. Cached Storage Calculation
     const recordingsDir = getRecordingsDir();
@@ -403,7 +416,7 @@ router.get("/overview", async (req, res) => {
     const { recordingsBytes, certsBytes } = getCachedDirSize(recordingsDir, certificatesDir);
     const totalStorageBytes = recordingsBytes + certsBytes;
     const quotaBytes = 10 * 1024 * 1024 * 1024; // 10 GB
-    const storagePercentage = Math.max(1, Math.min(100, Math.round((totalStorageBytes / quotaBytes) * 100)));
+    const storagePercentage = Math.min(100, Math.round((totalStorageBytes / quotaBytes) * 100));
 
     // 5. High-Speed User Activity Trend
     const diffDays = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / (24 * 60 * 60 * 1000)));
@@ -602,23 +615,23 @@ router.get("/overview", async (req, res) => {
         stats: {
           totalUsers: {
             value: totalRegisteredUsers,
-            trend: "+0% real verified",
+            trend: `+${newUsersInRange} joined in range`,
           },
           activeToday: {
             value: activeUsersInRange,
-            trend: "Verified users",
+            trend: `${activeUsersInRange} active in range`,
           },
           activeSessions: {
             value: realLiveSessions.length,
             trend: `${realLiveSessions.length} active live`,
           },
           assessments: {
-            value: totalAssessmentsAllTime,
-            trend: "Submissions",
+            value: totalAssessmentsInRange,
+            trend: `${totalAssessmentsInRange} in selected range`,
           },
           codingSubmissions: {
-            value: totalCodingSubmissionsAllTime,
-            trend: "Coding submission records",
+            value: codingSubmissionsInRange,
+            trend: `${codingSubmissionsInRange} in selected range`,
           },
           storageUsed: {
             percentage: storagePercentage,
@@ -4441,7 +4454,10 @@ router.get("/proctoring", async (req, res) => {
     }
 
     if (dateRange && dateRange !== "all") {
-      const now = new Date();
+      const newUsersInRange = genuineData.users.filter((u) => {
+      const d = u.createdAt;
+      return d && d >= startDate && d <= endDate;
+    }).length;
       if (dateRange === "today") {
         const start = new Date(now.setHours(0, 0, 0, 0));
         query.createdAt = { $gte: start };
