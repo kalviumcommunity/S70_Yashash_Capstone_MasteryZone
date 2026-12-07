@@ -3708,25 +3708,40 @@ router.get("/coding-analytics", async (req, res) => {
       baseFilter.createdAt = { $gte: startDate, $lte: endDate };
     }
 
-    const [aggResult] = await ChallengeSubmission.aggregate([
-      { $match: baseFilter },
-      {
-        $facet: {
-          statusCounts: [
-            { $group: { _id: "$status", count: { $sum: 1 } } },
-          ],
-          languages: [
-            { $group: { _id: "$language", count: { $sum: 1 } } },
-            { $sort: { count: -1 } },
-          ],
-          total: [
-            { $count: "count" },
-          ],
+    const [aggResult, extraProjects, extraProctored] = await Promise.all([
+      ChallengeSubmission.aggregate([
+        { $match: baseFilter },
+        {
+          $facet: {
+            statusCounts: [
+              { $group: { _id: "$status", count: { $sum: 1 } } },
+            ],
+            languages: [
+              { $group: { _id: "$language", count: { $sum: 1 } } },
+              { $sort: { count: -1 } },
+            ],
+            total: [
+              { $count: "count" },
+            ],
+          },
         },
-      },
+      ]),
+      ProjectSubmission.find(baseFilter)
+        .select("_id sessionId userId projectId projectTitle starterLanguage status passed marksObtained totalMarks passedTests totalTests adminNote submittedAt createdAt notificationSent notificationViewed notificationViewedAt notificationInAppId candidateDetails")
+        .sort({ submittedAt: -1, createdAt: -1 })
+        .limit(500)
+        .lean(),
+      ProctoredCodingSession.find({
+        ...baseFilter,
+        $or: [{ status: "submitted" }, { "submissionResult.submittedAt": { $exists: true } }],
+      })
+        .select("_id sessionId userId assessmentTitle draftLanguage score status submissionResult questions.title questions.language questions.passedTests questions.totalTests adminNote updatedAt createdAt notificationSent notificationViewed notificationViewedAt notificationInAppId candidateDetails")
+        .sort({ updatedAt: -1 })
+        .limit(500)
+        .lean(),
     ]);
 
-    const totalSubmissions = aggResult?.total?.[0]?.count || 0;
+    let totalSubmissions = aggResult?.total?.[0]?.count || 0;
     let acceptedCount = 0;
     let wrongAnswerCount = 0;
     let errorCount = 0;
@@ -3736,9 +3751,82 @@ router.get("/coding-analytics", async (req, res) => {
       else if (["RUNTIME_ERROR", "COMPILATION_ERROR", "TIME_LIMIT_EXCEEDED"].includes(sc._id)) errorCount += sc.count;
     });
 
+    const langCountMap = new Map();
+    (aggResult?.languages || []).forEach((l) => {
+      if (l._id) langCountMap.set(String(l._id).toLowerCase(), l.count || 0);
+    });
+
+    const formattedExtraProjects = (extraProjects || []).map((ps) => {
+      const u = genuineData.resolveUser(ps.userId, ps.candidateDetails?.email);
+      const isExplicitFailed = String(ps.status || "").toUpperCase() === "FAILED";
+      const isPassed = isExplicitFailed ? false : Boolean(ps.passed || ps.status === "PASSED");
+      const scoreVal = ps.marksObtained != null ? ps.marksObtained : 0;
+      const mappedStatus = isPassed ? "ACCEPTED" : scoreVal > 0 ? "PARTIAL" : "WRONG_ANSWER";
+      const lang = String(ps.starterLanguage || "javascript").toLowerCase();
+      totalSubmissions++;
+      if (mappedStatus === "ACCEPTED") acceptedCount++;
+      else wrongAnswerCount++;
+      langCountMap.set(lang, (langCountMap.get(lang) || 0) + 1);
+      return {
+        _id: ps._id,
+        itemType: "project",
+        sessionId: ps.sessionId,
+        userId: u ? { _id: u._id, fullName: u.fullName, username: u.username, email: u.email } : { fullName: ps.candidateDetails?.fullName || "Candidate", email: ps.candidateDetails?.email || "" },
+        challengeId: ps.projectId,
+        challengeTitle: `${ps.projectTitle || "Practical Project"} (Project)`,
+        language: lang,
+        status: mappedStatus,
+        score: scoreVal,
+        passedTests: ps.passedTests != null ? ps.passedTests : 0,
+        totalTests: ps.totalTests || 6,
+        adminNote: ps.adminNote || "",
+        createdAt: ps.submittedAt || ps.createdAt,
+        notificationSent: Boolean(ps.notificationSent),
+        notificationViewed: Boolean(ps.notificationViewed),
+        notificationViewedAt: ps.notificationViewedAt,
+        notificationInAppId: ps.notificationInAppId,
+      };
+    });
+
+    const formattedExtraProctored = (extraProctored || []).map((cs) => {
+      const u = genuineData.resolveUser(cs.userId, cs.candidateDetails?.email);
+      const q0 = (cs.questions && cs.questions[0]) || {};
+      const subRes = cs.submissionResult || {};
+      const scoreVal = subRes.score != null ? subRes.score : (cs.score != null ? cs.score : 0);
+      const isExplicitFailed = String(subRes.status || cs.status || "").toUpperCase() === "FAILED";
+      const isPassed = isExplicitFailed ? false : (subRes.passed !== undefined ? Boolean(subRes.passed) : scoreVal >= 80);
+      const mappedStatus = isPassed ? "ACCEPTED" : scoreVal > 0 ? "PARTIAL" : "WRONG_ANSWER";
+      const lang = String(subRes.language || q0.language || cs.draftLanguage || "python").toLowerCase();
+      totalSubmissions++;
+      if (mappedStatus === "ACCEPTED") acceptedCount++;
+      else wrongAnswerCount++;
+      langCountMap.set(lang, (langCountMap.get(lang) || 0) + 1);
+      return {
+        _id: cs._id,
+        itemType: "proctoring",
+        sessionId: cs.sessionId,
+        userId: u ? { _id: u._id, fullName: u.fullName, username: u.username, email: u.email } : { fullName: cs.candidateDetails?.fullName || "Candidate", email: cs.candidateDetails?.email || "" },
+        challengeId: cs.sessionId,
+        challengeTitle: `${cs.assessmentTitle || q0.title || "Proctored Coding"} (Proctored)`,
+        language: lang,
+        status: mappedStatus,
+        score: scoreVal,
+        passedTests: subRes.passedTests != null ? subRes.passedTests : (q0.passedTests != null ? q0.passedTests : 0),
+        totalTests: subRes.totalTests || q0.totalTests || 10,
+        adminNote: cs.adminNote || "",
+        createdAt: subRes.submittedAt || cs.updatedAt || cs.createdAt,
+        notificationSent: Boolean(cs.notificationSent),
+        notificationViewed: Boolean(cs.notificationViewed),
+        notificationViewedAt: cs.notificationViewedAt,
+        notificationInAppId: cs.notificationInAppId,
+      };
+    });
+
     const accuracyRate =
       totalSubmissions > 0 ? Math.round((acceptedCount / totalSubmissions) * 100) : 0;
-    const languages = aggResult?.languages || [];
+    const languages = Array.from(langCountMap.entries())
+      .map(([_id, count]) => ({ _id, count }))
+      .sort((a, b) => b.count - a.count);
 
     // Filter query for submissions list
     const listFilter = { ...baseFilter };
@@ -3779,22 +3867,40 @@ router.get("/coding-analytics", async (req, res) => {
     const limitNum = all === "true" || all === "1" ? 1000 : Math.max(1, parseInt(limit, 10) || 10);
     const skip = (pageNum - 1) * limitNum;
 
-    const totalFiltered = await ChallengeSubmission.countDocuments(listFilter);
-    const totalPages = Math.ceil(totalFiltered / limitNum) || 1;
-
-    // High-speed recent submissions with candidate details (projected fields for instant performance)
+    // High-speed recent submissions with candidate details
     const Notification = require("../models/NotificationSchema");
-    const recentSubmissions = await ChallengeSubmission.find(listFilter)
+    const challengeRows = await ChallengeSubmission.find(listFilter)
       .select("_id userId challengeId challengeTitle language code status score executionTime passedTests totalTests adminNote createdAt notificationSent notificationViewed notificationViewedAt notificationInAppId")
       .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limitNum)
+      .limit(500)
       .lean();
 
-    recentSubmissions.forEach((sub) => {
+    challengeRows.forEach((sub) => {
       const u = genuineData.resolveUser(sub.userId);
+      sub.itemType = "coding";
       sub.userId = u ? { _id: u._id, fullName: u.fullName, username: u.username, email: u.email } : sub.userId;
     });
+
+    const searchRegex = search && search.trim() ? safeSearchRegex(search.trim().slice(0, 100)) : null;
+    const filterExtraItem = (item) => {
+      if (status && status !== "all" && item.status !== status) return false;
+      if (language && language !== "all" && item.language !== String(language).toLowerCase()) return false;
+      if (searchRegex) {
+        const hay = `${item.challengeTitle || ""} ${item.challengeId || ""} ${item.userId?.fullName || ""} ${item.userId?.email || ""} ${item.userId?.username || ""}`;
+        if (!searchRegex.test(hay)) return false;
+      }
+      return true;
+    };
+
+    const mergedSubmissions = [
+      ...challengeRows,
+      ...formattedExtraProjects.filter(filterExtraItem),
+      ...formattedExtraProctored.filter(filterExtraItem),
+    ].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+    const totalFiltered = mergedSubmissions.length;
+    const totalPages = Math.ceil(totalFiltered / limitNum) || 1;
+    const recentSubmissions = mergedSubmissions.slice(skip, skip + limitNum);
 
     const pendingNotifIds = recentSubmissions
       .filter((s) => s.notificationInAppId && !s.notificationViewed)
@@ -3845,9 +3951,48 @@ router.get("/coding-analytics", async (req, res) => {
 router.get("/coding-submissions/:id", async (req, res) => {
   try {
     const Notification = require("../models/NotificationSchema");
-    const sub = await ChallengeSubmission.findById(req.params.id)
+    let sub = await ChallengeSubmission.findById(req.params.id)
       .populate("userId", "fullName username email")
       .lean();
+    let resolvedItemType = "coding";
+
+    if (!sub) {
+      const projSub = await ProjectSubmission.findById(req.params.id)
+        .populate("userId", "fullName username email")
+        .lean();
+      if (projSub) {
+        resolvedItemType = "project";
+        sub = {
+          ...projSub,
+          challengeTitle: `${projSub.projectTitle || "Practical Project"} (Project)`,
+          language: projSub.starterLanguage || "javascript",
+          code: projSub.combinedCodeSnapshot || (projSub.files?.[0]?.content || ""),
+          score: projSub.marksObtained ?? 0,
+          status: projSub.passed ? "ACCEPTED" : "WRONG_ANSWER",
+        };
+      }
+    }
+
+    if (!sub) {
+      const procSub = await ProctoredCodingSession.findById(req.params.id)
+        .populate("userId", "fullName username email")
+        .lean();
+      if (procSub) {
+        resolvedItemType = "proctoring";
+        const q0 = (procSub.questions && procSub.questions[0]) || {};
+        const subRes = procSub.submissionResult || {};
+        sub = {
+          ...procSub,
+          challengeTitle: `${procSub.assessmentTitle || q0.title || "Proctored Coding"} (Proctored)`,
+          language: subRes.language || q0.language || procSub.draftLanguage || "python",
+          code: subRes.code || q0.submittedCode || procSub.draftCode || "",
+          score: subRes.score ?? procSub.score ?? 0,
+          passedTests: subRes.passedTests ?? q0.passedTests ?? 0,
+          totalTests: subRes.totalTests || q0.totalTests || 10,
+          status: subRes.passed ? "ACCEPTED" : "WRONG_ANSWER",
+        };
+      }
+    }
 
     if (!sub) {
       return res.status(404).json({ success: false, message: "Submission not found" });
@@ -3870,6 +4015,7 @@ router.get("/coding-submissions/:id", async (req, res) => {
 
     const payload = {
       ...sub,
+      itemType: resolvedItemType,
       notificationViewed: isViewed,
       notificationViewedAt: viewedAt,
     };

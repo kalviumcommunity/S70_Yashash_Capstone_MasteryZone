@@ -1587,6 +1587,11 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
     }).catch(() => {});
 
     // Broadcast to Admin Reports in real-time
+    // Real-time socket broadcast to Super Admin Centralized Reports
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
     try {
       const io = req.app.get("io");
       if (io) {

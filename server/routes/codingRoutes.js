@@ -969,6 +969,42 @@ router.post("/challenges/:id/submit", optionalAuthenticateToken, async (req, res
         app: req.app,
       });
 
+      // Immediately clear admin cache & broadcast real-time submission/report events
+      try {
+        const adminRouter = require("./adminRoutes");
+        if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+      } catch {}
+      try {
+        const io = req.app.get("io");
+        if (io) {
+          io.emit("NEW_SUBMISSION", {
+            type: "coding",
+            submissionId: String(submission._id),
+            userId: String(userId),
+            passed: isAccepted,
+          });
+          io.emit("NEW_REPORT", {
+            id: submission._id,
+            rawId: submission._id,
+            itemType: "coding",
+            title: `${challenge.title} — Coding Challenge`,
+            type: "Coding Challenge Report",
+            recipient: req.user?.fullName || req.user?.username || "Candidate",
+            email: req.user?.email || "",
+            score: `${score}%`,
+            rawScore: score,
+            maxScore: 100,
+            grade: isAccepted ? "Accepted" : "Wrong Answer",
+            verificationCode: String(submission._id).slice(-8).toUpperCase(),
+            date: new Date(),
+            status: isAccepted ? "ACCEPTED" : "WRONG_ANSWER",
+            passedTests: passedCount,
+            totalTests: allTests.length,
+            reportUrl: `/assessment-report/${submission._id}`,
+          });
+        }
+      } catch {}
+
       // Notify Super Admin of genuine coding execution
       pushAdminNotification({
         title: isAccepted ? "Coding Challenge Solved" : "Coding Challenge Execution",
@@ -2517,6 +2553,10 @@ router.post("/curriculum/assessment/submit", authenticateToken, async (req, res)
     const sessionId = `attempt_${attemptDoc._id}`;
     attemptDoc.sessionId = sessionId;
     await attemptDoc.save();
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
 
     const pKey = `${trackId}_${idx}`;
     const rawMod = progress.moduleProgress.get(pKey);
@@ -5418,6 +5458,10 @@ router.post(["/proctored-session/:sessionId/submit", "/proctored-session/submit"
     }).catch(() => {});
 
     // Real-time socket broadcast to Super Admin Centralized Reports
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
     try {
       const io = req.app.get("io");
       if (io) {

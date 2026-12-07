@@ -21,7 +21,7 @@ import {
 } from "react-icons/lu";
 import "./Admin.css";
 import AdminPagination from "./AdminPagination.jsx";
-import { deduplicatedFetch } from "../../utils/apiClient";
+import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
@@ -151,9 +151,15 @@ const AdminCodingAnalytics = () => {
         if (token) socket.emit("join_admin_monitoring", { token });
       }
 
+      const handleLiveNewSubmission = () => {
+        invalidateCachePattern("/api/admin/coding-analytics");
+        fetchCodingAnalytics(range, page, selectedLanguage);
+      };
+
       socket.on("ASSESSMENT_MARKS_UPDATED", handleSubmissionEvent);
       socket.on("CODING_SUBMISSION_EVALUATED", handleSubmissionEvent);
-      socket.on("NEW_SUBMISSION", () => fetchCodingAnalytics(range));
+      socket.on("NEW_SUBMISSION", handleLiveNewSubmission);
+      socket.on("NEW_REPORT", handleLiveNewSubmission);
     } catch (e) {
       console.warn("Coding Analytics socket error:", e);
     }
@@ -164,6 +170,7 @@ const AdminCodingAnalytics = () => {
         socket.off("ASSESSMENT_MARKS_UPDATED", handleSubmissionEvent);
         socket.off("CODING_SUBMISSION_EVALUATED", handleSubmissionEvent);
         socket.off("NEW_SUBMISSION");
+        socket.off("NEW_REPORT");
         releaseSharedSocket(socket);
       }
     };
@@ -260,7 +267,7 @@ const AdminCodingAnalytics = () => {
       const passedNum = Number(editPassedTests === "" ? 0 : editPassedTests);
 
       const payload = {
-        itemType: "coding",
+        itemType: inspectedCode.itemType || "coding",
         itemId: inspectedCode._id,
         newScore: Math.max(0, Math.min(100, scoreNum)),
         passedTests: Math.max(0, Math.min(inspectedCode.totalTests || 10, passedNum)),

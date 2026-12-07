@@ -1459,6 +1459,10 @@ router.post("/assessment/submit", authenticateToken, async (req, res) => {
     const sessionId = `attempt_${attemptDoc._id}`;
     attemptDoc.sessionId = sessionId;
     await attemptDoc.save();
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
 
     void require("../utils/activityTracker").recordDailyCodingActivity({
       userId,
