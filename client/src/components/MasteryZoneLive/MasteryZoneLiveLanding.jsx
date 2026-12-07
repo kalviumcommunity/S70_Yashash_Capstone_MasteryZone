@@ -309,13 +309,13 @@ export default function MasteryZoneLiveLanding({
         </div>
 
         <div className="mzl-nav-center">
-          <form onSubmit={handleJoinSubmit} className="mzl-quick-join-header-form">
-            <div className="mzl-search-wrap" ref={searchContainerRef} style={{ position: "relative" }}>
+          <form onSubmit={handleJoinSubmit} className="mzl-quick-join-header-form" ref={searchContainerRef}>
+            <div className="mzl-search-wrap" style={{ position: "relative" }}>
               <LuSearch className="mzl-search-icon" />
               <input
                 type="text"
                 className="mzl-search-input"
-                placeholder="Search..."
+                placeholder="Search or paste meeting link / code..."
                 value={inputCode}
                 onChange={(e) => {
                   setInputCode(e.target.value);
@@ -329,11 +329,6 @@ export default function MasteryZoneLiveLanding({
                 }}
                 data-testid="mzl-header-join-input"
               />
-              {inputCode.trim() && (
-                <button type="submit" className="mzl-header-quick-join-btn">
-                  Join
-                </button>
-              )}
 
               {showSearchDropdown && inputCode.trim().length > 0 && (
                 <div className="mz-global-search-dropdown" style={{ minWidth: 320, left: 0 }}>
@@ -390,6 +385,11 @@ export default function MasteryZoneLiveLanding({
                 </div>
               )}
             </div>
+            {inputCode.trim() && (
+              <button type="submit" className="mzl-header-quick-join-btn">
+                Join <LuArrowRight size={15} />
+              </button>
+            )}
           </form>
         </div>
 
