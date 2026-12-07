@@ -50,6 +50,7 @@ import MasteryZoneWhiteboard from "./MasteryZoneWhiteboard";
 import useNavigationLock from "../../hooks/useNavigationLock";
 import { createBackgroundBlurStream } from "../../utils/backgroundBlurProcessor";
 import EmojiPartyBlasterCanvas from "./EmojiPartyBlasterCanvas";
+import logoIcon from "../../assets/logo_icon_transparent.png";
 import "./masteryZoneLive.css";
 
 const getApiBase = () => {
@@ -2788,21 +2789,11 @@ export default function MasteryZoneLiveMeeting({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 10,
-                background: "linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#ffffff",
-                boxShadow: "0 4px 12px rgba(37, 99, 235, 0.25)",
-              }}
-            >
-              <LuVideo size={18} />
-            </div>
+            <img
+              src={logoIcon}
+              alt="Mastery Zone Logo"
+              style={{ width: 36, height: 36, objectFit: "contain", borderRadius: 9 }}
+            />
             <div>
               <strong style={{ fontSize: 16, color: "#0f172a", fontWeight: 800, letterSpacing: "-0.01em" }}>
                 MasteryZone Meet
@@ -4022,21 +4013,11 @@ export default function MasteryZoneLiveMeeting({
         {/* Left: Branding & Meeting ID Pill */}
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <div
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 8,
-                background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#ffffff",
-                boxShadow: "0 2px 6px rgba(37,99,235,0.4)",
-              }}
-            >
-              <LuVideo size={18} />
-            </div>
+            <img
+              src={logoIcon}
+              alt="Mastery Zone Logo"
+              style={{ width: 32, height: 32, objectFit: "contain", borderRadius: 8 }}
+            />
             <strong style={{ fontSize: 15, color: "#ffffff", fontWeight: 700 }}>MasteryZone Meet</strong>
           </div>
 

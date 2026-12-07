@@ -12,6 +12,7 @@ import {
 } from "react-icons/lu";
 import { useTheme } from "../context/ThemeContext";
 import ThemeToggle from "./ThemeToggle";
+import logoIcon from "../assets/logo_icon_transparent.png";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -211,9 +212,16 @@ export default function CertificateVerificationPage() {
               <LuShieldCheck size={16} /> Official Verified Credential
             </div>
 
-            <h1 style={{ fontSize: 24, fontWeight: 800, margin: "0 0 4px", color: isDark ? "#f1f5f9" : "#0f172a" }}>
-              Mastery Zone Academy
-            </h1>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 4 }}>
+              <img
+                src={logoIcon}
+                alt="Mastery Zone Logo"
+                style={{ width: 30, height: 30, objectFit: "contain" }}
+              />
+              <h1 style={{ fontSize: 24, fontWeight: 800, margin: 0, color: isDark ? "#f1f5f9" : "#0f172a" }}>
+                Mastery Zone Academy
+              </h1>
+            </div>
             <p style={{ fontSize: 13, color: "#64748b", margin: "0 0 20px" }}>
               Permanent Public Registry of Verified Academic Credentials
             </p>
@@ -468,7 +476,11 @@ export default function CertificateVerificationPage() {
                       border: "1px dashed #78350f",
                     }}
                   />
-                  <span style={{ fontSize: 7, fontWeight: 900, color: "#78350f", letterSpacing: "0.05em" }}>MZ</span>
+                  <img
+                    src={logoIcon}
+                    alt="Mastery Zone"
+                    style={{ width: 22, height: 22, objectFit: "contain" }}
+                  />
                   <span style={{ fontSize: 5, fontWeight: 900, color: "#0f172a", letterSpacing: "0.08em" }}>★ VERIFIED ★</span>
                   <span style={{ fontSize: 5, fontWeight: 700, color: "#78350f" }}>SEAL</span>
                 </div>

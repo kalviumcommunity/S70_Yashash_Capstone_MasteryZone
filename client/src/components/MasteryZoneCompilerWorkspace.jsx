@@ -89,6 +89,7 @@ import EvaluatingResultsLoader from "./EvaluatingResultsLoader";
 import ThemeToggle from "./ThemeToggle.jsx";
 import { useTheme } from "../context/ThemeContext.jsx";
 import TestCaseExecutionPanel from "./TestCaseExecutionPanel";
+import logoIcon from "../assets/logo_icon_transparent.png";
 import "./MasteryZoneCompiler.css";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
@@ -3616,33 +3617,12 @@ export default function MasteryZoneCompilerWorkspace({
       <header className="mz-compiler-topbar">
         <div className="mz-compiler-topbar-left">
           {/* Logo spiral icon */}
-          <div className="mz-compiler-brand-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22C17.52 22 22 17.52 22 12"
-                stroke="url(#kzGradient)"
-                strokeWidth="2.8"
-                strokeLinecap="round"
-              />
-              <path
-                d="M12 6C8.69 6 6 8.69 6 12C6 15.31 8.69 18 12 18"
-                stroke="url(#kzGradient)"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-              <path
-                d="M12 10C10.9 10 10 10.9 10 12"
-                stroke="url(#kzGradient)"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-              />
-              <defs>
-                <linearGradient id="kzGradient" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                  <stop stopColor={isAllPassed ? "#10b981" : "#8b5cf6"} />
-                  <stop offset="1" stopColor={isAllPassed ? "#059669" : "#3b82f6"} />
-                </linearGradient>
-              </defs>
-            </svg>
+          <div className="mz-compiler-brand-icon" style={{ background: "transparent", boxShadow: "none" }}>
+            <img
+              src={logoIcon}
+              alt="Mastery Zone Logo"
+              style={{ width: 28, height: 28, objectFit: "contain", borderRadius: 6 }}
+            />
           </div>
 
           {/* Title and Badges */}

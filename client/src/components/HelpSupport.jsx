@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import logoIcon from "../assets/logo_icon_transparent.png";
 import { deduplicatedFetch, invalidateCachePattern } from "../utils/apiClient";
 import {
   LuLifeBuoy,
@@ -936,21 +937,11 @@ const HelpSupport = () => {
           </button>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 10,
-                background: "linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#ffffff",
-                boxShadow: "0 4px 10px rgba(79, 70, 229, 0.25)",
-              }}
-            >
-              <LuLifeBuoy style={{ width: 20, height: 20 }} />
-            </div>
+            <img
+              src={logoIcon}
+              alt="Mastery Zone Logo"
+              style={{ width: 36, height: 36, objectFit: "contain", borderRadius: 9 }}
+            />
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "var(--mz-text-primary)" }}>

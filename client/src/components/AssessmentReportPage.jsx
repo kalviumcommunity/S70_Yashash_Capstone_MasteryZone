@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
+import logoIcon from "../assets/logo_icon_transparent.png";
 import Editor from "@monaco-editor/react";
 import {
   FiShield as ShieldCheck,
@@ -1133,6 +1134,11 @@ function formatLocalReport(matched, uObj, rawId) {
             ===================================================================== */}
         <div className="mz-report-breadcrumb-bar mz-report-print-hide">
           <nav className="mz-report-breadcrumbs" aria-label="Breadcrumb">
+            <img
+              src={logoIcon}
+              alt="Mastery Zone Logo"
+              style={{ width: 24, height: 24, objectFit: "contain", marginRight: 6, borderRadius: 5 }}
+            />
             {isAdminReportView ? (
               <>
                 <button type="button" className="mz-breadcrumb-link" onClick={() => navigate("/admin/overview")}>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import logoIcon from "../../assets/logo_icon_transparent.png";
 import {
   LuSearch,
   LuPlay,
@@ -294,7 +295,11 @@ export default function MasteryZoneLiveLanding({
             <span>Back</span>
           </button>
           <div className="mzl-brand-logo" onClick={handleBack}>
-            <div className="mzl-logo-badge">MZ</div>
+            <img
+              src={logoIcon}
+              alt="Mastery Zone Logo"
+              style={{ width: 34, height: 34, objectFit: "contain", borderRadius: 8 }}
+            />
             <span className="mzl-brand-title">Mastery Zone</span>
           </div>
           <span className="mzl-pro-pill">
@@ -426,7 +431,11 @@ export default function MasteryZoneLiveLanding({
         {/* Title Header */}
         <div className="mzl-hero-heading-block">
           <h1 className="mzl-hero-title">
-            <LuVideo size={28} color="#2563eb" />
+            <img
+              src={logoIcon}
+              alt="Mastery Zone Logo"
+              style={{ width: 32, height: 32, objectFit: "contain" }}
+            />
             Mastery Zone Live Meeting
           </h1>
         </div>

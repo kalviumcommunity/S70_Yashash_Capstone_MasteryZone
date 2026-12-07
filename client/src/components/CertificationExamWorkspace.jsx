@@ -5,6 +5,7 @@ import AssessmentSecurityGate from "./AssessmentSecurityGate";
 import AssessmentSubmissionFlow from "./AssessmentSubmissionFlow";
 import MasteryZoneCompilerWorkspace from "./MasteryZoneCompilerWorkspace";
 import ThemeToggle from "./ThemeToggle.jsx";
+import logoIcon from "../assets/logo_icon_transparent.png";
 import useNavigationLock from "../hooks/useNavigationLock";
 import { deduplicatedFetch } from "../utils/apiClient";
 import { ProctoringStreamRecorder, captureVideoSnapshot } from "../utils/proctoringRecorder";
@@ -2531,9 +2532,11 @@ export default function CertificationExamWorkspace({
       <header className="mz-cert-top-bar">
         {/* Left: Star Icon in circle + Title • Attempt # + Proctoring Active pill */}
         <div className="mz-cert-top-left">
-          <div className="mz-cert-star-circle">
-            <LuStar size={17} fill="#ffffff" color="#ffffff" />
-          </div>
+          <img
+            src={logoIcon}
+            alt="Mastery Zone Logo"
+            style={{ width: 32, height: 32, objectFit: "contain", borderRadius: 8, flexShrink: 0 }}
+          />
 
           <h1 className="mz-cert-problem-title">
             {certTitle} • Attempt #{attemptNumber}

@@ -6,6 +6,7 @@ import useNavigationLock from "../hooks/useNavigationLock";
 import MasteryZoneGlobalLoader from "./MasteryZoneGlobalLoader";
 import EvaluatingResultsLoader from "./EvaluatingResultsLoader";
 import ThemeToggle from "./ThemeToggle.jsx";
+import logoIcon from "../assets/logo_icon_transparent.png";
 import { captureVideoSnapshot } from "../utils/proctoringRecorder";
 import { deduplicatedFetch } from "../utils/apiClient";
 import { getAssessmentTicketId } from "../utils/ticketId";
@@ -1092,6 +1093,11 @@ export default function ProctoredAssessmentWorkspace({
             {/* Top Bar */}
             <div className="mz-exam-topbar">
               <div className="mz-exam-topbar-left">
+                <img
+                  src={logoIcon}
+                  alt="Mastery Zone Logo"
+                  style={{ width: 28, height: 28, objectFit: "contain", borderRadius: 6 }}
+                />
                 <span className="mz-exam-badge-proctoring">
                   <span className="mz-exam-pulse-dot" /> LIVE PROCTORED EXAM
                 </span>

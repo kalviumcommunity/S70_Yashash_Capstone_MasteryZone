@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { toast } from "react-toastify";
+import logoIcon from "../assets/logo_icon_transparent.png";
 import {
   LuShieldCheck,
   LuCamera,
@@ -1485,33 +1486,12 @@ export default function AssessmentSecurityGate({
       {/* Top Header Bar */}
       <header className="mz-gate-header">
         <div className="mz-gate-header-left">
-          <div className="mz-gate-brand-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22C17.52 22 22 17.52 22 12"
-                stroke="url(#gateGrad)"
-                strokeWidth="2.8"
-                strokeLinecap="round"
-              />
-              <path
-                d="M12 6C8.69 6 6 8.69 6 12C6 15.31 8.69 18 12 18"
-                stroke="url(#gateGrad)"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-              <path
-                d="M12 10C10.9 10 10 10.9 10 12"
-                stroke="url(#gateGrad)"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-              />
-              <defs>
-                <linearGradient id="gateGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#3b82f6" />
-                  <stop offset="1" stopColor="#8b5cf6" />
-                </linearGradient>
-              </defs>
-            </svg>
+          <div className="mz-gate-brand-icon" style={{ background: "transparent", boxShadow: "none" }}>
+            <img
+              src={logoIcon}
+              alt="Mastery Zone Logo"
+              style={{ width: 32, height: 32, objectFit: "contain" }}
+            />
           </div>
           <div>
             <h1 className="mz-gate-header-title">Mastery Zone Assessment Security Gate</h1>
