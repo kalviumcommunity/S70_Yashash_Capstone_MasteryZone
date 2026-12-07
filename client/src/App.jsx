@@ -28,7 +28,8 @@ const lazyWithRetry = (importFn) =>
     }
   });
 
-const LandingPage = lazyWithRetry(() => import("./components/LandingPage.jsx"));
+import LandingPage from "./components/LandingPage.jsx";
+import Login from "./components/Login.jsx";
 import { NotificationProvider } from "./context/NotificationContext.jsx";
 import { LoadingProvider } from "./context/LoadingContext.jsx";
 import { ThemeProvider, useTheme } from "./context/ThemeContext.jsx";
@@ -36,7 +37,6 @@ import { SessionInactivityManager } from "./hooks/useSessionInactivityMonitor.js
 
 // Lazy load secondary/authenticated components
 const Signup = lazyWithRetry(() => import("./components/signup.jsx"));
-const Login = lazyWithRetry(() => import("./components/Login.jsx"));
 const ForgotPassword = lazyWithRetry(() => import("./components/ForgotPassword.jsx")); 
 const ResetPassword = lazyWithRetry(() => import("./components/ResetPassword.jsx")); 
 const Home = lazyWithRetry(() => import("./components/Home.jsx"));
@@ -97,9 +97,9 @@ function App() {
             <NotificationProvider>
               <Routes>
           {/* Public Landing & Authentication Routes */}
-          <Route path="/" element={<Suspense fallback={<GlobalLoader />}><LandingPage /></Suspense>} />
-          <Route path="/landing" element={<Suspense fallback={<GlobalLoader />}><LandingPage /></Suspense>} />
-          <Route path="/login" element={<Suspense fallback={<GlobalLoader />}><Login /></Suspense>} /> 
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/landing" element={<LandingPage />} />
+          <Route path="/login" element={<Login />} /> 
           <Route path="/signup" element={<Suspense fallback={<GlobalLoader />}><Signup /></Suspense>} /> 
           <Route path="/forgot-password" element={<Suspense fallback={<GlobalLoader />}><ForgotPassword /></Suspense>} />
           <Route path="/reset-password" element={<Suspense fallback={<GlobalLoader />}><ResetPassword /></Suspense>} />

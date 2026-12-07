@@ -10,6 +10,12 @@ if (typeof window !== 'undefined') {
     if (document.body) document.body.style.overscrollBehaviorX = 'none';
   } catch {}
 
+  // Non-blocking backend warm-up ping at boot so Render cold-starts begin immediately
+  try {
+    const apiBase = import.meta.env.VITE_API_URL || '';
+    fetch(`${apiBase}/api/health`, { method: 'GET', keepalive: true }).catch(() => {});
+  } catch {}
+
   // Automatically reload if a new deployment changed chunk hashes while the user had the page open
   window.addEventListener('vite:preloadError', (event) => {
     console.warn('[Vite] Dynamic chunk import failed due to updated build, reloading page...', event);

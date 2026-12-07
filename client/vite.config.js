@@ -19,6 +19,18 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-router-dom',
+        'react-toastify',
+        'react-icons/lu',
+        'react-icons/fi',
+        'socket.io-client',
+        '@monaco-editor/react',
+      ],
+    },
     server: {
       host: '0.0.0.0',
       port: 5174,

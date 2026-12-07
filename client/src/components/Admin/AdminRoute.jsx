@@ -9,7 +9,26 @@ const MAIN_ADMIN_EMAIL = "yashashyashash1@gmail.com";
 const LEGACY_ADMIN_EMAIL = "yashashyash1@gmail.com";
 
 const AdminRoute = ({ children }) => {
-  const [authState, setAuthState] = useState("loading"); // "loading" | "authorized" | "unauthorized"
+  const [authState, setAuthState] = useState(() => {
+    try {
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+      const rawUser = sessionStorage.getItem("user") || localStorage.getItem("user");
+      if (token && rawUser) {
+        const u = JSON.parse(rawUser);
+        const em = u?.email?.toLowerCase().trim();
+        if (
+          em === MAIN_ADMIN_EMAIL ||
+          em === LEGACY_ADMIN_EMAIL ||
+          u?.isMainAdmin === true ||
+          u?.role === "SUPER_ADMIN" ||
+          u?.role === "admin"
+        ) {
+          return "authorized";
+        }
+      }
+    } catch {}
+    return "loading";
+  }); // "loading" | "authorized" | "unauthorized"
   const location = useLocation();
 
   useEffect(() => {
