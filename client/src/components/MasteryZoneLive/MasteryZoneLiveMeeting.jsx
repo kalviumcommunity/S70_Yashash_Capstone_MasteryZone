@@ -192,15 +192,25 @@ export default function MasteryZoneLiveMeeting({
   meetingId,
   currentUser,
   socket,
+  initialMeetingData = null,
   onLeaveMeeting,
 }) {
   const { isDark } = useTheme();
-  // Meeting metadata
-  const [meetingData, setMeetingData] = useState({
-    title: "General Discussion Session",
-    hostUserId: "",
-    hostName: "Host",
-  });
+  // Meeting metadata (hydrated immediately if passed from Platform to avoid waiting)
+  const [meetingData, setMeetingData] = useState(() =>
+    initialMeetingData
+      ? {
+          ...initialMeetingData,
+          title: initialMeetingData.title || "General Discussion Session",
+          hostUserId: String(initialMeetingData.hostUserId || ""),
+          hostName: initialMeetingData.hostName || "Host",
+        }
+      : {
+          title: "General Discussion Session",
+          hostUserId: "",
+          hostName: "Host",
+        }
+  );
 
   // Layout mode: "grid" | "spotlight" | "sidebar"
   const [layoutMode, setLayoutMode] = useState("grid");
@@ -510,8 +520,11 @@ export default function MasteryZoneLiveMeeting({
     meetingData.isHost
   );
 
-  // 1. Fetch live meeting record from server to ensure fresh host and title sync
+  // 1. Fetch live meeting record from server only if not already provided by Platform
   useEffect(() => {
+    if (initialMeetingData && initialMeetingData.meetingId === meetingId) {
+      return;
+    }
     let cancelled = false;
     const fetchMeeting = async () => {
       try {

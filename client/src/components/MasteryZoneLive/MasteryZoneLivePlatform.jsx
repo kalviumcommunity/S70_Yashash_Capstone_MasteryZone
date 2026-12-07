@@ -26,12 +26,34 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
   const meetingIdFromRoute = initialMeetingId || params?.meetingId || null;
 
   const [activeMeetingId, setActiveMeetingId] = useState(meetingIdFromRoute);
-  const [currentUser, setCurrentUser] = useState(null);
+  const [validatedMeetingData, setValidatedMeetingData] = useState(null);
+  const validatedForRouteRef = React.useRef("");
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem("user") || localStorage.getItem("user");
+      if (raw) {
+        const u = JSON.parse(raw);
+        const name = u.fullName || u.username || u.name || localStorage.getItem("userName") || "Learner";
+        const email = u.email || localStorage.getItem("userEmail") || "learner@masteryzone.com";
+        const avatar = u.avatar || u.avatarUrl || "";
+        return { ...u, name, fullName: u.fullName || name, email, avatar };
+      }
+    } catch {}
+    return null;
+  });
   const [socket, setSocket] = useState(null);
-  const [isLoadingUser, setIsLoadingUser] = useState(true);
+  const [isLoadingUser, setIsLoadingUser] = useState(() => {
+    try {
+      return !(sessionStorage.getItem("user") || localStorage.getItem("user"));
+    } catch {
+      return true;
+    }
+  });
   const [isActionPending, setIsActionPending] = useState(false);
   const [meetingError, setMeetingError] = useState(null);
-  const [isValidatingMeeting, setIsValidatingMeeting] = useState(Boolean(meetingIdFromRoute));
+  const [isValidatingMeeting, setIsValidatingMeeting] = useState(
+    Boolean(meetingIdFromRoute && !validatedForRouteRef.current)
+  );
 
   // 1. Fetch authenticated user profile
   useEffect(() => {
@@ -132,13 +154,27 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
       s.off("connect", handleConnect);
       releaseSharedSocket(s);
     };
-  }, [currentUser]);
+  }, [currentUser?._id || currentUser?.id]);
 
   // Validate and sync route param changes for meeting links and browser refreshes
   useEffect(() => {
     let active = true;
     if (!meetingIdFromRoute) {
+      validatedForRouteRef.current = "";
+      setValidatedMeetingData(null);
       setActiveMeetingId(null);
+      setMeetingError(null);
+      setIsValidatingMeeting(false);
+      return;
+    }
+
+    let cleanCode = String(meetingIdFromRoute || "").trim().toLowerCase();
+    if (cleanCode.includes("/meeting/")) {
+      cleanCode = cleanCode.split("/meeting/").pop().split("?")[0].split("/")[0];
+    }
+
+    // Fast path: already created or joined via Landing/Platform in this navigation
+    if (validatedForRouteRef.current === cleanCode && activeMeetingId === cleanCode) {
       setMeetingError(null);
       setIsValidatingMeeting(false);
       return;
@@ -150,28 +186,36 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
       try {
         const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
         const inviteToken = new URLSearchParams(window.location.search).get("inviteToken") || "";
-        let cleanCode = String(meetingIdFromRoute || "").trim().toLowerCase();
-        if (cleanCode.includes("/meeting/")) {
-          cleanCode = cleanCode.split("/meeting/").pop().split("?")[0].split("/")[0];
-        }
+        const effectiveUserName = currentUser?.fullName || currentUser?.username || localStorage.getItem("userName") || "Learner";
+        const effectiveUserId = currentUser?._id || currentUser?.id || localStorage.getItem("userId") || "";
 
-        // Validate meeting exists and check status on server
-        let res;
+        // Single round-trip validates existence, ended state, host status, and approval requirement
+        let joinRes;
         try {
-          res = await fetch(`${API_BASE}/api/meetings/${cleanCode}${inviteToken ? `?inviteToken=${encodeURIComponent(inviteToken)}` : ""}`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          joinRes = await fetch(`${API_BASE}/api/meetings/${cleanCode}/join`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({ fullName: effectiveUserName, guestId: effectiveUserId, inviteToken }),
           });
         } catch {
-          res = await fetch(`/api/meetings/${cleanCode}${inviteToken ? `?inviteToken=${encodeURIComponent(inviteToken)}` : ""}`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          joinRes = await fetch(`/api/meetings/${cleanCode}/join`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({ fullName: effectiveUserName, guestId: effectiveUserId, inviteToken }),
           });
         }
 
         if (!active) return;
 
-        const data = await res.json().catch(() => ({}));
+        const data = await joinRes.json().catch(() => ({}));
 
-        if (res.status === 404) {
+        if (joinRes.status === 404) {
           setMeetingError({
             type: "not_found",
             title: "Meeting Not Found",
@@ -181,17 +225,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
           return;
         }
 
-        if (res.status === 403) {
-          setMeetingError({
-            type: "forbidden",
-            title: "Private Meeting — Access Denied",
-            message: data.message || "This is a private meeting session. Only authorized participants or the meeting host can join.",
-          });
-          setIsValidatingMeeting(false);
-          return;
-        }
-
-        if (res.status === 401) {
+        if (joinRes.status === 401) {
           setMeetingError({
             type: "unauthorized",
             title: "Authentication Required",
@@ -201,83 +235,38 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
           return;
         }
 
-        if (!res.ok) {
-          setMeetingError({
-            type: "error",
-            title: "Unable to Join Meeting",
-            message: data.message || data.error || `Server returned HTTP ${res.status} while validating the meeting.`,
-          });
-          setIsValidatingMeeting(false);
-          return;
-        }
-
-        if (data.isEnded || data.meeting?.status === "ended") {
-          const currentUid = currentUser?._id || currentUser?.id || localStorage.getItem("userId");
-          const isHost = String(data.meeting?.hostUserId) === String(currentUid);
+        if (joinRes.status === 410 || data.isEnded || data.meeting?.status === "ended") {
+          const uid = currentUser?._id || currentUser?.id || localStorage.getItem("userId");
+          const isHost = Boolean(data.isHost || (uid && String(data.meeting?.hostUserId) === String(uid)));
           if (!isHost) {
             setMeetingError({
               type: "ended",
               title: "Meeting Has Ended",
-              message: "This live collaboration session has concluded and is no longer available to join.",
+              message: data.message || "This live collaboration session has concluded and is no longer available to join.",
             });
             setIsValidatingMeeting(false);
             return;
           }
         }
 
-        // Properly register participant in backend
-        const effectiveUserName = currentUser?.fullName || currentUser?.username || localStorage.getItem("userName") || "Learner";
-        const effectiveUserId = currentUser?._id || currentUser?.id || localStorage.getItem("userId") || "";
-        let joinRes = null;
-        try {
-          try {
-            joinRes = await fetch(`${API_BASE}/api/meetings/${cleanCode}/join`, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                ...(token ? { Authorization: `Bearer ${token}` } : {}),
-              },
-              body: JSON.stringify({ fullName: effectiveUserName, guestId: effectiveUserId, inviteToken }),
-            });
-          } catch {
-            joinRes = await fetch(`/api/meetings/${cleanCode}/join`, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                ...(token ? { Authorization: `Bearer ${token}` } : {}),
-              },
-              body: JSON.stringify({ fullName: effectiveUserName, guestId: effectiveUserId, inviteToken }),
-            });
-          }
-        } catch (jErr) {
-          console.warn("Meeting join registration note:", jErr);
-        }
-
-        if (joinRes && !joinRes.ok) {
-          const joinErrData = await joinRes.json().catch(() => ({}));
-          if (active) {
-            setMeetingError({
-              type: joinRes.status === 403 ? "forbidden" : joinRes.status === 410 ? "ended" : "error",
-              title:
-                joinRes.status === 403
-                  ? "Private Meeting — Access Denied"
-                  : joinRes.status === 410
-                  ? "Meeting Has Ended"
-                  : "Unable to Join Meeting",
-              message:
-                joinErrData.message ||
-                joinErrData.error ||
-                "You could not be added to this meeting session.",
-            });
-            setIsValidatingMeeting(false);
-          }
+        if (!joinRes.ok) {
+          setMeetingError({
+            type: joinRes.status === 403 ? "forbidden" : "error",
+            title: joinRes.status === 403 ? "Private Meeting — Access Denied" : "Unable to Join Meeting",
+            message: data.message || data.error || `Server returned HTTP ${joinRes.status} while validating the meeting.`,
+          });
+          setIsValidatingMeeting(false);
           return;
         }
 
         if (active) {
           const actualId = data.meeting?.meetingId || cleanCode;
+          validatedForRouteRef.current = actualId;
+          setValidatedMeetingData(data.meeting ? { ...data.meeting, isHost: data.isHost } : null);
           if (data.isHost) {
             sessionStorage.setItem(`mz_host_${actualId}`, "true");
+          } else {
+            sessionStorage.removeItem(`mz_host_${actualId}`);
           }
           setActiveMeetingId(actualId);
           setMeetingError(null);
@@ -301,7 +290,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
     return () => {
       active = false;
     };
-  }, [meetingIdFromRoute, isLoadingUser, currentUser]);
+  }, [meetingIdFromRoute, isLoadingUser]);
 
   // 3. Action Handlers
   const handleStartMeeting = async ({ title, groupKey }) => {
@@ -350,6 +339,8 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
       const newId = data.meetingId || data.meeting?.meetingId;
       if (!newId) throw new Error("Invalid meeting id returned by server");
 
+      validatedForRouteRef.current = newId;
+      setValidatedMeetingData(data.meeting ? { ...data.meeting, isHost: true } : null);
       sessionStorage.setItem(`mz_host_${newId}`, "true");
       toast.success(`Meeting created: ${newId}`);
       setActiveMeetingId(newId);
@@ -424,6 +415,8 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
 
       const data = await res.json().catch(() => ({}));
       const actualMeetingId = data.meeting?.meetingId || cleanCode;
+      validatedForRouteRef.current = actualMeetingId;
+      setValidatedMeetingData(data.meeting ? { ...data.meeting, isHost: data.isHost } : null);
       if (data.isHost) {
         sessionStorage.setItem(`mz_host_${actualMeetingId}`, "true");
       } else {
@@ -522,6 +515,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
           meetingId={activeMeetingId}
           currentUser={currentUser}
           socket={socket}
+          initialMeetingData={validatedMeetingData}
           onLeaveMeeting={handleLeaveMeeting}
         />
       ) : (
