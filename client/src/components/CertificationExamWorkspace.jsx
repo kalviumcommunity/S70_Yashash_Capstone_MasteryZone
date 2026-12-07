@@ -420,6 +420,10 @@ export default function CertificationExamWorkspace({
   // 5 Life Chances & Interruption System
   // -----------------------------------------------------------------
   const [recoveryChancesRemaining, setRecoveryChancesRemaining] = useState(5);
+  const recoveryChancesRef = useRef(5);
+  useEffect(() => {
+    recoveryChancesRef.current = recoveryChancesRemaining;
+  }, [recoveryChancesRemaining]);
   const [violationsCount, setViolationsCount] = useState(0);
   const [isRecoveryModalOpen, setIsRecoveryModalOpen] = useState(false);
   const [recoveryReason, setRecoveryReason] = useState("");
@@ -858,10 +862,13 @@ export default function CertificationExamWorkspace({
 
       if (data.proctoring && !isStartingFresh) {
         const viols = data.proctoring.violationsCount || 0;
+        const rem = Math.max(0, 5 - viols);
         setViolationsCount(viols);
-        setRecoveryChancesRemaining(Math.max(0, 5 - viols));
+        recoveryChancesRef.current = rem;
+        setRecoveryChancesRemaining(rem);
       } else {
         setViolationsCount(0);
+        recoveryChancesRef.current = 5;
         setRecoveryChancesRemaining(5);
       }
 
@@ -1009,27 +1016,26 @@ export default function CertificationExamWorkspace({
       setRecoveryTimestamp(now);
       setIsTimerRunning(false);
 
-      // Immediate deterministic deduction of 1 chance
-      let nextRem = 5;
-      setRecoveryChancesRemaining((prev) => {
-        nextRem = Math.max(0, prev - 1);
-        if (nextRem <= 0) {
-          setIsTerminated(true);
-          stopAllProctoringMedia();
-          toast.error("All 5 recovery chances exhausted! Submitting and grading exam now...", {
-            toastId: "cert_auto_submit_toast",
-            autoClose: 2000,
-          });
-          setTimeout(() => {
-            if (handleFinalSubmitRef.current) {
-              handleFinalSubmitRef.current();
-            }
-          }, 800);
-        }
-        return nextRem;
-      });
+      // Immediate deterministic deduction of 1 chance (synchronous, safe in React 18 batching)
+      const nextRem = Math.max(0, recoveryChancesRef.current - 1);
+      recoveryChancesRef.current = nextRem;
+      setRecoveryChancesRemaining(nextRem);
       setViolationsCount((p) => p + 1);
       setIsRecoveryModalOpen(true);
+
+      if (nextRem <= 0) {
+        setIsTerminated(true);
+        stopAllProctoringMedia();
+        toast.error("All 5 recovery chances exhausted! Submitting and grading exam now...", {
+          toastId: "cert_auto_submit_toast",
+          autoClose: 2000,
+        });
+        setTimeout(() => {
+          if (handleFinalSubmitRef.current) {
+            handleFinalSubmitRef.current();
+          }
+        }, 600);
+      }
 
       // Post interruption telemetry event to backend (with genuine snapshot if available)
       try {
@@ -1068,6 +1074,7 @@ export default function CertificationExamWorkspace({
               setViolationsCount(data.violationsCount);
             }
             if (data.chancesRemaining !== undefined) {
+              recoveryChancesRef.current = data.chancesRemaining;
               setRecoveryChancesRemaining(data.chancesRemaining);
               if (data.chancesRemaining <= 0) {
                 setIsTerminated(true);
@@ -1248,7 +1255,7 @@ export default function CertificationExamWorkspace({
         if (document.hidden || !document.hasFocus()) {
           triggerTabSwitchViolation();
         }
-      }, 80);
+      }, 40);
     };
 
     // 2. Continuous Fullscreen Enforcement
@@ -1366,6 +1373,7 @@ export default function CertificationExamWorkspace({
     document.addEventListener("MSFullscreenChange", handleFsChange);
     window.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("pagehide", handleBeforeUnload);
 
     return () => {
       if (blurCheckTimer) clearTimeout(blurCheckTimer);
@@ -1377,6 +1385,7 @@ export default function CertificationExamWorkspace({
       document.removeEventListener("MSFullscreenChange", handleFsChange);
       window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("pagehide", handleBeforeUnload);
     };
   }, [
     stage,
@@ -1440,9 +1449,34 @@ export default function CertificationExamWorkspace({
       );
     };
 
-    if (camTrack) camTrack.addEventListener("ended", onCamEnded);
+    let camMuteTimer = null;
+    let micMuteTimer = null;
+    const onCamMuted = () => {
+      if (camMuteTimer) clearTimeout(camMuteTimer);
+      camMuteTimer = setTimeout(() => {
+        if (camTrack?.muted || camTrack?.readyState === "ended") {
+          onCamEnded();
+        }
+      }, 600);
+    };
+    const onMicMuted = () => {
+      if (micMuteTimer) clearTimeout(micMuteTimer);
+      micMuteTimer = setTimeout(() => {
+        if (micTrack?.muted || micTrack?.readyState === "ended") {
+          onMicEnded();
+        }
+      }, 600);
+    };
+
+    if (camTrack) {
+      camTrack.addEventListener("ended", onCamEnded);
+      camTrack.addEventListener("mute", onCamMuted);
+    }
     if (screenTrack) screenTrack.addEventListener("ended", onScreenEnded);
-    if (micTrack) micTrack.addEventListener("ended", onMicEnded);
+    if (micTrack) {
+      micTrack.addEventListener("ended", onMicEnded);
+      micTrack.addEventListener("mute", onMicMuted);
+    }
 
     const hardwarePoll = setInterval(() => {
       if (
@@ -1466,30 +1500,38 @@ export default function CertificationExamWorkspace({
         document.mozFullScreenElement ||
         document.msFullscreenElement
       );
-      if (cTrack && cTrack.readyState === "ended") {
+      if (cTrack && (cTrack.readyState === "ended" || !cTrack.enabled)) {
         onCamEnded();
-      } else if (mTrack && mTrack.readyState === "ended") {
+      } else if (mTrack && (mTrack.readyState === "ended" || !mTrack.enabled)) {
         onMicEnded();
-      } else if (sTrack && sTrack.readyState === "ended") {
+      } else if (sTrack && (sTrack.readyState === "ended" || !sTrack.enabled)) {
         onScreenEnded();
       } else if (!inFs) {
         logProctoringAnomaly(
           "FULLSCREEN_EXIT",
           "Continuous fullscreen mode is strictly required. Exiting fullscreen is an integrity violation."
         );
-      } else if (document.hidden) {
+      } else if (document.hidden || !document.hasFocus()) {
         logProctoringAnomaly(
           "TAB_SWITCH",
           "The examination has been paused because you switched away from the active assessment tab."
         );
       }
-    }, 1000);
+    }, 500);
 
     return () => {
       clearInterval(hardwarePoll);
-      if (camTrack) camTrack.removeEventListener("ended", onCamEnded);
+      if (camMuteTimer) clearTimeout(camMuteTimer);
+      if (micMuteTimer) clearTimeout(micMuteTimer);
+      if (camTrack) {
+        camTrack.removeEventListener("ended", onCamEnded);
+        camTrack.removeEventListener("mute", onCamMuted);
+      }
       if (screenTrack) screenTrack.removeEventListener("ended", onScreenEnded);
-      if (micTrack) micTrack.removeEventListener("ended", onMicEnded);
+      if (micTrack) {
+        micTrack.removeEventListener("ended", onMicEnded);
+        micTrack.removeEventListener("mute", onMicMuted);
+      }
     };
   }, [stage, isTerminated, isFinalizing, logProctoringAnomaly, cameraStream, screenStream, micStream]);
 
@@ -2641,6 +2683,29 @@ export default function CertificationExamWorkspace({
       {isMcqMode ? (
         <div className="mz-cert-palette-bar">
           <div className="mz-palette-left-section">
+            <button
+              type="button"
+              onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
+              disabled={currentQuestionIndex === 0}
+              title="Previous Question (Left Arrow)"
+              aria-label="Previous Question"
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 8,
+                border: "1px solid var(--mz-border)",
+                background: "var(--mz-surface-subtle)",
+                color: currentQuestionIndex === 0 ? "var(--mz-text-subtle)" : "var(--mz-text-primary)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: currentQuestionIndex === 0 ? "not-allowed" : "pointer",
+                opacity: currentQuestionIndex === 0 ? 0.45 : 1,
+                flexShrink: 0,
+              }}
+            >
+              <LuChevronLeft size={16} />
+            </button>
             <span className="mz-palette-section-label">MCQs (1-20)</span>
             <div className="mz-palette-mcq-circles">
               {Array.from({ length: 20 }).map((_, idx) => {
@@ -2692,6 +2757,29 @@ export default function CertificationExamWorkspace({
                 <span>Q22</span>
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => setCurrentQuestionIndex((prev) => Math.min(21, prev + 1))}
+              disabled={currentQuestionIndex >= 21}
+              title="Next Question (Right Arrow)"
+              aria-label="Next Question"
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 8,
+                border: "1px solid var(--mz-border)",
+                background: "var(--mz-surface-subtle)",
+                color: currentQuestionIndex >= 21 ? "var(--mz-text-subtle)" : "var(--mz-text-primary)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: currentQuestionIndex >= 21 ? "not-allowed" : "pointer",
+                opacity: currentQuestionIndex >= 21 ? 0.45 : 1,
+                flexShrink: 0,
+              }}
+            >
+              <LuChevronRight size={16} />
+            </button>
           </div>
 
           {/* Right Stats: MCQs count, Coding count, Combined Cutoff Badge */}
@@ -2721,12 +2809,57 @@ export default function CertificationExamWorkspace({
           <div className="mz-coding-nav-left">
             <button
               type="button"
+              onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
+              disabled={currentQuestionIndex === 0}
+              title="Previous Question (Left Arrow)"
+              aria-label="Previous Question"
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 8,
+                border: "1px solid var(--mz-border)",
+                background: "var(--mz-surface-subtle)",
+                color: "var(--mz-text-primary)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <LuChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
               className="mz-coding-back-to-mcq-btn"
               onClick={() => setCurrentQuestionIndex(19)}
               title="Return to MCQ Section"
             >
               <LuChevronLeft size={16} />
               <span>Back to MCQs ({answeredMcqCount}/20 Answered)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentQuestionIndex((prev) => Math.min(21, prev + 1))}
+              disabled={currentQuestionIndex >= 21}
+              title="Next Question (Right Arrow)"
+              aria-label="Next Question"
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 8,
+                border: "1px solid var(--mz-border)",
+                background: "var(--mz-surface-subtle)",
+                color: currentQuestionIndex >= 21 ? "var(--mz-text-subtle)" : "var(--mz-text-primary)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: currentQuestionIndex >= 21 ? "not-allowed" : "pointer",
+                opacity: currentQuestionIndex >= 21 ? 0.45 : 1,
+                flexShrink: 0,
+              }}
+            >
+              <LuChevronRight size={16} />
             </button>
 
             <div className="mz-palette-strip-divider" />
