@@ -180,6 +180,7 @@ const AdminProctoringAuditDetail = () => {
               }
             : prev
         );
+        setAdminComment("");
         toast.success("Marks updated, synced, and candidate notified!");
         fetchSessionDetails();
       } else {

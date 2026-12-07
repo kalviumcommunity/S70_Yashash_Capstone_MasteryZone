@@ -2365,7 +2365,17 @@ router.put("/modify-marks", async (req, res) => {
       );
       const prevScore = sub.score != null ? sub.score : 0;
       const prevStatus = sub.status || "WRONG_ANSWER";
-      const finalStatus = newStatus || (parsedScore >= 70 || parsedPassed === totalT ? "ACCEPTED" : "WRONG_ANSWER");
+      const rawUpper = String(newStatus || "").toUpperCase().trim();
+      const finalStatus =
+        rawUpper === "PASSED" || rawUpper === "ACCEPTED" || rawUpper === "QUALIFIED"
+          ? "ACCEPTED"
+          : rawUpper === "PARTIAL" || rawUpper === "PARTIALLY_PASSED"
+            ? "PARTIAL"
+            : rawUpper === "FAILED" || rawUpper === "WRONG_ANSWER" || rawUpper === "NOT_QUALIFIED"
+              ? "WRONG_ANSWER"
+              : rawUpper === "UNDER_REVIEW"
+                ? (parsedScore >= 70 || parsedPassed === totalT ? "ACCEPTED" : "PARTIAL")
+                : (parsedScore >= 70 || parsedPassed === totalT ? "ACCEPTED" : "WRONG_ANSWER");
       const cleanRemarks = (adminNote || "").trim();
       const modAt = new Date();
       const modBy = req.user?.email || "Super Admin";

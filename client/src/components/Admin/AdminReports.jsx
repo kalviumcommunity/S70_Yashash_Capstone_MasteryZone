@@ -350,8 +350,15 @@ const AdminReports = () => {
         if (json.success && json.report) {
           setActiveReport(json.report);
           setEditScoreValue(json.report.score != null ? json.report.score : json.report.percentage || 0);
-          setEditStatusValue(json.report.status || "PASSED");
-          setEditAdminNote(json.report.adminNote || "");
+          const rawSt = String(json.report.status || "PASSED").toUpperCase();
+          setEditStatusValue(
+            rawSt === "ACCEPTED" || rawSt === "PASSED"
+              ? "PASSED"
+              : rawSt === "WRONG_ANSWER" || rawSt === "FAILED"
+                ? "FAILED"
+                : rawSt
+          );
+          setEditAdminNote("");
           return;
         }
       }
@@ -421,7 +428,8 @@ const AdminReports = () => {
           notificationEmailSent: true,
         };
 
-        // Update active modal report state immediately
+        // Update active modal report state immediately and clear old text from box
+        setEditAdminNote("");
         setActiveReport((prev) => ({
           ...prev,
           ...updatedFields,
