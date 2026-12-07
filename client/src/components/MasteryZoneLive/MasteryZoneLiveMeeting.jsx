@@ -221,12 +221,12 @@ export default function MasteryZoneLiveMeeting({
   const [inviteEmailInput, setInviteEmailInput] = useState("");
   const [isSendingInvite, setIsSendingInvite] = useState(false);
 
-  // Media states
-  const [isMuted, setIsMuted] = useState(false);
+  // Media states (mic starts muted/off by default on page load or reload)
+  const [isMuted, setIsMuted] = useState(true);
   const [isVideoOff, setIsVideoOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
-  const isMutedRef = useRef(false);
+  const isMutedRef = useRef(true);
   const isVideoOffRef = useRef(false);
   const isScreenSharingRef = useRef(false);
   const activePanelTabRef = useRef("people");
@@ -822,53 +822,26 @@ export default function MasteryZoneLiveMeeting({
         ]);
 
       if (navigator?.mediaDevices?.getUserMedia) {
-        // Strategy 1: Ideal 720p constraints (reliable on modern laptops & phones)
+        // Acquire camera only on mount/reload; microphone remains off until user unmutes
         try {
           stream = await withTimeout(
             navigator.mediaDevices.getUserMedia({
               video: { width: { ideal: 1280 }, height: { ideal: 720 } },
-              audio: true,
+              audio: false,
             }),
             3500
           );
           cameraAvailable = stream.getVideoTracks().length > 0;
-          micAvailable = stream.getAudioTracks().length > 0;
         } catch (combErr) {
-          console.warn("720p getUserMedia rejected or timed out, trying simple constraints:", combErr.message);
-          // Strategy 2: Simple constraints
+          console.warn("720p getUserMedia rejected or timed out, trying simple video constraints:", combErr.message);
           try {
             stream = await withTimeout(
-              navigator.mediaDevices.getUserMedia({ video: true, audio: true }),
+              navigator.mediaDevices.getUserMedia({ video: true, audio: false }),
               3000
             );
             cameraAvailable = stream.getVideoTracks().length > 0;
-            micAvailable = stream.getAudioTracks().length > 0;
-          } catch (simpleErr) {
-            console.warn("Simple getUserMedia rejected, acquiring video and audio separately:", simpleErr.message);
-            // Strategy 3: Acquire video and audio independently
-            let vTrack = null;
-            let aTrack = null;
-            try {
-              const vStream = await withTimeout(navigator.mediaDevices.getUserMedia({ video: true }), 2500);
-              vTrack = vStream.getVideoTracks()[0];
-              if (vTrack) cameraAvailable = true;
-            } catch (ve) {
-              console.warn("Independent camera acquisition failed:", ve.message);
-            }
-
-            try {
-              const aStream = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: true }), 2500);
-              aTrack = aStream.getAudioTracks()[0];
-              if (aTrack) micAvailable = true;
-            } catch (ae) {
-              console.warn("Independent mic acquisition failed:", ae.message);
-            }
-
-            if (vTrack || aTrack) {
-              stream = new MediaStream();
-              if (vTrack) stream.addTrack(vTrack);
-              if (aTrack) stream.addTrack(aTrack);
-            }
+          } catch (ve) {
+            console.warn("Camera acquisition failed:", ve.message);
           }
         }
       }
@@ -882,7 +855,7 @@ export default function MasteryZoneLiveMeeting({
         return;
       }
 
-      if (stream && (cameraAvailable || micAvailable)) {
+      if (stream && cameraAvailable) {
         stream.getTracks().forEach((t) => {
           t.enabled = true;
           if (t.kind === "video" && "contentHint" in t) {
@@ -892,9 +865,9 @@ export default function MasteryZoneLiveMeeting({
         localStreamRef.current = stream;
         setLocalStreamState(stream);
         isVideoOffRef.current = !cameraAvailable;
-        isMutedRef.current = !micAvailable;
+        isMutedRef.current = true;
         setIsVideoOff(!cameraAvailable);
-        setIsMuted(!micAvailable);
+        setIsMuted(true);
 
         // Update senders for existing peer connections
         peerConnectionsRef.current.forEach((pc, peerSocketId) => {
@@ -905,7 +878,7 @@ export default function MasteryZoneLiveMeeting({
           socket.emit("meeting_media_toggle", {
             meetingId,
             mediaState: {
-              isMuted: !micAvailable,
+              isMuted: true,
               isVideoOff: !cameraAvailable,
             },
           });
