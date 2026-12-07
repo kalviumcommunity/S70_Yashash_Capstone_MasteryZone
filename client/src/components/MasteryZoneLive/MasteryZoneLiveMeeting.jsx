@@ -883,7 +883,12 @@ export default function MasteryZoneLiveMeeting({
       }
 
       if (stream && (cameraAvailable || micAvailable)) {
-        stream.getTracks().forEach((t) => { t.enabled = true; });
+        stream.getTracks().forEach((t) => {
+          t.enabled = true;
+          if (t.kind === "video" && "contentHint" in t) {
+            t.contentHint = "motion";
+          }
+        });
         localStreamRef.current = stream;
         setLocalStreamState(stream);
         isVideoOffRef.current = !cameraAvailable;
@@ -976,8 +981,50 @@ export default function MasteryZoneLiveMeeting({
   }, [socket, meetingId, isHost]);
 
   // -------------------------------------------------------------
-  // WebRTC Peer Connection & Encoding Helpers
+  // WebRTC Peer Connection, SDP Bitrate & Encoding Helpers
   // -------------------------------------------------------------
+  const boostSdpVideoBitrate = (sdp, maxKbps = 2500) => {
+    if (!sdp || typeof sdp !== "string") return sdp;
+    try {
+      const lines = sdp.split("\r\n");
+      const out = [];
+      let inVideo = false;
+      let addedB = false;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.startsWith("m=")) {
+          inVideo = line.startsWith("m=video");
+          addedB = false;
+          out.push(line);
+          continue;
+        }
+        if (inVideo && line.startsWith("c=IN")) {
+          out.push(line);
+          if (!addedB) {
+            out.push(`b=AS:${maxKbps}`);
+            addedB = true;
+          }
+          continue;
+        }
+        if (inVideo && line.startsWith("b=AS:")) {
+          if (!addedB) {
+            out.push(`b=AS:${maxKbps}`);
+            addedB = true;
+          }
+          continue;
+        }
+        if (inVideo && line.startsWith("a=fmtp:") && !line.includes("x-google-start-bitrate")) {
+          out.push(`${line};x-google-min-bitrate=800;x-google-start-bitrate=1800;x-google-max-bitrate=${maxKbps}`);
+          continue;
+        }
+        out.push(line);
+      }
+      return out.join("\r\n");
+    } catch {
+      return sdp;
+    }
+  };
+
   const configureSenderEncoding = async (sender, kind, isScreen = false) => {
     if (!sender || typeof sender.getParameters !== "function" || typeof sender.setParameters !== "function") return;
     try {
@@ -986,10 +1033,11 @@ export default function MasteryZoneLiveMeeting({
         params.encodings = [{}];
       }
       if (kind === "video") {
-        params.encodings[0].maxBitrate = isScreen ? 2500000 : 1200000;
+        params.encodings[0].scaleResolutionDownBy = 1.0;
+        params.encodings[0].maxBitrate = isScreen ? 3500000 : 2000000;
         params.encodings[0].maxFramerate = 30;
         if ("degradationPreference" in params) {
-          params.degradationPreference = isScreen ? "maintain-resolution" : "balanced";
+          params.degradationPreference = "maintain-resolution";
         }
       } else if (kind === "audio") {
         params.encodings[0].maxBitrate = 64000;
@@ -1051,7 +1099,8 @@ export default function MasteryZoneLiveMeeting({
 
     if (allowRenegotiate && needsOffer && pc.signalingState === "stable" && socket?.connected && peerSocketId) {
       try {
-        const offer = await pc.createOffer();
+        const rawOffer = await pc.createOffer();
+        const offer = { type: rawOffer.type, sdp: boostSdpVideoBitrate(rawOffer.sdp, isScreenSharingRef.current ? 3500 : 2500) };
         await pc.setLocalDescription(offer);
         socket.emit("webrtc_offer", {
           meetingId,
@@ -1118,7 +1167,13 @@ export default function MasteryZoneLiveMeeting({
     };
 
     pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === "failed") {
+      if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+        pc.getSenders().forEach((s) => {
+          if (s.track) {
+            configureSenderEncoding(s, s.track.kind, s.track.kind === "video" && isScreenSharingRef.current);
+          }
+        });
+      } else if (pc.iceConnectionState === "failed") {
         console.warn(`ICE connection failed for ${peerSocketId}, attempting restart...`);
         try {
           pc.restartIce();
@@ -1219,7 +1274,8 @@ export default function MasteryZoneLiveMeeting({
       toast.info(`${user.fullName || "A peer"} joined the meeting`);
       const pc = createPeerConnection(socketId);
       try {
-        const offer = await pc.createOffer();
+        const rawOffer = await pc.createOffer();
+        const offer = { type: rawOffer.type, sdp: boostSdpVideoBitrate(rawOffer.sdp, isScreenSharingRef.current ? 3500 : 2500) };
         await pc.setLocalDescription(offer);
         socket.emit("webrtc_offer", {
           meetingId,
@@ -1248,7 +1304,8 @@ export default function MasteryZoneLiveMeeting({
         // Attach local audio/video/screen tracks to matched sendrecv transceivers BEFORE creating answer
         await attachOrUpdatePeerMedia(pc, fromSocketId, { allowRenegotiate: false });
         await processQueuedCandidates(fromSocketId, pc);
-        const answer = await pc.createAnswer();
+        const rawAnswer = await pc.createAnswer();
+        const answer = { type: rawAnswer.type, sdp: boostSdpVideoBitrate(rawAnswer.sdp, isScreenSharingRef.current ? 3500 : 2500) };
         await pc.setLocalDescription(answer);
         socket.emit("webrtc_answer", {
           meetingId,
