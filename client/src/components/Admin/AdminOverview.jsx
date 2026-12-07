@@ -244,7 +244,7 @@ const AdminOverview = () => {
       }
       setErrorState(null);
 
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       let url = `${API_BASE}/api/admin/overview?range=${range}`;
       if (range === "custom" && start && end) {
         url += `&startDate=${start}&endDate=${end}`;
@@ -253,10 +253,18 @@ const AdminOverview = () => {
         url += `&fresh=1`;
       }
 
-      const res = await deduplicatedFetch(url, {
+      let res = await deduplicatedFetch(url, {
         headers: { Authorization: `Bearer ${token}` },
         cacheTtlMs: forceFresh ? 0 : 2000,
       });
+
+      if (res.status >= 502 && res.status <= 504) {
+        await new Promise((r) => setTimeout(r, 1500));
+        res = await deduplicatedFetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+          cacheTtlMs: 0,
+        });
+      }
 
       if (res.ok) {
         const json = await res.json();
@@ -266,7 +274,8 @@ const AdminOverview = () => {
           setErrorState(json.message || "Failed to load dashboard metrics");
         }
       } else {
-        setErrorState("Server returned an error while loading overview metrics.");
+        const errJson = await res.json().catch(() => null);
+        setErrorState(errJson?.message || `Server returned an error (${res.status}) while loading overview metrics.`);
       }
     } catch (err) {
       console.error("Overview fetch error:", err);
