@@ -5,6 +5,7 @@ import {
   LuVideo,
   LuVideoOff,
   LuMonitor,
+  LuMonitorUp,
   LuHand,
   LuSmile,
   LuSettings,
