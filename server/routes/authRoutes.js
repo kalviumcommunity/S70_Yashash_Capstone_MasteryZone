@@ -712,7 +712,7 @@ router.post('/firebase-login', verifyFirebaseToken, async (req, res) => {
       }
 
       // We assign a secure random password because they log in via Firebase Google
-      const randomPassword = await bcrypt.hash(uid + crypto.randomBytes(8).toString('hex'), 10);
+      const randomPassword = await bcrypt.hash(uid + crypto.randomBytes(8).toString('hex'), 6);
       try {
         user = await User.create({
           username,
@@ -797,8 +797,8 @@ router.post('/firebase-login', verifyFirebaseToken, async (req, res) => {
           lastSeenAt: now,
         });
       }
-      await user.save().catch(async (saveErr) => {
-        console.warn("User save telemetry warning, using updateOne fallback:", saveErr.message);
+      // Persist telemetry in background so Firebase login response returns immediately
+      user.save().catch(async () => {
         await User.updateOne(
           { _id: user._id },
           {

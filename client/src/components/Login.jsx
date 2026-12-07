@@ -185,11 +185,13 @@ const Login = () => {
 
   const handleGoogleLogin = async () => {
     setIsGoogleSubmitting(true);
+    // Preload Home chunk in background while user completes Google popup
+    void import("./Home").catch(() => {});
 
     try {
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
-      const token = await user.getIdToken();
+      const token = result?._tokenResponse?.idToken || (await user.getIdToken());
 
       const response = await fetch(`${AUTH_BASE}/firebase-login`, {
         method: "POST",

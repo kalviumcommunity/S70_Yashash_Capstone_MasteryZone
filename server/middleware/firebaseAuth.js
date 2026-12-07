@@ -20,7 +20,12 @@ const ALLOWED_ISSUERS = ALLOWED_PROJECT_IDS.map(
 let publicKeysCache = { keys: null, expiresAt: 0 };
 
 async function getGooglePublicKeys(forceRefresh = false) {
-  if (!forceRefresh && publicKeysCache.keys && Date.now() < publicKeysCache.expiresAt) {
+  const now = Date.now();
+  if (!forceRefresh && publicKeysCache.keys && now < publicKeysCache.expiresAt) {
+    // Background stale-while-revalidate refresh within 15 minutes of expiry
+    if (publicKeysCache.expiresAt - now < 15 * 60 * 1000) {
+      getGooglePublicKeys(true).catch(() => {});
+    }
     return publicKeysCache.keys;
   }
   return new Promise((resolve, reject) => {
@@ -46,6 +51,13 @@ async function getGooglePublicKeys(forceRefresh = false) {
     });
     req.on('error', reject);
   });
+}
+
+// Pre-warm Google public x509 keys on server boot so first Firebase login is instant
+if (process.env.NODE_ENV !== 'test') {
+  setTimeout(() => {
+    getGooglePublicKeys().catch(() => {});
+  }, 250);
 }
 
 /**
