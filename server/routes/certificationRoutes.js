@@ -1549,6 +1549,20 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
 
     await attempt.save();
 
+    void require("../utils/activityTracker").recordDailyCodingActivity({
+      userId: attempt.userId,
+      activityType: "certification",
+      targetId: attempt.certId || attempt.attemptId,
+      title: attempt.certTitle || "Certification Exam",
+      status: passed ? "PASSED" : "FAILED",
+      language: attempt.track || "certification",
+      score: totalMarksObtained,
+      passedTests: passedCodingTests,
+      totalTests: 20,
+      timeZone: req.headers["x-timezone"] || req.body?.timeZone,
+      app: req.app,
+    }).catch(() => {});
+
     // Notify Super Admin of examination completion
     pushAdminNotification({
       title: passed ? "Certification Exam Passed" : "Certification Exam Completed",

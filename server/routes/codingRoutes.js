@@ -5118,6 +5118,20 @@ router.post(["/proctored-session/:sessionId/submit", "/proctored-session/submit"
     session.markModified("violationsLog");
     await session.save();
 
+    void recordDailyCodingActivity({
+      userId,
+      activityType: "assessment_session",
+      targetId: session.questionId || session.sessionId,
+      title: session.assessmentTitle || "Proctored Coding Assessment",
+      status: passed ? "PASSED" : "FAILED",
+      language: primaryQ.language || session.trackId || "python",
+      score: marksObtained,
+      passedTests: totalPassedTests,
+      totalTests: totalTestCases,
+      timeZone: req.headers["x-timezone"] || req.body?.timeZone,
+      app: req.app,
+    }).catch(() => {});
+
     require("../utils/proctoringSync").emitProctoringSessionUpdate(
       req.app.get("io"),
       session.sessionId,

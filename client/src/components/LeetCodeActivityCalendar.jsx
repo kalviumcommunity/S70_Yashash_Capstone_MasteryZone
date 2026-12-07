@@ -12,9 +12,10 @@ import {
   LuExternalLink,
 } from "react-icons/lu";
 import { toast } from "react-toastify";
+import { getSharedSocket, releaseSharedSocket } from "../utils/socketClient";
 import "./LeetCodeActivityCalendar.css";
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+const API_BASE = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 
 const MONTH_NAMES = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -72,12 +73,11 @@ export default function LeetCodeActivityCalendar({
     if (initialData) {
       setActivityData(initialData);
       setIsLoading(false);
-    } else {
-      fetchActivity();
     }
+    fetchActivity();
   }, [initialData, fetchActivity]);
 
-  // Real-time synchronization via storage & socket events
+  // Real-time synchronization via storage, custom events, and Socket.IO
   useEffect(() => {
     const handleSync = () => {
       fetchActivity();
@@ -87,12 +87,30 @@ export default function LeetCodeActivityCalendar({
     window.addEventListener("mz_activity_updated", handleSync);
     window.addEventListener("mz_challenge_submitted", handleSync);
 
+    const socket = getSharedSocket();
+    const handleSocketActivity = (payload) => {
+      if (!userId || !payload?.userId || String(payload.userId) === String(userId)) {
+        fetchActivity();
+      }
+    };
+    if (socket) {
+      socket.on("daily_activity_updated", handleSocketActivity);
+      socket.on("admin_activity_stream", handleSocketActivity);
+      socket.on("ASSESSMENT_MARKS_UPDATED", handleSocketActivity);
+    }
+
     return () => {
       window.removeEventListener("storage", handleSync);
       window.removeEventListener("mz_activity_updated", handleSync);
       window.removeEventListener("mz_challenge_submitted", handleSync);
+      if (socket) {
+        socket.off("daily_activity_updated", handleSocketActivity);
+        socket.off("admin_activity_stream", handleSocketActivity);
+        socket.off("ASSESSMENT_MARKS_UPDATED", handleSocketActivity);
+        releaseSharedSocket(socket);
+      }
     };
-  }, [fetchActivity]);
+  }, [fetchActivity, userId]);
 
   // Build the 53-week 7-day grid ending on Saturday of current week
   const { weeks, monthPositions } = useMemo(() => {

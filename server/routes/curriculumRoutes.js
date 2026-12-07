@@ -1453,6 +1453,20 @@ router.post("/assessment/submit", authenticateToken, async (req, res) => {
     attemptDoc.sessionId = sessionId;
     await attemptDoc.save();
 
+    void require("../utils/activityTracker").recordDailyCodingActivity({
+      userId,
+      activityType: "module_assessment",
+      targetId: `${normSubject}_${normTrack}_${idx}`,
+      title: module.title || "Module Assessment",
+      status: passed ? "PASSED" : "FAILED",
+      language: normSubject,
+      score: percentage,
+      passedTests: correctCount,
+      totalTests: questions.length,
+      timeZone: req.headers["x-timezone"] || req.body?.timeZone,
+      app: req.app,
+    }).catch(() => {});
+
     // Update SubjectProgress
     const pKey = `${normTrack}_${idx}`;
     const rawCurState = subProg.moduleProgress.get(pKey);

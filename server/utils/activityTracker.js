@@ -1,6 +1,10 @@
 const mongoose = require("mongoose");
 const DailyCodingActivity = require("../models/DailyCodingActivity");
 const ChallengeSubmission = require("../models/ChallengeSubmission");
+const ProctoredCodingSession = require("../models/ProctoredCodingSession");
+const ProjectSubmission = require("../models/ProjectSubmission");
+const ModuleAssessmentAttempt = require("../models/ModuleAssessmentAttempt");
+const CertificationAttempt = require("../models/CertificationAttempt");
 const User = require("../models/User");
 
 /**
@@ -203,7 +207,7 @@ async function recordDailyCodingActivity({
       try {
         const io = app.get("io");
         if (io) {
-          io.to(`user_${userId}`).emit("daily_activity_updated", {
+          const payload = {
             userId: String(userId),
             date: dateStr,
             currentStreak,
@@ -211,9 +215,14 @@ async function recordDailyCodingActivity({
             streakActiveToday,
             todaySubmissions: record.submissionsCount,
             problemsSolved: record.problemsSolved,
-          });
-
-          // Telemetry stream to admin room only
+            title,
+            status,
+            language,
+            activityType,
+          };
+          io.to(`user_${userId}`).emit("daily_activity_updated", payload);
+          // Also broadcast directly to admin room so Admin User Detail heatmaps update in real time
+          io.to("super_admin_room").emit("daily_activity_updated", payload);
           io.to("super_admin_room").emit("admin_activity_stream", {
             userId: String(userId),
             date: dateStr,
@@ -261,13 +270,43 @@ async function getUserCodingActivity(userId, clientTimezone) {
     };
   }
 
-  // 1. Fetch DailyCodingActivity documents and historical submissions in parallel
-  const [dailyRecords, historicalSubmissions] = await Promise.all([
+  // 1. Fetch DailyCodingActivity documents and all historical submission sources in parallel
+  const [
+    dailyRecords,
+    historicalSubmissions,
+    proctoredSessions,
+    projectSubmissions,
+    moduleAttempts,
+    certAttempts,
+  ] = await Promise.all([
     DailyCodingActivity.find({ userId }).sort({ date: 1 }).lean(),
     ChallengeSubmission.find({ userId })
       .select("challengeId challengeTitle language status score passedTests totalTests createdAt")
       .sort({ createdAt: -1 })
       .limit(200)
+      .lean(),
+    ProctoredCodingSession.find({
+      userId,
+      $or: [{ submittedAt: { $ne: null } }, { status: { $in: ["submitted", "passed", "terminated"] } }],
+    })
+      .select("sessionId questionId assessmentTitle trackId status score evaluationVerdict submissionResult submittedAt updatedAt createdAt")
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean(),
+    ProjectSubmission.find({ userId })
+      .select("projectId projectTitle starterLanguage passed totalTests passedTests marksObtained submittedAt createdAt")
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean(),
+    ModuleAssessmentAttempt.find({ userId })
+      .select("subjectKey trackId moduleIndex moduleTitle passed percentage submittedAt createdAt")
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean(),
+    CertificationAttempt.find({ userId, status: { $in: ["submitted", "completed", "passed", "failed", "evaluated"] } })
+      .select("certId certTitle track passed finalScorePercentage submittedAt updatedAt createdAt")
+      .sort({ createdAt: -1 })
+      .limit(100)
       .lean(),
   ]);
 
@@ -312,11 +351,10 @@ async function getUserCodingActivity(userId, clientTimezone) {
     calendarMap.set(dStr, existing);
   }
 
-  // Merge historical submissions to guarantee completeness
-  for (const sub of historicalSubmissions) {
-    const subDateStr = getDateString(sub.createdAt, clientTimezone);
-    const isAccepted = sub.status === "ACCEPTED" || (sub.passedTests === sub.totalTests && (sub.totalTests || 0) > 0);
-
+  // Helper to merge any historical submission source without double-counting DailyCodingActivity entries
+  const mergeHistoricalEntry = ({ ts, type, targetId, title, status, language, score, isSolved }) => {
+    if (!ts) return;
+    const subDateStr = getDateString(ts, clientTimezone);
     const existing = calendarMap.get(subDateStr) || {
       date: subDateStr,
       count: 0,
@@ -324,33 +362,44 @@ async function getUserCodingActivity(userId, clientTimezone) {
       solvedIds: new Set(),
       activities: [],
     };
-
-    // If DailyCodingActivity hadn't counted this historical submission yet:
-    // (Check by matching timestamp or if daily records were empty for that day)
     const alreadyLogged = (existing.activities || []).some(
-      (a) => a.targetId === sub.challengeId && Math.abs(new Date(a.timestamp || 0) - new Date(sub.createdAt)) < 2000
+      (a) =>
+        String(a.targetId || "") === String(targetId || "") &&
+        Math.abs(new Date(a.timestamp || 0) - new Date(ts)) < 5000
     );
-
     if (!alreadyLogged) {
       existing.count += 1;
       existing.activities.push({
-        type: "challenge",
-        targetId: sub.challengeId,
-        title: sub.challengeTitle || sub.challengeId,
-        status: sub.status,
-        language: sub.language,
-        score: sub.score,
-        timestamp: sub.createdAt,
+        type,
+        targetId: String(targetId || ""),
+        title: title || targetId || "Activity",
+        status,
+        language,
+        score,
+        timestamp: ts,
       });
     }
-
-    if (isAccepted && sub.challengeId) {
-      existing.solvedIds.add(sub.challengeId);
-      allSolvedSet.add(sub.challengeId);
+    if (isSolved && targetId) {
+      existing.solvedIds.add(String(targetId));
+      allSolvedSet.add(String(targetId));
     }
     existing.solvedCount = existing.solvedIds.size;
-
     calendarMap.set(subDateStr, existing);
+  };
+
+  // Merge historical challenge submissions
+  for (const sub of historicalSubmissions) {
+    const isAccepted = sub.status === "ACCEPTED" || (sub.passedTests === sub.totalTests && (sub.totalTests || 0) > 0);
+    mergeHistoricalEntry({
+      ts: sub.createdAt,
+      type: "challenge",
+      targetId: sub.challengeId,
+      title: sub.challengeTitle || sub.challengeId,
+      status: sub.status,
+      language: sub.language,
+      score: sub.score,
+      isSolved: isAccepted,
+    });
 
     if (recentActivitiesList.length < 25) {
       recentActivitiesList.push({
@@ -362,6 +411,59 @@ async function getUserCodingActivity(userId, clientTimezone) {
         timestamp: sub.createdAt,
       });
     }
+  }
+
+  for (const sess of proctoredSessions) {
+    const isSolved = sess.status === "passed" || sess.evaluationVerdict === "PASSED" || Boolean(sess.submissionResult?.passed);
+    mergeHistoricalEntry({
+      ts: sess.submittedAt || sess.updatedAt || sess.createdAt,
+      type: "assessment_session",
+      targetId: sess.questionId || sess.sessionId,
+      title: sess.assessmentTitle || "Proctored Coding Assessment",
+      status: isSolved ? "PASSED" : String(sess.status || "SUBMITTED").toUpperCase(),
+      language: sess.trackId || "coding",
+      score: sess.score || 0,
+      isSolved,
+    });
+  }
+
+  for (const proj of projectSubmissions) {
+    mergeHistoricalEntry({
+      ts: proj.submittedAt || proj.createdAt,
+      type: "project",
+      targetId: proj.projectId,
+      title: proj.projectTitle || proj.projectId,
+      status: proj.passed ? "PASSED" : "FAILED",
+      language: proj.starterLanguage || "javascript",
+      score: proj.marksObtained || 0,
+      isSolved: Boolean(proj.passed),
+    });
+  }
+
+  for (const mod of moduleAttempts) {
+    mergeHistoricalEntry({
+      ts: mod.submittedAt || mod.createdAt,
+      type: "module_assessment",
+      targetId: `${mod.subjectKey}_${mod.trackId}_${mod.moduleIndex}`,
+      title: mod.moduleTitle || "Module Assessment",
+      status: mod.passed ? "PASSED" : "FAILED",
+      language: mod.subjectKey || "assessment",
+      score: mod.percentage || 0,
+      isSolved: Boolean(mod.passed),
+    });
+  }
+
+  for (const cert of certAttempts) {
+    mergeHistoricalEntry({
+      ts: cert.submittedAt || cert.updatedAt || cert.createdAt,
+      type: "certification",
+      targetId: cert.certId || String(cert._id),
+      title: cert.certTitle || "Certification Exam",
+      status: cert.passed ? "PASSED" : "FAILED",
+      language: cert.track || "certification",
+      score: cert.finalScorePercentage || 0,
+      isSolved: Boolean(cert.passed),
+    });
   }
 
   // Format final calendar object

@@ -1524,6 +1524,20 @@ router.post("/:projectId/submit", authenticateToken, async (req, res) => {
       io: req.app.get("io"),
     }).catch(() => {});
 
+    void require("../utils/activityTracker").recordDailyCodingActivity({
+      userId,
+      activityType: "project",
+      targetId: project.id,
+      title: project.title,
+      status: evaluation.passed ? "PASSED" : "FAILED",
+      language: project.starterLanguage || "javascript",
+      score: evaluation.marksObtained,
+      passedTests: evaluation.passedTests,
+      totalTests: evaluation.totalTests,
+      timeZone: req.headers["x-timezone"] || req.body?.timeZone,
+      app: req.app,
+    }).catch(() => {});
+
     // Real-time socket broadcast to Super Admin Centralized Reports
     try {
       const io = req.app.get("io");

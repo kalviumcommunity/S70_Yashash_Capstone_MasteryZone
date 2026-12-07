@@ -36,7 +36,15 @@ const dailyCodingActivitySchema = new mongoose.Schema(
       {
         activityType: {
           type: String,
-          enum: ["challenge", "curriculum_exercise", "assessment_session", "compiler_run"],
+          enum: [
+            "challenge",
+            "curriculum_exercise",
+            "assessment_session",
+            "compiler_run",
+            "project",
+            "certification",
+            "module_assessment",
+          ],
           default: "challenge",
         },
         targetId: { type: String, default: "" },
