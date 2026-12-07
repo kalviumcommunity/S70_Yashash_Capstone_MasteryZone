@@ -464,9 +464,13 @@
    ========================================================================= */
 
 .mz-pw-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  overflow-y: auto;
   min-height: 100vh;
-  width: 100%;
-  background: var(--mz-bg-primary);
+  width: 100vw;
+  background-color: var(--mz-bg-primary, #f8fafc);
   background-image:
     radial-gradient(ellipse at 15% 10%, rgba(59, 130, 246, 0.05), transparent 45%),
     radial-gradient(ellipse at 85% 90%, rgba(99, 102, 241, 0.05), transparent 45%);
@@ -967,9 +971,17 @@
 
 .mz-pw-solution-card.is-fullscreen {
   position: fixed;
-  inset: 16px;
-  z-index: 10000;
-  height: calc(100vh - 32px);
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 99999;
+  border-radius: 0;
+  border: none;
+  margin: 0;
+  padding: 16px 20px;
+  background: var(--mz-surface, #ffffff);
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .mz-pw-solution-header {
@@ -1143,7 +1155,9 @@
 }
 
 .mz-pw-solution-card.is-fullscreen .mz-pw-monaco-box {
-  height: calc(100vh - 150px);
+  flex: 1;
+  min-height: 0;
+  height: calc(100vh - 130px);
 }
 
 /* Bottom Execution Card: Test Cases | Console | Output */

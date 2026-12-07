@@ -144,6 +144,82 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
   const [bottomTab, setBottomTab] = useState("testcases"); // "testcases" | "console" | "output"
   const [isFullscreen, setIsFullscreen] = useState(false);
 
+  // Lock underlying page scroll while Project Workspace is open & exit browser fullscreen on close
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      const fsEl =
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
+      if (fsEl) {
+        const exit =
+          document.exitFullscreen ||
+          document.webkitExitFullscreen ||
+          document.mozCancelFullScreen ||
+          document.msExitFullscreen;
+        if (exit) {
+          Promise.resolve(exit.call(document)).catch(() => {});
+        }
+      }
+    };
+  }, []);
+
+  // Sync Escape / native browser fullscreen exit with local fullscreen state
+  useEffect(() => {
+    const handleFsChange = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
+      if (!fsEl) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    document.addEventListener("webkitfullscreenchange", handleFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFsChange);
+      document.removeEventListener("webkitfullscreenchange", handleFsChange);
+    };
+  }, []);
+
+  const toggleWorkspaceFullscreen = () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    const rootEl = document.documentElement;
+    if (next) {
+      const req =
+        rootEl.requestFullscreen ||
+        rootEl.webkitRequestFullscreen ||
+        rootEl.mozRequestFullScreen ||
+        rootEl.msRequestFullscreen;
+      if (req) {
+        Promise.resolve(req.call(rootEl)).catch(() => {});
+      }
+    } else {
+      const fsEl =
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
+      if (fsEl) {
+        const exit =
+          document.exitFullscreen ||
+          document.webkitExitFullscreen ||
+          document.mozCancelFullScreen ||
+          document.msExitFullscreen;
+        if (exit) {
+          Promise.resolve(exit.call(document)).catch(() => {});
+        }
+      }
+    }
+  };
+
   // Timer & Auto-Save Telemetry
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(6312); // 01:45:12 matching blueprint
   const [startTimeMs] = useState(() => Date.now());
@@ -1370,7 +1446,7 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
                   <button
                     type="button"
                     className="mz-pw-tool-btn"
-                    onClick={() => setIsFullscreen((prev) => !prev)}
+                    onClick={toggleWorkspaceFullscreen}
                     data-testid="pw-fullscreen-btn"
                   >
                     {isFullscreen ? <FiMinimize2 size={14} /> : <FiMaximize2 size={14} />}
