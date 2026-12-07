@@ -165,7 +165,20 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
   const [isRunningTests, setIsRunningTests] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState(false);
+  const [showPartyBlaster, setShowPartyBlaster] = useState(false);
   const [statusToast, setStatusToast] = useState(null);
+  const partyTimerRef = useRef(null);
+
+  const triggerPartyBlaster = useCallback(() => {
+    setShowPartyBlaster(false);
+    requestAnimationFrame(() => {
+      setShowPartyBlaster(true);
+    });
+    if (partyTimerRef.current) clearTimeout(partyTimerRef.current);
+    partyTimerRef.current = setTimeout(() => {
+      setShowPartyBlaster(false);
+    }, 2900);
+  }, []);
 
   // Post-Submission Result Screen State (Shown ONLY after Submit Project)
   const [submissionResultModal, setSubmissionResultModal] = useState(null);
@@ -482,6 +495,9 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
         totalTests: totalCount,
         timestamp: new Date().toLocaleTimeString(),
       });
+      if (totalCount > 0 && passedCount === totalCount) {
+        triggerPartyBlaster();
+      }
 
       setLastSavedAt(Date.now());
       setSecondsSinceSave(1);
@@ -531,6 +547,9 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
         totalTests: totalCount,
         timestamp: new Date().toLocaleTimeString(),
       });
+      if (totalCount > 0 && passedCount === totalCount) {
+        triggerPartyBlaster();
+      }
 
       if (testResults[0]) {
         setLiveOutputData({
@@ -700,6 +719,11 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
           timestamp: new Date().toLocaleTimeString(),
         });
       }
+      const subTotalT = sub.totalTests || sub.testResults?.length || 0;
+      const subPassedT = sub.passedTests || 0;
+      if (subTotalT > 0 && subPassedT === subTotalT) {
+        triggerPartyBlaster();
+      }
 
       // Update local userState
       setUserState((prev) => ({
@@ -736,8 +760,29 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
         durationSeconds: elapsedSeconds,
         language: projectSpec?.starterLanguage || "javascript",
         passed: Boolean(sub.passed),
+        status: sub.passed ? "passed" : "failed",
         badgeAwarded: Boolean(sub.passed && sub.badgeAwarded),
         reportUrl: `/assessment-report/${sub.sessionId}`,
+        testResults: sub.testResults || [],
+        files: sub.files || files,
+        evaluationFeedback: sub.evaluationFeedback || null,
+        submittedCode: (files?.[0]?.content || ""),
+        questions: [
+          {
+            questionId: projectSpec?.id,
+            title: projectSpec?.title,
+            difficulty: projectSpec?.difficulty || "Intermediate",
+            language: projectSpec?.starterLanguage || "javascript",
+            submittedCode: (files?.[0]?.content || ""),
+            testResults: sub.testResults || [],
+            passedTests: sub.passedTests || 0,
+            totalTests: sub.totalTests || 6,
+            score: sub.percentage || 0,
+            marksObtained: sub.marksObtained || 0,
+            totalMarks: sub.totalMarks || 100,
+            attempted: true,
+          },
+        ],
       };
 
       // Save report summary: strictly isolated per-user, or session-isolated for guests
@@ -1994,7 +2039,12 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
 
               <button
                 type="button"
-                onClick={() => navigate(`/assessment-report/${submissionResultModal.sessionId}`, { replace: true })}
+                onClick={() =>
+                  navigate(`/assessment-report/${submissionResultModal.sessionId}`, {
+                    replace: true,
+                    state: { reportData: submissionResultModal },
+                  })
+                }
                 style={{
                   padding: "11px 22px",
                   borderRadius: 11,
@@ -2017,6 +2067,35 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* =====================================================================
+          5. PARTY BLASTER CELEBRATION OVERLAY (When All Test Cases Pass)
+          ===================================================================== */}
+      {showPartyBlaster && (
+        <div className="mz-pw-party-overlay" aria-hidden="true" data-testid="pw-party-blaster">
+          <div className="mz-pw-party-banner">
+            <span>🎉 All Test Cases Passed! Outstanding Work!</span>
+          </div>
+          {Array.from({ length: 36 }).map((_, i) => {
+            const isLeft = i % 2 === 0;
+            const colors = ["#6366f1", "#10b981", "#f59e0b", "#ec4899", "#3b82f6", "#ef4444", "#a855f7"];
+            const tx = (isLeft ? 1 : -1) * (140 + ((i * 73) % 520));
+            const ty = -(240 + ((i * 97) % 420));
+            const delay = `${((i % 7) * 0.045).toFixed(2)}s`;
+            return (
+              <span
+                key={i}
+                className={`mz-pw-confetti-piece ${isLeft ? "from-left" : "from-right"}`}
+                style={{
+                  background: colors[i % colors.length],
+                  animationDelay: delay,
+                  "--tx": `${tx}px`,
+                  "--ty": `${ty}px`,
+                }}
+              />
+            );
+          })}
         </div>
       )}
     </div>
@@ -2449,6 +2528,35 @@ export function ProjectsHubSection({ projects = [], onOpenProjectWorkspace }) {
           );
         })}
       </div>
+      {/* =====================================================================
+          5. PARTY BLASTER CELEBRATION OVERLAY (When All Test Cases Pass)
+          ===================================================================== */}
+      {showPartyBlaster && (
+        <div className="mz-pw-party-overlay" aria-hidden="true" data-testid="pw-party-blaster">
+          <div className="mz-pw-party-banner">
+            <span>🎉 All Test Cases Passed! Outstanding Work!</span>
+          </div>
+          {Array.from({ length: 36 }).map((_, i) => {
+            const isLeft = i % 2 === 0;
+            const colors = ["#6366f1", "#10b981", "#f59e0b", "#ec4899", "#3b82f6", "#ef4444", "#a855f7"];
+            const tx = (isLeft ? 1 : -1) * (140 + ((i * 73) % 520));
+            const ty = -(240 + ((i * 97) % 420));
+            const delay = `${((i % 7) * 0.045).toFixed(2)}s`;
+            return (
+              <span
+                key={i}
+                className={`mz-pw-confetti-piece ${isLeft ? "from-left" : "from-right"}`}
+                style={{
+                  background: colors[i % colors.length],
+                  animationDelay: delay,
+                  "--tx": `${tx}px`,
+                  "--ty": `${ty}px`,
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

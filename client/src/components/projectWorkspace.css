@@ -1522,3 +1522,101 @@
 .mz-pw-confirm-btn-secondary:hover {
   background: var(--mz-surface-muted, #f1f5f9);
 }
+
+@keyframes mzPwConfettiLeft {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.7);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(var(--tx, 220px), var(--ty, -380px), 0) rotate(220deg) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--tx, 220px) * 1.45), 140px, 0) rotate(560deg) scale(0.85);
+  }
+}
+
+@keyframes mzPwConfettiRight {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.7);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(var(--tx, -220px), var(--ty, -380px), 0) rotate(-220deg) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--tx, -220px) * 1.45), 140px, 0) rotate(-560deg) scale(0.85);
+  }
+}
+
+@keyframes mzPwPartyBannerPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -24px) scale(0.82);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.04);
+  }
+  28% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.95);
+  }
+}
+
+.mz-pw-party-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 15000;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.mz-pw-confetti-piece {
+  position: fixed;
+  width: 11px;
+  height: 16px;
+  border-radius: 3px;
+  will-change: transform, opacity;
+}
+
+.mz-pw-confetti-piece.from-left {
+  left: 24px;
+  bottom: 24px;
+  animation: mzPwConfettiLeft 2.4s cubic-bezier(0.18, 0.84, 0.35, 1) forwards;
+}
+
+.mz-pw-confetti-piece.from-right {
+  right: 24px;
+  bottom: 24px;
+  animation: mzPwConfettiRight 2.4s cubic-bezier(0.18, 0.84, 0.35, 1) forwards;
+}
+
+.mz-pw-party-banner {
+  position: fixed;
+  top: 28px;
+  left: 50%;
+  padding: 12px 24px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #059669 0%, #2563eb 55%, #7c3aed 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  box-shadow: 0 14px 36px rgba(37, 99, 235, 0.42);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  animation: mzPwPartyBannerPop 2.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
