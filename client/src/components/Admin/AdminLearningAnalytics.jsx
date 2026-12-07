@@ -7,7 +7,6 @@ import {
   LuClock,
   LuAward,
   LuCircleCheck,
-  LuLayers,
   LuCalendar,
   LuFilter,
   LuRefreshCw,
@@ -56,8 +55,6 @@ const AdminLearningAnalytics = () => {
   useEffect(() => {
     fetchAnalytics(range);
   }, [range]);
-
-  const tracks = data?.tracks || [];
 
   return (
     <div className="mz-admin-view-container">
@@ -194,67 +191,6 @@ const AdminLearningAnalytics = () => {
             <span className="mz-admin-stat-value">{data?.totalResourcesVisited ?? 0} Resources</span>
           </div>
         </div>
-      </div>
-
-      {/* Tracks Breakdown Grid */}
-      <div className="mz-admin-grid-2">
-        {loading ? (
-          <div style={{ gridColumn: "span 2" }}>
-            <AdminCardGridSkeleton
-              title="Syncing Learning Analytics..."
-              subtitle="Calculating module completions and track engagement"
-              cards={4}
-            />
-          </div>
-        ) : tracks.length === 0 ? (
-          <div style={{ gridColumn: "span 2", textAlign: "center", padding: 40, color: "var(--mz-text-subtle)" }}>
-            No Data Available for the selected time range.
-          </div>
-        ) : (
-          tracks.map((t) => (
-            <div key={t.id} className="mz-admin-card">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  <div className="mz-admin-stat-icon" style={{ background: "var(--mz-purple-bg)", color: "#6366f1" }}>
-                    <LuLayers style={{ width: 20, height: 20 }} />
-                  </div>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--mz-text-primary)" }}>{t.name}</h3>
-                    <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--mz-text-subtle)" }}>
-                      {t.enrolled} Active Learners Enrolled
-                    </p>
-                  </div>
-                </div>
-                <span style={{ fontSize: 18, fontWeight: 800, color: "#6366f1" }}>{t.completionRate}%</span>
-              </div>
-
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--mz-text-muted)", marginBottom: 6, fontWeight: 600 }}>
-                  <span>Track Completion Progress</span>
-                  <span>{t.completionRate}% Avg</span>
-                </div>
-                <div style={{ height: 8, borderRadius: 999, background: "var(--mz-surface-muted)", overflow: "hidden" }}>
-                  <div
-                    style={{
-                      height: "100%",
-                      background: "linear-gradient(90deg, #6366f1, #3b82f6)",
-                      borderRadius: 999,
-                      width: `${t.completionRate}%`,
-                      transition: "width 0.4s ease",
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ paddingTop: 12, borderTop: "1px solid var(--mz-surface-muted)", display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, color: "var(--mz-text-muted)" }}>
-                <span>Curriculum Hours: <strong style={{ color: "var(--mz-text-primary)" }}>{t.hours}h</strong></span>
-                <span className={t.enrolled > 0 ? "mz-admin-badge-active" : "mz-admin-badge-gray"}>
-                  {t.enrolled > 0 ? "Active Track" : "No Enrollment"}
-                </span>
-              </div>
-            </div>
-          ))
-        )}
       </div>
 
       {/* Per-User Video Watchtime, Time Spent & Resources Visited */}
