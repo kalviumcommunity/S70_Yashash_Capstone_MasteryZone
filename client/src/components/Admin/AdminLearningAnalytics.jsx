@@ -11,7 +11,19 @@ import {
   LuCalendar,
   LuFilter,
   LuRefreshCw,
+  LuPlay,
+  LuExternalLink,
 } from "react-icons/lu";
+
+const formatDurationHuman = (totalSecs = 0) => {
+  const s = Math.max(0, Math.round(totalSecs));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (hrs > 0) return `${hrs}h ${mins}m`;
+  if (mins > 0) return `${mins}m ${secs}s`;
+  return `${secs}s`;
+};
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -149,6 +161,41 @@ const AdminLearningAnalytics = () => {
         </div>
       </div>
 
+      {/* Video Watchtime, Time Spent & Resources Visited Summary */}
+      <div className="mz-admin-grid-3" style={{ marginTop: 16 }}>
+        <div className="mz-admin-stat-card">
+          <div className="mz-admin-stat-icon" style={{ background: "rgba(37, 99, 235, 0.12)", color: "#2563eb" }}>
+            <LuPlay style={{ width: 20, height: 20 }} />
+          </div>
+          <div className="mz-admin-stat-info">
+            <span className="mz-admin-stat-label">Videos Watched</span>
+            <span className="mz-admin-stat-value">
+              {data?.totalVideosWatched ?? 0} ({data?.totalCompletedVideos ?? 0} completed)
+            </span>
+          </div>
+        </div>
+
+        <div className="mz-admin-stat-card">
+          <div className="mz-admin-stat-icon" style={{ background: "rgba(124, 58, 237, 0.12)", color: "#7c3aed" }}>
+            <LuClock style={{ width: 20, height: 20 }} />
+          </div>
+          <div className="mz-admin-stat-info">
+            <span className="mz-admin-stat-label">Total Video Watchtime</span>
+            <span className="mz-admin-stat-value">{formatDurationHuman(data?.totalVideoWatchSeconds || 0)}</span>
+          </div>
+        </div>
+
+        <div className="mz-admin-stat-card">
+          <div className="mz-admin-stat-icon" style={{ background: "rgba(16, 185, 129, 0.12)", color: "#059669" }}>
+            <LuExternalLink style={{ width: 20, height: 20 }} />
+          </div>
+          <div className="mz-admin-stat-info">
+            <span className="mz-admin-stat-label">Resources Visited</span>
+            <span className="mz-admin-stat-value">{data?.totalResourcesVisited ?? 0} Resources</span>
+          </div>
+        </div>
+      </div>
+
       {/* Tracks Breakdown Grid */}
       <div className="mz-admin-grid-2">
         {loading ? (
@@ -207,6 +254,100 @@ const AdminLearningAnalytics = () => {
               </div>
             </div>
           ))
+        )}
+      </div>
+
+      {/* Per-User Video Watchtime, Time Spent & Resources Visited */}
+      <div className="mz-admin-card" style={{ marginTop: 22 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: "var(--mz-text-primary)" }}>
+              User Video Watchtime, Time Spent &amp; Resources Visited
+            </h3>
+            <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--mz-text-muted)" }}>
+              Per-learner video completion, cumulative watchtime, study time spent, and visited learning resources
+            </p>
+          </div>
+          <span className="mz-admin-badge-active">
+            {(data?.userEngagement || []).length} Learners
+          </span>
+        </div>
+
+        {(data?.userEngagement || []).length === 0 ? (
+          <div style={{ textAlign: "center", padding: 28, color: "var(--mz-text-subtle)", fontSize: 13 }}>
+            No user video or resource activity recorded yet.
+          </div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="mz-admin-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid var(--mz-border)", textAlign: "left", color: "var(--mz-text-muted)", fontSize: 12 }}>
+                  <th style={{ padding: "10px 12px" }}>User</th>
+                  <th style={{ padding: "10px 12px" }}>Videos Watched</th>
+                  <th style={{ padding: "10px 12px" }}>Video Watchtime</th>
+                  <th style={{ padding: "10px 12px" }}>Total Time Spent</th>
+                  <th style={{ padding: "10px 12px" }}>Resources Visited</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.userEngagement || []).slice(0, 50).map((u) => (
+                  <tr key={u.userId} style={{ borderBottom: "1px solid var(--mz-border-subtle, var(--mz-surface-muted))" }}>
+                    <td style={{ padding: "10px 12px" }}>
+                      <div style={{ fontWeight: 700, color: "var(--mz-text-primary)" }}>{u.fullName}</div>
+                      <div style={{ fontSize: 11.5, color: "var(--mz-text-muted)" }}>{u.email}</div>
+                    </td>
+                    <td style={{ padding: "10px 12px", fontWeight: 600 }}>
+                      {u.videosWatched} watched
+                      {u.completedVideos > 0 && (
+                        <span style={{ marginLeft: 6, fontSize: 11, color: "#059669", fontWeight: 700 }}>
+                          ({u.completedVideos} completed)
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ padding: "10px 12px", fontWeight: 700, color: "#2563eb" }}>
+                      {formatDurationHuman(u.watchTimeSeconds)}
+                    </td>
+                    <td style={{ padding: "10px 12px", fontWeight: 700, color: "#7c3aed" }}>
+                      {formatDurationHuman(u.timeSpentSeconds)}
+                    </td>
+                    <td style={{ padding: "10px 12px" }}>
+                      <div style={{ fontWeight: 600, marginBottom: u.visitedResources?.length ? 4 : 0 }}>
+                        {u.resourcesVisitedCount} visited
+                      </div>
+                      {Array.isArray(u.visitedResources) && u.visitedResources.length > 0 && (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                          {u.visitedResources.slice(0, 3).map((resTitle, idx) => (
+                            <span
+                              key={idx}
+                              style={{
+                                fontSize: 10.5,
+                                padding: "2px 7px",
+                                borderRadius: 6,
+                                background: "var(--mz-surface-muted)",
+                                color: "var(--mz-text-secondary)",
+                                maxWidth: 160,
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                              title={resTitle}
+                            >
+                              {resTitle}
+                            </span>
+                          ))}
+                          {u.visitedResources.length > 3 && (
+                            <span style={{ fontSize: 10.5, color: "var(--mz-text-muted)" }}>
+                              +{u.visitedResources.length - 3} more
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

@@ -936,6 +936,74 @@ const AdminUserDetailModal = ({
                         )}
                       </span>
                     </div>
+
+                    {(() => {
+                      const cp = data?.codingProgress || {};
+                      const spList = Array.isArray(data?.subjectProgress) ? data.subjectProgress : [];
+                      const vpEntries = cp.videoProgress
+                        ? cp.videoProgress instanceof Map
+                          ? Array.from(cp.videoProgress.entries())
+                          : Object.entries(cp.videoProgress)
+                        : [];
+                      let vidsWatched = 0;
+                      let vidsCompleted = 0;
+                      let watchSecs = 0;
+                      vpEntries.forEach(([, vp]) => {
+                        if (!vp) return;
+                        const pos = Number(vp.position || 0);
+                        const dur = Number(vp.duration || 0);
+                        if (pos > 0 || vp.completed) {
+                          vidsWatched += 1;
+                          if (vp.completed) vidsCompleted += 1;
+                          watchSecs += vp.completed && dur > pos ? dur : pos;
+                        }
+                      });
+                      let modTimeSecs = 0;
+                      (cp.modules || []).forEach((m) => { modTimeSecs += Number(m?.timeSpentSeconds || 0); });
+                      spList.forEach((sp) => (sp.modules || []).forEach((m) => { modTimeSecs += Number(m?.timeSpentSeconds || 0); }));
+                      const totalSpentSecs = Math.max(modTimeSecs, watchSecs);
+                      const fmtDur = (sec) => {
+                        const s = Math.max(0, Math.round(sec));
+                        const h = Math.floor(s / 3600);
+                        const m = Math.floor((s % 3600) / 60);
+                        if (h > 0) return `${h}h ${m}m`;
+                        if (m > 0) return `${m}m ${s % 60}s`;
+                        return `${s}s`;
+                      };
+                      const visitedRes = Array.isArray(cp.visitedResources) ? cp.visitedResources : [];
+                      return (
+                        <>
+                          <div className="mz-admin-detail-field">
+                            <span className="mz-admin-detail-field-label">Videos Watched &amp; Watchtime</span>
+                            <span className="mz-admin-detail-field-val">
+                              🎬 {vidsWatched} watched ({vidsCompleted} completed) • {fmtDur(watchSecs)}
+                            </span>
+                          </div>
+                          <div className="mz-admin-detail-field">
+                            <span className="mz-admin-detail-field-label">Module Time Spent</span>
+                            <span className="mz-admin-detail-field-val">
+                              ⏳ {fmtDur(totalSpentSecs)} active study time
+                            </span>
+                          </div>
+                          <div className="mz-admin-detail-field" style={{ gridColumn: "1 / -1" }}>
+                            <span className="mz-admin-detail-field-label">
+                              Resources Visited ({visitedRes.length})
+                            </span>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+                              {visitedRes.length > 0 ? (
+                                visitedRes.slice(0, 12).map((resItem, idx) => (
+                                  <span key={idx} className="mz-admin-track-pill" style={{ fontSize: 11.5 }}>
+                                    {resItem}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="mz-admin-empty-pill">No external resources visited yet</span>
+                              )}
+                            </div>
+                          </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

@@ -3667,6 +3667,103 @@ router.get("/learning-analytics", async (req, res) => {
           )
         : 0;
 
+    // Aggregate per-user Video Watchtime, Time Spent & Resources Visited
+    const userEngagementMap = new Map();
+    const ensureEngagement = (u) => {
+      const uid = String(u._id);
+      if (!userEngagementMap.has(uid)) {
+        userEngagementMap.set(uid, {
+          userId: uid,
+          fullName: u.fullName || u.username || "Registered Learner",
+          email: u.email || "",
+          videosWatched: 0,
+          completedVideos: 0,
+          watchTimeSeconds: 0,
+          timeSpentSeconds: 0,
+          resourcesVisitedSet: new Set(),
+          bookmarkedResourcesCount: 0,
+        });
+      }
+      return userEngagementMap.get(uid);
+    };
+
+    targetUsers.forEach((u) => ensureEngagement(u));
+
+    codingProgressDocs.forEach((cp) => {
+      const eng = userEngagementMap.get(String(cp.userId));
+      if (!eng) return;
+
+      if (cp.videoProgress && typeof cp.videoProgress === "object") {
+        const vpEntries = cp.videoProgress instanceof Map ? Array.from(cp.videoProgress.entries()) : Object.entries(cp.videoProgress);
+        vpEntries.forEach(([, vp]) => {
+          if (!vp) return;
+          const pos = Number(vp.position || 0);
+          const dur = Number(vp.duration || 0);
+          const done = Boolean(vp.completed);
+          if (pos > 0 || done) {
+            eng.videosWatched += 1;
+            if (done) eng.completedVideos += 1;
+            eng.watchTimeSeconds += done && dur > pos ? dur : pos;
+          }
+        });
+      }
+
+      if (Array.isArray(cp.modules)) {
+        cp.modules.forEach((m) => {
+          eng.timeSpentSeconds += Number(m?.timeSpentSeconds || 0);
+        });
+      }
+      if (Array.isArray(cp.visitedResources)) {
+        cp.visitedResources.forEach((r) => {
+          if (r) eng.resourcesVisitedSet.add(String(r));
+        });
+      }
+      if (Array.isArray(cp.bookmarkedResources)) {
+        eng.bookmarkedResourcesCount += cp.bookmarkedResources.length;
+      }
+    });
+
+    subjectProgressDocs.forEach((sp) => {
+      const eng = userEngagementMap.get(String(sp.userId));
+      if (!eng) return;
+      if (Array.isArray(sp.modules)) {
+        sp.modules.forEach((m) => {
+          eng.timeSpentSeconds += Number(m?.timeSpentSeconds || 0);
+        });
+      }
+    });
+
+    moduleAttempts.forEach((att) => {
+      const eng = userEngagementMap.get(String(att.userId));
+      if (!eng) return;
+      eng.timeSpentSeconds += Number(att.timeSpentSeconds || 0);
+    });
+
+    const userEngagement = Array.from(userEngagementMap.values())
+      .map((e) => {
+        const totalTime = Math.max(e.timeSpentSeconds, e.watchTimeSeconds);
+        const visitedArr = Array.from(e.resourcesVisitedSet);
+        return {
+          userId: e.userId,
+          fullName: e.fullName,
+          email: e.email,
+          videosWatched: e.videosWatched,
+          completedVideos: e.completedVideos,
+          watchTimeSeconds: Math.round(e.watchTimeSeconds),
+          timeSpentSeconds: Math.round(totalTime),
+          resourcesVisitedCount: visitedArr.length,
+          visitedResources: visitedArr.slice(0, 15),
+          bookmarkedResourcesCount: e.bookmarkedResourcesCount,
+        };
+      })
+      .sort((a, b) => (b.timeSpentSeconds + b.watchTimeSeconds) - (a.timeSpentSeconds + a.watchTimeSeconds));
+
+    const totalVideosWatched = userEngagement.reduce((s, u) => s + u.videosWatched, 0);
+    const totalCompletedVideos = userEngagement.reduce((s, u) => s + u.completedVideos, 0);
+    const totalVideoWatchSeconds = userEngagement.reduce((s, u) => s + u.watchTimeSeconds, 0);
+    const totalResourcesVisited = userEngagement.reduce((s, u) => s + u.resourcesVisitedCount, 0);
+    const totalTimeSpentSeconds = userEngagement.reduce((s, u) => s + u.timeSpentSeconds, 0);
+
     const payload = {
       success: true,
       data: {
@@ -3674,6 +3771,12 @@ router.get("/learning-analytics", async (req, res) => {
         totalLearningHours,
         averageCompletionRate: avgCompletion,
         averageStreak: totalEnrolled > 0 ? Number((totalStreaks / totalEnrolled).toFixed(1)) : 0,
+        totalVideosWatched,
+        totalCompletedVideos,
+        totalVideoWatchSeconds,
+        totalResourcesVisited,
+        totalTimeSpentSeconds,
+        userEngagement,
         tracks,
       },
     };
