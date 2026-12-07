@@ -936,9 +936,9 @@ const AdminRecordings = () => {
         </div>
       </div>
 
-      {/* Recordings Grid (Newest first) */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(350px, 1fr))", gap: 20 }}>
-        {loading ? (
+      {/* Recordings Grid (Separate Meeting & Proctoring Sections when All Sessions is active) */}
+      {loading ? (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(350px, 1fr))", gap: 20 }}>
           <div style={{ gridColumn: "1 / -1" }}>
             <AdminCardGridSkeleton
               title="Syncing Verified Recordings..."
@@ -947,14 +947,92 @@ const AdminRecordings = () => {
               minCardWidth={320}
             />
           </div>
-        ) : filteredRecordings.length === 0 ? (
-          <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: "60px 20px", background: "var(--mz-surface)", borderRadius: 16, border: "1px solid var(--mz-border)", color: "var(--mz-text-subtle)" }}>
-            <LuVideo style={{ width: 36, height: 36, color: "var(--mz-border-strong)", margin: "0 auto 12px" }} />
-            <h4 style={{ margin: "0 0 4px", color: "var(--mz-text-primary)" }}>No Recordings Found</h4>
-            <span style={{ fontSize: 13 }}>No meeting or proctoring recordings match the current filter.</span>
-          </div>
-        ) : (
-          filteredRecordings.map((r, i) => {
+        </div>
+      ) : filteredRecordings.length === 0 ? (
+        <div style={{ textAlign: "center", padding: "60px 20px", background: "var(--mz-surface)", borderRadius: 16, border: "1px solid var(--mz-border)", color: "var(--mz-text-subtle)" }}>
+          <LuVideo style={{ width: 36, height: 36, color: "var(--mz-border-strong)", margin: "0 auto 12px" }} />
+          <h4 style={{ margin: "0 0 4px", color: "var(--mz-text-primary)" }}>No Recordings Found</h4>
+          <span style={{ fontSize: 13 }}>No meeting or proctoring recordings match the current filter.</span>
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+          {(typeFilter === "all"
+            ? [
+                {
+                  id: "meeting",
+                  title: "Meeting Recordings",
+                  subtitle: "Recorded live video meetings & collaborative sessions",
+                  accent: "#2563eb",
+                  items: filteredRecordings.filter(
+                    (r) =>
+                      r?.recordingType === "Meeting" ||
+                      Boolean(r?.meetingId && r?.recordingType !== "Proctoring" && !/proctor/i.test(r?.title || ""))
+                  ),
+                },
+                {
+                  id: "other",
+                  title: "Proctoring & Screen Share Recordings",
+                  subtitle: "Proctored exam telemetry and screen share captures",
+                  accent: "#7c3aed",
+                  items: filteredRecordings.filter(
+                    (r) =>
+                      !(
+                        r?.recordingType === "Meeting" ||
+                        Boolean(r?.meetingId && r?.recordingType !== "Proctoring" && !/proctor/i.test(r?.title || ""))
+                      )
+                  ),
+                },
+              ].filter((sec) => sec.items.length > 0)
+            : [{ id: typeFilter, title: null, subtitle: null, accent: "#4f46e5", items: filteredRecordings }]
+          ).map((section) => (
+            <div key={section.id} data-testid={`admin-recordings-section-${section.id}`}>
+              {section.title && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: 14,
+                    paddingBottom: 10,
+                    borderBottom: "1px solid var(--mz-border)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <span
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: "50%",
+                        background: section.accent,
+                        display: "inline-block",
+                      }}
+                    />
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: "var(--mz-text-primary)" }}>
+                        {section.title}
+                      </h3>
+                      <p style={{ margin: 0, fontSize: 12, color: "var(--mz-text-muted)" }}>
+                        {section.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      padding: "4px 12px",
+                      borderRadius: 999,
+                      background: "var(--mz-surface-muted)",
+                      color: section.accent,
+                    }}
+                  >
+                    {section.items.length} {section.items.length === 1 ? "recording" : "recordings"}
+                  </span>
+                </div>
+              )}
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(350px, 1fr))", gap: 20 }}>
+                {section.items.map((r, i) => {
             const isScreen = r.recordingType === "Screen Share";
             const isProc = r.recordingType === "Proctoring";
             const isCorrupt = Number(r.fileSizeMB) <= 0;
@@ -1161,9 +1239,12 @@ const AdminRecordings = () => {
                 </div>
               </div>
             );
-          })
-        )}
-      </div>
+          })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Standardized 10-per-page Pagination Footer */}
       <div style={{ marginTop: 24, borderRadius: 16, overflow: "hidden", background: "var(--mz-surface)", border: "1px solid var(--mz-border)" }}>

@@ -816,6 +816,7 @@ const Home = () => {
   const [recDateFilter, setRecDateFilter] = useState("all"); // "all" | "today" | "week" | "month"
   const [recSortOrder, setRecSortOrder] = useState("newest"); // "newest" | "oldest" | "duration_desc" | "duration_asc"
   const [recScope, setRecScope] = useState("all"); // "all" | "personal" | "shared"
+  const [recCategoryFilter, setRecCategoryFilter] = useState("all"); // "all" | "meeting" | "proctoring"
   const [activePlayingRecording, setActivePlayingRecording] = useState(null);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [renameModalRecording, setRenameModalRecording] = useState(null);
@@ -1414,6 +1415,10 @@ const Home = () => {
     homeSearchResults.recordings.length +
     homeSearchResults.pages.length;
 
+  const isMeetingRecording = (rec) =>
+    rec?.recordingType === "Meeting" ||
+    Boolean(rec?.meetingId && rec?.recordingType !== "Proctoring" && !/proctor/i.test(rec?.title || ""));
+
   // Real-time instant filtering for recordings tab
   const filteredRecordingsList = useMemo(() => {
     if (!recSearchQuery.trim()) return recordingsList;
@@ -1428,6 +1433,43 @@ const Home = () => {
       );
     });
   }, [recordingsList, recSearchQuery]);
+
+  const meetingRecordingsList = useMemo(
+    () => (filteredRecordingsList || []).filter(isMeetingRecording),
+    [filteredRecordingsList]
+  );
+  const otherRecordingsList = useMemo(
+    () => (filteredRecordingsList || []).filter((rec) => !isMeetingRecording(rec)),
+    [filteredRecordingsList]
+  );
+  const visibleRecordingSections = useMemo(
+    () =>
+      [
+        ...(recCategoryFilter === "all" || recCategoryFilter === "meeting"
+          ? [
+              {
+                id: "meeting",
+                title: "Meeting Videos",
+                subtitle: "Recorded live video meetings & collaborative sessions",
+                items: meetingRecordingsList,
+                accent: "#2563eb",
+              },
+            ]
+          : []),
+        ...(recCategoryFilter === "all" || recCategoryFilter === "proctoring"
+          ? [
+              {
+                id: "proctoring",
+                title: "Proctoring & Assessment Videos",
+                subtitle: "Exam monitoring and assessment recordings",
+                items: otherRecordingsList,
+                accent: "#7c3aed",
+              },
+            ]
+          : []),
+      ].filter((sec) => sec.items.length > 0),
+    [recCategoryFilter, meetingRecordingsList, otherRecordingsList]
+  );
 
   const fileInputRef = useRef(null);
   const dropdownRef = useRef(null);
@@ -3239,6 +3281,34 @@ const Home = () => {
                       </button>
                     ))}
                   </div>
+
+                  {/* Category Section Tabs (Meeting Videos vs Proctoring) */}
+                  <div style={{ display: "flex", gap: 4, background: "var(--mz-surface-muted)", padding: 3, borderRadius: 8 }}>
+                    {[
+                      { key: "all", label: `All (${filteredRecordingsList.length})` },
+                      { key: "meeting", label: `Meeting Videos (${meetingRecordingsList.length})` },
+                      { key: "proctoring", label: `Proctoring (${otherRecordingsList.length})` },
+                    ].map((cat) => (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        onClick={() => setRecCategoryFilter(cat.key)}
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: 6,
+                          border: "none",
+                          fontSize: 12,
+                          fontWeight: recCategoryFilter === cat.key ? 700 : 500,
+                          background: recCategoryFilter === cat.key ? "var(--mz-surface)" : "transparent",
+                          color: recCategoryFilter === cat.key ? "#2563eb" : "var(--mz-text-muted)",
+                          boxShadow: recCategoryFilter === cat.key ? "var(--mz-shadow-xs)" : "none",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* Right Sort & Action */}
@@ -3291,7 +3361,7 @@ const Home = () => {
                 <div style={{ padding: "40px", textAlign: "center", color: "var(--mz-text-muted)" }}>
                   <p style={{ marginTop: 8, fontSize: 13, fontWeight: 600 }}>Loading cloud recordings...</p>
                 </div>
-              ) : filteredRecordingsList.length === 0 ? (
+              ) : visibleRecordingSections.length === 0 ? (
                 <div
                   style={{
                     padding: "48px 24px",
@@ -3306,7 +3376,7 @@ const Home = () => {
                     No meeting recordings found
                   </h3>
                   <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--mz-text-muted)" }}>
-                    {recSearchQuery || recDateFilter !== "all" || recScope !== "all"
+                    {recSearchQuery || recDateFilter !== "all" || recScope !== "all" || recCategoryFilter !== "all"
                       ? "Try adjusting your search terms or filters."
                       : "Start a Mastery Zone Live session to record video discussions and peer reviews."}
                   </p>
@@ -3328,14 +3398,60 @@ const Home = () => {
                   </button>
                 </div>
               ) : (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
-                    gap: 16,
-                  }}
-                >
-                  {filteredRecordingsList.map((rec) => {
+                <div style={{ display: "flex", flexDirection: "column", gap: 26 }}>
+                  {visibleRecordingSections.map((section) => (
+                    <div key={section.id} data-testid={`recordings-section-${section.id}`}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          marginBottom: 12,
+                          paddingBottom: 8,
+                          borderBottom: "1px solid var(--mz-border)",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <span
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: "50%",
+                              background: section.accent,
+                              display: "inline-block",
+                            }}
+                          />
+                          <div>
+                            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: "var(--mz-text-primary)" }}>
+                              {section.title}
+                            </h3>
+                            <p style={{ margin: 0, fontSize: 12, color: "var(--mz-text-muted)" }}>
+                              {section.subtitle}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 700,
+                            padding: "3px 10px",
+                            borderRadius: 999,
+                            background: "var(--mz-surface-muted)",
+                            color: section.accent,
+                          }}
+                        >
+                          {section.items.length} {section.items.length === 1 ? "video" : "videos"}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+                          gap: 16,
+                        }}
+                      >
+                        {section.items.map((rec) => {
                     const totalSecs = Math.max(0, Math.round(rec.durationSeconds || 0));
                     const hrs = Math.floor(totalSecs / 3600);
                     const mins = Math.floor((totalSecs % 3600) / 60);
@@ -3602,6 +3718,9 @@ const Home = () => {
                       </div>
                     );
                   })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
