@@ -142,8 +142,8 @@ function PersistentVideoTile({ stream, isLocal, isMuted, isScreenSharing, isVide
       ref={videoRef}
       autoPlay
       playsInline
-      muted={isLocal}
-      className={`mzl-video-element ${isLocal && !isScreenSharing ? "mzl-mirror" : ""}`}
+      muted
+      className={`mzl-video-element ${isScreenSharing ? "screen-share" : isLocal ? "mzl-mirror" : ""}`}
       style={{
         display: isVideoOff ? "none" : "block",
         ...style,
@@ -225,6 +225,13 @@ export default function MasteryZoneLiveMeeting({
   const [isVideoOff, setIsVideoOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
+  const isMutedRef = useRef(false);
+  const isVideoOffRef = useRef(false);
+  const isScreenSharingRef = useRef(false);
+  const activePanelTabRef = useRef("people");
+  useEffect(() => { isMutedRef.current = isMuted; }, [isMuted]);
+  useEffect(() => { isVideoOffRef.current = isVideoOff; }, [isVideoOff]);
+  useEffect(() => { isScreenSharingRef.current = isScreenSharing; }, [isScreenSharing]);
   const [isBlurActive, setIsBlurActive] = useState(false);
   const blurProcessorRef = useRef(null);
   const rawCameraTrackRef = useRef(null);
@@ -306,6 +313,7 @@ export default function MasteryZoneLiveMeeting({
 
   // Side Panel Tabs: "people" | "chat" | "details" | "whiteboard" | null (closed)
   const [activePanelTab, setActivePanelTab] = useState(null);
+  useEffect(() => { activePanelTabRef.current = activePanelTab; }, [activePanelTab]);
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
   const [unreadChatCount, setUnreadChatCount] = useState(0);
@@ -740,32 +748,9 @@ export default function MasteryZoneLiveMeeting({
       setLocalStreamState(updatedStream);
       setIsVideoOff(false);
 
-      // Update WebRTC peer connections & renegotiate if adding a new sender
+      // Update WebRTC peer connections with sendrecv + crisp encoding
       peerConnectionsRef.current.forEach((pc, peerSocketId) => {
-        const sender =
-          pc.getSenders().find((s) => s.track && s.track.kind === "video") ||
-          (pc.getTransceivers
-            ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender
-            : null);
-        if (sender) {
-          sender.replaceTrack(newVideoTrack).catch(() => {});
-        } else {
-          try {
-            pc.addTrack(newVideoTrack, updatedStream);
-            if (pc.signalingState === "stable" && socket?.connected) {
-              pc.createOffer()
-                .then((offer) => pc.setLocalDescription(offer).then(() => offer))
-                .then((offer) => {
-                  socket.emit("webrtc_offer", {
-                    meetingId,
-                    targetSocketId: peerSocketId,
-                    offer,
-                  });
-                })
-                .catch(() => {});
-            }
-          } catch {}
-        }
+        attachOrUpdatePeerMedia(pc, peerSocketId);
       });
 
       return newVideoTrack;
@@ -805,30 +790,7 @@ export default function MasteryZoneLiveMeeting({
       setIsMuted(false);
 
       peerConnectionsRef.current.forEach((pc, peerSocketId) => {
-        const sender =
-          pc.getSenders().find((s) => s.track && s.track.kind === "audio") ||
-          (pc.getTransceivers
-            ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "audio")?.sender
-            : null);
-        if (sender) {
-          sender.replaceTrack(newAudioTrack).catch(() => {});
-        } else {
-          try {
-            pc.addTrack(newAudioTrack, updatedStream);
-            if (pc.signalingState === "stable" && socket?.connected) {
-              pc.createOffer()
-                .then((offer) => pc.setLocalDescription(offer).then(() => offer))
-                .then((offer) => {
-                  socket.emit("webrtc_offer", {
-                    meetingId,
-                    targetSocketId: peerSocketId,
-                    offer,
-                  });
-                })
-                .catch(() => {});
-            }
-          } catch {}
-        }
+        attachOrUpdatePeerMedia(pc, peerSocketId);
       });
 
       return newAudioTrack;
@@ -921,39 +883,14 @@ export default function MasteryZoneLiveMeeting({
         stream.getTracks().forEach((t) => { t.enabled = true; });
         localStreamRef.current = stream;
         setLocalStreamState(stream);
+        isVideoOffRef.current = !cameraAvailable;
+        isMutedRef.current = !micAvailable;
         setIsVideoOff(!cameraAvailable);
         setIsMuted(!micAvailable);
 
         // Update senders for existing peer connections
         peerConnectionsRef.current.forEach((pc, peerSocketId) => {
-          let needsRenegotiation = false;
-          stream.getTracks().forEach((track) => {
-            const sender =
-              pc.getSenders().find((s) => s.track && s.track.kind === track.kind) ||
-              (pc.getTransceivers
-                ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === track.kind)?.sender
-                : null);
-            if (sender) {
-              sender.replaceTrack(track).catch(() => {});
-            } else {
-              try {
-                pc.addTrack(track, stream);
-                needsRenegotiation = true;
-              } catch {}
-            }
-          });
-          if (needsRenegotiation && pc.signalingState === "stable" && socket?.connected) {
-            pc.createOffer()
-              .then((offer) => pc.setLocalDescription(offer).then(() => offer))
-              .then((offer) => {
-                socket.emit("webrtc_offer", {
-                  meetingId,
-                  targetSocketId: peerSocketId,
-                  offer,
-                });
-              })
-              .catch(() => {});
-          }
+          attachOrUpdatePeerMedia(pc, peerSocketId);
         });
 
         if (socket?.connected) {
@@ -968,6 +905,8 @@ export default function MasteryZoneLiveMeeting({
       } else {
         localStreamRef.current = null;
         setLocalStreamState(null);
+        isVideoOffRef.current = true;
+        isMutedRef.current = true;
         setIsVideoOff(true);
         setIsMuted(true);
       }
@@ -1020,9 +959,95 @@ export default function MasteryZoneLiveMeeting({
   }, [socket, meetingId, hasJoined, participantName]);
 
   // -------------------------------------------------------------
-  // WebRTC Peer Connection Helper
+  // WebRTC Peer Connection & Encoding Helpers
   // -------------------------------------------------------------
-  const createPeerConnection = (peerSocketId) => {
+  const configureSenderEncoding = async (sender, kind, isScreen = false) => {
+    if (!sender || typeof sender.getParameters !== "function" || typeof sender.setParameters !== "function") return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      if (kind === "video") {
+        params.encodings[0].maxBitrate = isScreen ? 2500000 : 1200000;
+        params.encodings[0].maxFramerate = 30;
+        if ("degradationPreference" in params) {
+          params.degradationPreference = isScreen ? "maintain-resolution" : "balanced";
+        }
+      } else if (kind === "audio") {
+        params.encodings[0].maxBitrate = 64000;
+      }
+      await sender.setParameters(params);
+    } catch {}
+  };
+
+  const attachOrUpdatePeerMedia = async (pc, peerSocketId, { allowRenegotiate = true } = {}) => {
+    if (!pc) return;
+    const audioTrack = !isMutedRef.current
+      ? localStreamRef.current?.getAudioTracks().find((t) => t.readyState === "live") || null
+      : null;
+    const videoTrack = isScreenSharingRef.current
+      ? screenStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live") || null
+      : !isVideoOffRef.current
+      ? localStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live") || null
+      : null;
+
+    let needsOffer = false;
+    const desired = [
+      { kind: "audio", track: audioTrack, stream: localStreamRef.current, isScreen: false },
+      {
+        kind: "video",
+        track: videoTrack,
+        stream: isScreenSharingRef.current ? screenStreamRef.current : localStreamRef.current,
+        isScreen: isScreenSharingRef.current,
+      },
+    ];
+
+    const transceivers = typeof pc.getTransceivers === "function" ? pc.getTransceivers() : [];
+    for (const { kind, track, stream, isScreen } of desired) {
+      const transceiver = transceivers.find(
+        (t) =>
+          (t.receiver?.track?.kind === kind || t.sender?.track?.kind === kind) &&
+          !t.stopped
+      );
+      if (transceiver) {
+        if (transceiver.direction !== "sendrecv") {
+          try {
+            transceiver.direction = "sendrecv";
+            needsOffer = true;
+          } catch {}
+        }
+        try {
+          await transceiver.sender.replaceTrack(track);
+          if (track) {
+            await configureSenderEncoding(transceiver.sender, kind, isScreen);
+          }
+        } catch {}
+      } else if (track) {
+        try {
+          const sender = pc.addTrack(track, stream || new MediaStream([track]));
+          await configureSenderEncoding(sender, kind, isScreen);
+          needsOffer = true;
+        } catch {}
+      }
+    }
+
+    if (allowRenegotiate && needsOffer && pc.signalingState === "stable" && socket?.connected && peerSocketId) {
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socket.emit("webrtc_offer", {
+          meetingId,
+          targetSocketId: peerSocketId,
+          offer,
+        });
+      } catch (e) {
+        console.warn("Renegotiation offer failed:", e);
+      }
+    }
+  };
+
+  const createPeerConnection = (peerSocketId, { addInitialTransceivers = true } = {}) => {
     if (peerConnectionsRef.current.has(peerSocketId)) {
       return peerConnectionsRef.current.get(peerSocketId);
     }
@@ -1031,23 +1056,39 @@ export default function MasteryZoneLiveMeeting({
       iceServers: iceServersRef.current || getDefaultIceServers(),
     });
 
-    const streamToSend = (isScreenSharing && screenStreamRef.current) ? screenStreamRef.current : localStreamRef.current;
-    if (streamToSend) {
-      streamToSend.getTracks().forEach((track) => {
-        pc.addTrack(track, streamToSend);
-      });
-    }
+    if (addInitialTransceivers) {
+      const audioTrack = !isMutedRef.current
+        ? localStreamRef.current?.getAudioTracks().find((t) => t.readyState === "live") || null
+        : null;
+      const videoTrack = isScreenSharingRef.current
+        ? screenStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live") || null
+        : !isVideoOffRef.current
+        ? localStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live") || null
+        : null;
 
-    // Ensure audio & video transceivers are configured with sendrecv so SDP includes full audio & video media lines
-    try {
-      if (typeof pc.getTransceivers === "function") {
-        const transceivers = pc.getTransceivers();
-        const hasAudio = transceivers.some((t) => t.receiver?.track?.kind === "audio");
-        const hasVideo = transceivers.some((t) => t.receiver?.track?.kind === "video");
-        if (!hasAudio) pc.addTransceiver("audio", { direction: "sendrecv" });
-        if (!hasVideo) pc.addTransceiver("video", { direction: "sendrecv" });
+      if (audioTrack && localStreamRef.current) {
+        const aSender = pc.addTrack(audioTrack, localStreamRef.current);
+        configureSenderEncoding(aSender, "audio", false);
       }
-    } catch (e) {}
+      if (videoTrack) {
+        const vStream = isScreenSharingRef.current ? screenStreamRef.current : localStreamRef.current;
+        if (vStream) {
+          const vSender = pc.addTrack(videoTrack, vStream);
+          configureSenderEncoding(vSender, "video", isScreenSharingRef.current);
+        }
+      }
+
+      // Guarantee sendrecv m-lines for both audio & video even if starting muted/cam-off
+      try {
+        if (typeof pc.getTransceivers === "function") {
+          const transceivers = pc.getTransceivers();
+          const hasAudio = transceivers.some((t) => t.receiver?.track?.kind === "audio" || t.sender?.track?.kind === "audio");
+          const hasVideo = transceivers.some((t) => t.receiver?.track?.kind === "video" || t.sender?.track?.kind === "video");
+          if (!hasAudio) pc.addTransceiver("audio", { direction: "sendrecv" });
+          if (!hasVideo) pc.addTransceiver("video", { direction: "sendrecv" });
+        }
+      } catch (e) {}
+    }
 
     pc.onicecandidate = (event) => {
       if (event.candidate && socket) {
@@ -1174,7 +1215,7 @@ export default function MasteryZoneLiveMeeting({
     });
 
     socket.on("webrtc_offer_received", async ({ fromSocketId, offer }) => {
-      const pc = createPeerConnection(fromSocketId);
+      const pc = createPeerConnection(fromSocketId, { addInitialTransceivers: false });
       try {
         // Handle WebRTC glare (simultaneous offers): polite peer yields if local signaling state is not stable
         const isPolite = Boolean(socket.id && String(socket.id) < String(fromSocketId));
@@ -1187,6 +1228,8 @@ export default function MasteryZoneLiveMeeting({
           } catch {}
         }
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        // Attach local audio/video/screen tracks to matched sendrecv transceivers BEFORE creating answer
+        await attachOrUpdatePeerMedia(pc, fromSocketId, { allowRenegotiate: false });
         await processQueuedCandidates(fromSocketId, pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -1268,7 +1311,7 @@ export default function MasteryZoneLiveMeeting({
 
     socket.on("meeting_chat_message_received", (msg) => {
       setChatMessages((prev) => [...prev, msg]);
-      if (activePanelTab !== "chat") {
+      if (activePanelTabRef.current !== "chat") {
         setUnreadChatCount((prev) => prev + 1);
       }
       setTimeout(() => {
@@ -1300,7 +1343,7 @@ export default function MasteryZoneLiveMeeting({
     });
 
     socket.on("meeting_host_muted_you", () => {
-      if (!isMuted) handleToggleMic();
+      if (!isMutedRef.current) handleToggleMic();
       toast.warn("The host muted your microphone");
     });
 
@@ -1330,7 +1373,7 @@ export default function MasteryZoneLiveMeeting({
       socket.off("meeting_host_muted_you");
       socket.off("meeting_host_kicked_you");
     };
-  }, [socket, meetingId, activePanelTab, isMuted]);
+  }, [socket, meetingId]);
 
   // -------------------------------------------------------------
   // Media Control Actions (Mic, Camera, Screen Share, Blur)
@@ -1344,21 +1387,19 @@ export default function MasteryZoneLiveMeeting({
 
       if (existingAudioTrack) {
         existingAudioTrack.enabled = true;
+        isMutedRef.current = false;
         setIsMuted(false);
-        peerConnectionsRef.current.forEach((pc) => {
-          const sender = pc.getSenders().find((s) => s.track?.kind === "audio") ||
-                         (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "audio")?.sender : null);
-          if (sender) sender.replaceTrack(existingAudioTrack).catch(() => {});
+        peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+          attachOrUpdatePeerMedia(pc, peerSocketId);
         });
       } else {
         const track = await acquireRealMicrophone();
         if (track) {
           track.enabled = true;
+          isMutedRef.current = false;
           setIsMuted(false);
-          peerConnectionsRef.current.forEach((pc) => {
-            const sender = pc.getSenders().find((s) => s.track?.kind === "audio") ||
-                           (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "audio")?.sender : null);
-            if (sender) sender.replaceTrack(track).catch(() => {});
+          peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+            attachOrUpdatePeerMedia(pc, peerSocketId);
           });
         } else {
           return;
@@ -1373,6 +1414,7 @@ export default function MasteryZoneLiveMeeting({
       }
     } else {
       // User is muting: stop hardware microphone track completely so mic is NOT active/accessible
+      isMutedRef.current = true;
       setIsMuted(true);
       if (localStreamRef.current) {
         const audioTracks = localStreamRef.current.getAudioTracks();
@@ -1384,10 +1426,8 @@ export default function MasteryZoneLiveMeeting({
         localStreamRef.current = remaining;
         setLocalStreamState(remaining);
       }
-      peerConnectionsRef.current.forEach((pc) => {
-        const sender = pc.getSenders().find((s) => s.track?.kind === "audio") ||
-                       (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "audio")?.sender : null);
-        if (sender) sender.replaceTrack(null).catch(() => {});
+      peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+        attachOrUpdatePeerMedia(pc, peerSocketId, { allowRenegotiate: false });
       });
       if (socket) {
         socket.emit("meeting_media_toggle", {
@@ -1407,21 +1447,19 @@ export default function MasteryZoneLiveMeeting({
 
       if (existingVideoTrack) {
         existingVideoTrack.enabled = true;
+        isVideoOffRef.current = false;
         setIsVideoOff(false);
-        peerConnectionsRef.current.forEach((pc) => {
-          const sender = pc.getSenders().find((s) => s.track?.kind === "video") ||
-                         (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender : null);
-          if (sender) sender.replaceTrack(existingVideoTrack).catch(() => {});
+        peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+          attachOrUpdatePeerMedia(pc, peerSocketId);
         });
       } else {
         const track = await acquireRealCamera();
         if (track) {
           track.enabled = true;
+          isVideoOffRef.current = false;
           setIsVideoOff(false);
-          peerConnectionsRef.current.forEach((pc) => {
-            const sender = pc.getSenders().find((s) => s.track?.kind === "video") ||
-                           (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender : null);
-            if (sender) sender.replaceTrack(track).catch(() => {});
+          peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+            attachOrUpdatePeerMedia(pc, peerSocketId);
           });
         } else {
           return;
@@ -1436,6 +1474,7 @@ export default function MasteryZoneLiveMeeting({
       }
     } else {
       // User is turning camera OFF: stop hardware camera track & blur processor completely
+      isVideoOffRef.current = true;
       setIsVideoOff(true);
       if (blurProcessorRef.current) {
         blurProcessorRef.current.stop();
@@ -1457,10 +1496,8 @@ export default function MasteryZoneLiveMeeting({
         localStreamRef.current = remaining;
         setLocalStreamState(remaining);
       }
-      peerConnectionsRef.current.forEach((pc) => {
-        const sender = pc.getSenders().find((s) => s.track?.kind === "video") ||
-                       (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender : null);
-        if (sender) sender.replaceTrack(null).catch(() => {});
+      peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+        attachOrUpdatePeerMedia(pc, peerSocketId, { allowRenegotiate: false });
       });
       if (socket) {
         socket.emit("meeting_media_toggle", {
@@ -1471,66 +1508,69 @@ export default function MasteryZoneLiveMeeting({
     }
   };
 
+  const stopScreenShare = () => {
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => {
+        try { t.stop(); } catch {}
+      });
+      screenStreamRef.current = null;
+    }
+    isScreenSharingRef.current = false;
+    setIsScreenSharing(false);
+    peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+      attachOrUpdatePeerMedia(pc, peerSocketId);
+    });
+    if (socket) {
+      socket.emit("meeting_media_toggle", {
+        meetingId,
+        mediaState: { isScreenSharing: false },
+      });
+    }
+  };
+
   const handleToggleScreenShare = async () => {
     if (!allowScreenShare && !isHost) {
       toast.warning("The host has disabled screen sharing for participants");
       return;
     }
 
-    if (isScreenSharing) {
-      if (screenStreamRef.current) {
-        screenStreamRef.current.getTracks().forEach((t) => t.stop());
-        screenStreamRef.current = null;
-      }
-      setIsScreenSharing(false);
-
-      peerConnectionsRef.current.forEach((pc) => {
-        const sender = pc.getSenders().find((s) => s.track?.kind === "video") ||
-                       (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender : null);
-        if (sender) {
-          const camTrack = (!isVideoOff && localStreamRef.current) ? localStreamRef.current.getVideoTracks()[0] : null;
-          sender.replaceTrack(camTrack).catch(() => {});
-        }
-      });
-
-      if (socket) {
-        socket.emit("meeting_media_toggle", {
-          meetingId,
-          mediaState: { isScreenSharing: false },
-        });
-      }
+    if (isScreenSharingRef.current) {
+      stopScreenShare();
     } else {
       try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: true,
-        });
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: {
+              frameRate: { ideal: 30, max: 30 },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+              cursor: "always",
+            },
+            audio: false,
+            selfBrowserSurface: "exclude",
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: false,
+          });
+        }
         screenStreamRef.current = stream;
+        isScreenSharingRef.current = true;
         setIsScreenSharing(true);
         setLayoutMode("sidebar"); // Automatically optimize layout for presentation
 
         const screenTrack = stream.getVideoTracks()[0];
+        if (screenTrack && "contentHint" in screenTrack) {
+          screenTrack.contentHint = "detail";
+        }
         screenTrack.onended = () => {
-          handleToggleScreenShare();
+          stopScreenShare();
         };
 
-        peerConnectionsRef.current.forEach(async (pc, peerSocketId) => {
-          try {
-            const sender = pc.getSenders().find((s) => s.track?.kind === "video") ||
-                           (pc.getTransceivers ? pc.getTransceivers().find((t) => t.receiver?.track?.kind === "video")?.sender : null);
-            if (sender) {
-              await sender.replaceTrack(screenTrack);
-            } else {
-              pc.addTrack(screenTrack, stream);
-              const offer = await pc.createOffer();
-              await pc.setLocalDescription(offer);
-              if (socket) {
-                socket.emit("webrtc_offer", { meetingId, targetSocketId: peerSocketId, offer });
-              }
-            }
-          } catch (e) {
-            console.warn("Screen share track update error:", e);
-          }
+        peerConnectionsRef.current.forEach((pc, peerSocketId) => {
+          attachOrUpdatePeerMedia(pc, peerSocketId);
         });
 
         if (socket) {
@@ -2294,9 +2334,7 @@ export default function MasteryZoneLiveMeeting({
     const localEmail = (currentUser?.email || "").trim().toLowerCase();
     const localUsername = (currentUser?.username || "").trim().toLowerCase();
 
-    const activeLocalStream = isScreenSharing
-      ? screenStreamRef.current
-      : (localStreamState || localStreamRef.current);
+    const activeLocalStream = localStreamState || localStreamRef.current;
 
     const localTile = {
       socketId: currentSocId || "local",
@@ -4075,7 +4113,38 @@ export default function MasteryZoneLiveMeeting({
           {layoutMode === "spotlight" && (
             <div style={{ position: "relative", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <div style={{ width: "100%", height: "100%", background: "#0f172a", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
-                <PersistentVideoTile
+                {spotlightUser.isLocal && spotlightUser.isScreenSharing ? (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 32, textAlign: "center" }}>
+                    <div style={{ width: 72, height: 72, borderRadius: "50%", background: "rgba(37, 99, 235, 0.2)", border: "2px solid #3b82f6", display: "flex", alignItems: "center", justifyContent: "center", color: "#60a5fa", fontSize: 28 }}>
+                      <LuMonitorUp />
+                    </div>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: "#f8fafc" }}>
+                      You are presenting your screen to everyone
+                    </div>
+                    <div style={{ fontSize: 13, color: "#94a3b8", maxWidth: 420 }}>
+                      Screen preview is hidden locally to prevent recursive screen-mirroring effects. All other participants see your full shared screen cleanly.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={stopScreenShare}
+                      style={{
+                        marginTop: 4,
+                        padding: "9px 18px",
+                        borderRadius: 10,
+                        border: "none",
+                        background: "#ef4444",
+                        color: "#ffffff",
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Stop Presenting
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <PersistentVideoTile
                   stream={spotlightUser.stream}
                   isLocal={spotlightUser.isLocal}
                   isMuted={spotlightUser.isMuted}
@@ -4091,6 +4160,8 @@ export default function MasteryZoneLiveMeeting({
                     </div>
                     <span style={{ color: "#94a3b8", fontSize: 14, fontWeight: 600 }}>{spotlightUser.fullName}</span>
                   </div>
+                )}
+                  </>
                 )}
               </div>
 
@@ -4162,23 +4233,56 @@ export default function MasteryZoneLiveMeeting({
                   justifyContent: "center",
                 }}
               >
-                <PersistentVideoTile
-                  stream={spotlightUser.stream}
-                  isLocal={spotlightUser.isLocal}
-                  isMuted={spotlightUser.isMuted}
-                  isScreenSharing={spotlightUser.isScreenSharing}
-                  isVideoOff={spotlightUser.isLocal ? (!isScreenSharing && isVideoOff) : (!spotlightUser.stream || (!spotlightUser.isScreenSharing && spotlightUser.isVideoOff))}
-                  isBlurred={spotlightUser.isLocal && isBlurActive && !spotlightUser.isScreenSharing}
-                  selectedAudioOutput={selectedAudioOutputDevice}
-                  style={{ width: "100%", height: "100%", objectFit: "contain" }}
-                />
-                {(spotlightUser.isLocal ? (!isScreenSharing && isVideoOff) : (!spotlightUser.stream || (!spotlightUser.isScreenSharing && spotlightUser.isVideoOff))) && (
+                {spotlightUser.isLocal && spotlightUser.isScreenSharing ? (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 32, textAlign: "center" }}>
+                    <div style={{ width: 72, height: 72, borderRadius: "50%", background: "rgba(37, 99, 235, 0.2)", border: "2px solid #3b82f6", display: "flex", alignItems: "center", justifyContent: "center", color: "#60a5fa", fontSize: 28 }}>
+                      <LuMonitorUp />
+                    </div>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: "#f8fafc" }}>
+                      You are presenting your screen to everyone
+                    </div>
+                    <div style={{ fontSize: 13, color: "#94a3b8", maxWidth: 420 }}>
+                      Screen preview is hidden locally to prevent recursive screen-mirroring effects. All other participants see your full shared screen cleanly.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={stopScreenShare}
+                      style={{
+                        marginTop: 4,
+                        padding: "9px 18px",
+                        borderRadius: 10,
+                        border: "none",
+                        background: "#ef4444",
+                        color: "#ffffff",
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Stop Presenting
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <PersistentVideoTile
+                      stream={spotlightUser.stream}
+                      isLocal={spotlightUser.isLocal}
+                      isMuted={spotlightUser.isMuted}
+                      isScreenSharing={spotlightUser.isScreenSharing}
+                      isVideoOff={spotlightUser.isLocal ? (!isScreenSharing && isVideoOff) : (!spotlightUser.stream || (!spotlightUser.isScreenSharing && spotlightUser.isVideoOff))}
+                      isBlurred={spotlightUser.isLocal && isBlurActive && !spotlightUser.isScreenSharing}
+                      selectedAudioOutput={selectedAudioOutputDevice}
+                      style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                    />
+                    {(spotlightUser.isLocal ? (!isScreenSharing && isVideoOff) : (!spotlightUser.stream || (!spotlightUser.isScreenSharing && spotlightUser.isVideoOff))) && (
                   <div style={{ position: "absolute", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12 }}>
                     <div style={{ width: 88, height: 88, borderRadius: "50%", background: "linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontSize: 32, fontWeight: 700, boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
                       {spotlightUser.fullName?.[0]?.toUpperCase() || "U"}
                     </div>
                     <span style={{ color: "#94a3b8", fontSize: 14, fontWeight: 600 }}>{spotlightUser.fullName}</span>
                   </div>
+                )}
+                  </>
                 )}
                 <div
                   style={{
