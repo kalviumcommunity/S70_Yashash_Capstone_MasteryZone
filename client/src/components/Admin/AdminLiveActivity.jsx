@@ -304,9 +304,6 @@ const AdminLiveActivity = () => {
           </div>
           <div>
             <h1 className="mz-admin-page-title">Live User Activity &amp; Real-Time Monitoring</h1>
-            <p className="mz-admin-page-subtitle">
-              Real-time socket telemetry + persistent event log from MongoDB ActivityLog.
-            </p>
           </div>
         </div>
 
@@ -440,9 +437,6 @@ const AdminLiveActivity = () => {
             <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--mz-text-primary)", margin: 0 }}>
               Connected Sessions (Live Socket Telemetry)
             </h3>
-            <span style={{ fontSize: 12, color: "var(--mz-text-subtle)" }}>
-              Updates in milliseconds via Socket.IO
-            </span>
           </div>
           <span className="mz-admin-badge-purple">Live Feed Active</span>
         </div>
