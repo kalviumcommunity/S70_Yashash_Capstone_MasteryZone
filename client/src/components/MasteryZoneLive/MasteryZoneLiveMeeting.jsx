@@ -311,6 +311,7 @@ export default function MasteryZoneLiveMeeting({
   const recordingStatusRef = useRef("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [showRecordingConsent, setShowRecordingConsent] = useState(false);
+  const [showStopRecordingConfirm, setShowStopRecordingConfirm] = useState(false);
 
   useEffect(() => {
     recordingStatusRef.current = recordingStatus;
@@ -5812,7 +5813,7 @@ export default function MasteryZoneLiveMeeting({
                   </button>
                   <button
                     type="button"
-                    onClick={handleStopRecording}
+                    onClick={() => setShowStopRecordingConfirm(true)}
                     style={{
                       background: "#ef4444",
                       border: "none",
@@ -5862,7 +5863,7 @@ export default function MasteryZoneLiveMeeting({
                   </button>
                   <button
                     type="button"
-                    onClick={handleStopRecording}
+                    onClick={() => setShowStopRecordingConfirm(true)}
                     style={{
                       background: "#ef4444",
                       border: "none",
@@ -6018,8 +6019,8 @@ export default function MasteryZoneLiveMeeting({
                       <button
                         type="button"
                         onClick={() => {
-                          handleStopRecording();
                           setShowSettingsModal(false);
+                          setShowStopRecordingConfirm(true);
                         }}
                         style={{
                           flex: 1,
@@ -6392,6 +6393,53 @@ export default function MasteryZoneLiveMeeting({
                   animation: "pulse 1.5s infinite",
                 }}
               />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Stop Recording Confirmation Modal */}
+      {showStopRecordingConfirm && (
+        <div
+          className="mzl-stop-rec-backdrop"
+          onClick={() => setShowStopRecordingConfirm(false)}
+        >
+          <div
+            className="mzl-stop-rec-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mzl-stop-rec-icon-ring">
+              <div className="mzl-stop-rec-square" />
+            </div>
+
+            <h3 className="mzl-stop-rec-title">Stop Cloud Recording?</h3>
+            <div className="mzl-stop-rec-duration-pill">
+              <span className="mzl-stop-rec-dot" />
+              <span>Recorded Duration: {formatTimer(recordingSeconds)}</span>
+            </div>
+
+            <p className="mzl-stop-rec-desc">
+              Your session video and audio will be finalized and saved to Cloud Recordings immediately.
+            </p>
+
+            <div className="mzl-stop-rec-actions">
+              <button
+                type="button"
+                className="mzl-stop-rec-cancel-btn"
+                onClick={() => setShowStopRecordingConfirm(false)}
+              >
+                Keep Recording
+              </button>
+              <button
+                type="button"
+                className="mzl-stop-rec-confirm-btn"
+                onClick={() => {
+                  setShowStopRecordingConfirm(false);
+                  handleStopRecording();
+                }}
+              >
+                Yes, Stop &amp; Save
+              </button>
             </div>
           </div>
         </div>

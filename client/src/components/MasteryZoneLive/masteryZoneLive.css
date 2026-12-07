@@ -2797,3 +2797,200 @@ body.mzl-in-meeting .mzl-meeting-view {
 .mzl-modal-close-btn:active {
   transform: scale(0.92);
 }
+
+@keyframes mzlBackdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mzlModalPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes mzlStopRingPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.38);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(239, 68, 68, 0);
+  }
+}
+
+.mzl-stop-rec-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10025;
+  padding: 20px;
+  animation: mzlBackdropFadeIn 0.2s ease-out forwards;
+}
+
+.mzl-stop-rec-card {
+  width: 100%;
+  max-width: 410px;
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 22px;
+  padding: 28px 24px 24px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.4) inset;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: mzlModalPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mzl-stop-rec-icon-ring {
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%);
+  border: 1px solid #fca5a5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  animation: mzlStopRingPulse 2s ease-in-out infinite;
+}
+
+.mzl-stop-rec-square {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  box-shadow: 0 4px 10px rgba(220, 38, 38, 0.35);
+}
+
+.mzl-stop-rec-title {
+  margin: 0 0 10px;
+  font-size: 19px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+}
+
+.mzl-stop-rec-duration-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.mzl-stop-rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.mzl-stop-rec-desc {
+  margin: 0 0 22px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #475569;
+}
+
+.mzl-stop-rec-actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+}
+
+.mzl-stop-rec-cancel-btn {
+  flex: 1;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+}
+
+.mzl-stop-rec-cancel-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  transform: translateY(-1px);
+}
+
+.mzl-stop-rec-confirm-btn {
+  flex: 1;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(220, 38, 38, 0.3);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.mzl-stop-rec-confirm-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(220, 38, 38, 0.42);
+  filter: brightness(1.06);
+}
+
+.mzl-stop-rec-cancel-btn:active,
+.mzl-stop-rec-confirm-btn:active {
+  transform: scale(0.97);
+}
+
+.mz-theme-dark .mzl-stop-rec-card {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: #1e293b;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.mz-theme-dark .mzl-stop-rec-title {
+  color: #f8fafc;
+}
+
+.mz-theme-dark .mzl-stop-rec-desc {
+  color: #94a3b8;
+}
+
+.mz-theme-dark .mzl-stop-rec-duration-pill {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.mz-theme-dark .mzl-stop-rec-cancel-btn {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+
+.mz-theme-dark .mzl-stop-rec-cancel-btn:hover {
+  background: #334155;
+}
