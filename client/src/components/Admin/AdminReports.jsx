@@ -159,6 +159,7 @@ const AdminReports = () => {
     // Handle new reports generated
     const handleIncomingReport = (newRecord) => {
       if (!newRecord) return;
+      invalidateCachePattern("/api/admin/reports");
       setReports((prev) => {
         const exists = prev.some((r) => r.id === newRecord.id || (newRecord.rawId && r.rawId === newRecord.rawId));
         if (exists) return prev;
@@ -178,9 +179,11 @@ const AdminReports = () => {
         codingCount:
           newRecord.type === "Coding Challenge Report" ? (prev.codingCount || 0) + 1 : (prev.codingCount || 0),
       }));
+      fetchReports();
     };
 
     const handleRefetch = () => {
+      invalidateCachePattern("/api/admin/reports");
       fetchReports();
     };
 

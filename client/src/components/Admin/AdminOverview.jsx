@@ -18,7 +18,7 @@ import {
   LuCircleAlert,
   LuRefreshCw,
 } from "react-icons/lu";
-import { deduplicatedFetch, isDocumentVisible } from "../../utils/apiClient";
+import { deduplicatedFetch, invalidateCachePattern, isDocumentVisible } from "../../utils/apiClient";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
@@ -292,6 +292,7 @@ const AdminOverview = () => {
     // Socket real-time synchronization
     const socket = getSharedSocket();
     const handleRealTimeEvent = () => {
+      invalidateCachePattern("/api/admin/overview");
       fetchOverview(filterRange, customStart, customEnd, true);
     };
 

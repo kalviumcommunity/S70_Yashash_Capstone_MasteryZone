@@ -311,6 +311,7 @@ router.get("/overview", async (req, res) => {
       codingTracks,
       recentCertAttempts,
       recentSubmissions,
+      recentProjects,
       proctoredCount,
       projectAllTime,
       proctoredAllTime,
@@ -372,6 +373,13 @@ router.get("/overview", async (req, res) => {
         userId: { $in: genuineUserIds },
       })
         .select("_id challengeTitle status score language adminNote createdAt userId")
+        .sort({ createdAt: -1 })
+        .limit(6)
+        .lean(),
+      ProjectSubmission.find({
+        userId: { $in: genuineUserIds },
+      })
+        .select("_id sessionId projectTitle status passed marksObtained totalMarks percentage candidateDetails submittedAt createdAt userId")
         .sort({ createdAt: -1 })
         .limit(6)
         .lean(),
@@ -560,9 +568,28 @@ router.get("/overview", async (req, res) => {
       };
     });
 
-    const combinedAssessments = [...formattedSubs.slice(0, 3), ...formattedCerts.slice(0, 2)]
+    const formattedProjectsOverview = (recentProjects || []).map((p) => {
+      const uObj = resolveUser(p.userId, p.candidateDetails?.email);
+      const userName = p.candidateDetails?.fullName || uObj?.fullName || uObj?.username || "Registered Student";
+      const maxScore = p.totalMarks || 100;
+      const scoreVal = p.marksObtained != null ? p.marksObtained : 0;
+      const isExplicitFailed = String(p.status || "").toUpperCase() === "FAILED";
+      const isPassed = isExplicitFailed ? false : Boolean(p.passed || p.status === "PASSED" || scoreVal >= 80);
+      return {
+        id: p._id,
+        user: userName,
+        email: p.candidateDetails?.email || uObj?.email || "",
+        assessment: p.projectTitle || "Practical Project Assignment",
+        type: "Project",
+        score: `${scoreVal}/${maxScore}`,
+        status: isExplicitFailed ? "Failed" : isPassed ? "Passed" : "Partial",
+        date: p.submittedAt || p.createdAt,
+      };
+    });
+
+    const combinedAssessments = [...formattedSubs.slice(0, 3), ...formattedCerts.slice(0, 2), ...formattedProjectsOverview.slice(0, 3)]
       .sort((a, b) => new Date(b.date) - new Date(a.date))
-      .slice(0, 5);
+      .slice(0, 6);
 
     const responsePayload = {
       success: true,
@@ -1851,7 +1878,9 @@ router.get("/attempt-report/:type/:id", async (req, res) => {
       const maxScore = doc.totalMarks || 100;
       const scoreVal = doc.marksObtained !== undefined ? doc.marksObtained : (doc.score || 0);
       const pct = doc.percentage != null ? doc.percentage : Math.round((scoreVal / maxScore) * 100);
-      const isPassed = Boolean(doc.passed || scoreVal >= (doc.passingMarks || 80));
+      const isExplicitFailed = String(doc.status || "").toUpperCase() === "FAILED";
+      const isExplicitPassed = String(doc.status || "").toUpperCase() === "PASSED";
+      const isPassed = isExplicitFailed ? false : Boolean(doc.passed || isExplicitPassed || scoreVal >= (doc.passingMarks || 80));
 
       let isViewed = Boolean(doc.notificationViewed);
       let viewedAt = doc.notificationViewedAt || null;
@@ -1882,7 +1911,7 @@ router.get("/attempt-report/:type/:id", async (req, res) => {
         score: scoreVal,
         maxScore,
         percentage: pct,
-        status: isPassed ? "PASSED" : "NEEDS_IMPROVEMENT",
+        status: isExplicitFailed ? "FAILED" : (isPassed ? "PASSED" : "NEEDS_IMPROVEMENT"),
         passed: isPassed,
         grade: doc.grade || (isPassed ? "Passed" : "Needs Improvement"),
         files: doc.files || [],
@@ -4058,7 +4087,9 @@ router.get("/assessments", async (req, res) => {
         const maxScore = p.totalMarks || 100;
         const scoreVal = p.marksObtained != null ? p.marksObtained : 0;
         const pct = p.percentage != null ? p.percentage : Math.round((scoreVal / maxScore) * 100);
-        const isPassed = Boolean(p.passed || p.status === "PASSED" || scoreVal >= (p.passingMarks || 80));
+        const isExplicitFailed = String(p.status || "").toUpperCase() === "FAILED";
+        const isExplicitPassed = String(p.status || "").toUpperCase() === "PASSED";
+        const isPassed = isExplicitFailed ? false : Boolean(p.passed || isExplicitPassed || scoreVal >= (p.passingMarks || 80));
         return {
           id: p._id,
           rawId: p._id,
@@ -4073,7 +4104,7 @@ router.get("/assessments", async (req, res) => {
           score: `${scoreVal}/${maxScore} (${pct}%)`,
           rawScore: scoreVal,
           maxScore,
-          status: isPassed ? "Passed" : "Needs Improvement",
+          status: isExplicitFailed ? "Failed" : (isPassed ? "Passed" : "Needs Improvement"),
           passed: isPassed,
           date: p.submittedAt || p.createdAt,
           timeSpent: "Project",

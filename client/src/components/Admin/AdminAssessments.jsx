@@ -29,7 +29,7 @@ import {
 import { toast } from "react-toastify";
 import AdminPagination from "./AdminPagination.jsx";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
-import { deduplicatedFetch } from "../../utils/apiClient";
+import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
@@ -139,6 +139,7 @@ const AdminAssessments = () => {
 
     // Handle new submissions live
     const handleNewAssessmentRecord = () => {
+      invalidateCachePattern("/api/admin/assessments");
       fetchAssessments(rangeRef.current);
     };
 
@@ -185,6 +186,7 @@ const AdminAssessments = () => {
       }
 
       socket.on("NEW_SUBMISSION", handleNewAssessmentRecord);
+      socket.on("NEW_REPORT", handleNewAssessmentRecord);
       socket.on("NEW_CERTIFICATE", handleNewAssessmentRecord);
       socket.on("NEW_MCQ_REPORT", handleNewAssessmentRecord);
       socket.on("ASSESSMENT_MARKS_UPDATED", handleMarksUpdated);
@@ -196,6 +198,7 @@ const AdminAssessments = () => {
       if (socket) {
         socket.off("connect", handleConnect);
         socket.off("NEW_SUBMISSION", handleNewAssessmentRecord);
+        socket.off("NEW_REPORT", handleNewAssessmentRecord);
         socket.off("NEW_CERTIFICATE", handleNewAssessmentRecord);
         socket.off("NEW_MCQ_REPORT", handleNewAssessmentRecord);
         socket.off("ASSESSMENT_MARKS_UPDATED", handleMarksUpdated);

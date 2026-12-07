@@ -1564,6 +1564,7 @@ router.post("/:projectId/submit", authenticateToken, async (req, res) => {
           maxScore: 100,
           grade: evaluation.grade || (evaluation.passed ? "Passed" : "Needs Improvement"),
           verificationCode: String(sessionId || submissionDoc._id).slice(-8).toUpperCase(),
+          ticketId: require("../utils/ticketId").getAssessmentTicketId(sessionId),
           date: now,
           status: evaluation.passed ? "PASSED" : "NEEDS_IMPROVEMENT",
           reportUrl: `/assessment-report/${sessionId}`,
