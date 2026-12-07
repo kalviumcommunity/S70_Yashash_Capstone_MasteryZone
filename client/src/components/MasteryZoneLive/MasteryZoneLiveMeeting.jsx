@@ -2544,20 +2544,22 @@ export default function MasteryZoneLiveMeeting({
           <div
             style={{
               width: "100%",
-              maxWidth: 1060,
+              maxWidth: 1040,
+              boxSizing: "border-box",
               background: "#ffffff",
               borderRadius: 24,
               border: "1px solid #e2e8f0",
               boxShadow: "0 20px 50px rgba(15, 23, 42, 0.07)",
               padding: "32px",
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
-              gap: 36,
+              gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+              gap: 32,
               alignItems: "center",
+              overflow: "hidden",
             }}
           >
             {/* Left Column: Interactive Camera & Mic Preview Stage */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
               <div
                 style={{
                   width: "100%",
@@ -2797,7 +2799,7 @@ export default function MasteryZoneLiveMeeting({
             </div>
 
             {/* Right Column: Session Details, Device Selectors & Join CTA */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
               <div>
                 <span
                   style={{
@@ -2862,6 +2864,8 @@ export default function MasteryZoneLiveMeeting({
                   placeholder="Enter your name"
                   maxLength={50}
                   style={{
+                    width: "100%",
+                    boxSizing: "border-box",
                     padding: "11px 14px",
                     borderRadius: 10,
                     background: "#ffffff",
@@ -2875,8 +2879,8 @@ export default function MasteryZoneLiveMeeting({
               </div>
 
               {/* Hardware Device Selection */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12, width: "100%" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
                   <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
                     Camera
                   </label>
@@ -2884,6 +2888,12 @@ export default function MasteryZoneLiveMeeting({
                     value={selectedVideoDevice}
                     onChange={(e) => switchVideoInputDevice(e.target.value)}
                     style={{
+                      width: "100%",
+                      maxWidth: "100%",
+                      minWidth: 0,
+                      boxSizing: "border-box",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
                       padding: "9px 10px",
                       borderRadius: 8,
                       background: "#f8fafc",
@@ -2903,7 +2913,7 @@ export default function MasteryZoneLiveMeeting({
                   </select>
                 </div>
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
                   <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
                     Microphone
                   </label>
@@ -2911,6 +2921,12 @@ export default function MasteryZoneLiveMeeting({
                     value={selectedAudioDevice}
                     onChange={(e) => switchAudioInputDevice(e.target.value)}
                     style={{
+                      width: "100%",
+                      maxWidth: "100%",
+                      minWidth: 0,
+                      boxSizing: "border-box",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
                       padding: "9px 10px",
                       borderRadius: 8,
                       background: "#f8fafc",
