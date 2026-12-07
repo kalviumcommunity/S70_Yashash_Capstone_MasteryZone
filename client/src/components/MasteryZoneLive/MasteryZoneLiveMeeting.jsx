@@ -42,6 +42,7 @@ import {
   LuRadio,
   LuPin,
   LuMail,
+  LuX,
 } from "react-icons/lu";
 import { toast } from "react-toastify";
 import ThemeToggle from "../ThemeToggle.jsx";
@@ -5917,10 +5918,12 @@ export default function MasteryZoneLiveMeeting({
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Meeting Options & Recording</h3>
               <button
                 type="button"
+                className="mzl-modal-close-btn"
                 onClick={() => setShowSettingsModal(false)}
-                style={{ background: "none", border: "none", fontSize: 18, cursor: "pointer", color: "#64748b" }}
+                title="Close"
+                aria-label="Close Meeting Options & Recording"
               >
-                ×
+                <LuX size={20} strokeWidth={2.5} className="mzl-modal-close-icon" />
               </button>
             </div>
 
