@@ -42,6 +42,7 @@ import {
   LuRadio,
   LuPin,
   LuMail,
+  LuX,
 } from "react-icons/lu";
 import { toast } from "react-toastify";
 import ThemeToggle from "../ThemeToggle.jsx";
@@ -5109,10 +5110,12 @@ export default function MasteryZoneLiveMeeting({
 
               <button
                 type="button"
+                className="mzl-panel-close-btn"
                 onClick={() => setActivePanelTab(null)}
-                style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b", fontSize: 16 }}
+                title="Close panel"
+                aria-label="Close side panel"
               >
-                ×
+                <LuX size={20} strokeWidth={2.5} className="mzl-panel-close-icon" />
               </button>
             </div>
 
