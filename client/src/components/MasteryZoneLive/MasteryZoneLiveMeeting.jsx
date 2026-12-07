@@ -1311,6 +1311,13 @@ export default function MasteryZoneLiveMeeting({
       });
     });
 
+    socket.on("meeting_join_request_cancelled", ({ socketId, requestId } = {}) => {
+      if (!socketId && !requestId) return;
+      setJoinRequests((prev) =>
+        prev.filter((r) => r.socketId !== socketId && r.requestId !== requestId)
+      );
+    });
+
     socket.on("meeting_joined_success", (data) => {
       setJoinApprovalStatus("admitted");
       const m = data.meeting || data;
@@ -1526,6 +1533,7 @@ export default function MasteryZoneLiveMeeting({
       socket.off("meeting_waiting_approval");
       socket.off("meeting_join_rejected");
       socket.off("meeting_join_request");
+      socket.off("meeting_join_request_cancelled");
       socket.off("meeting_joined_success");
       socket.off("meeting_peer_joined");
       socket.off("webrtc_offer_received");
@@ -3394,6 +3402,9 @@ export default function MasteryZoneLiveMeeting({
           <button
             type="button"
             onClick={() => {
+              if (socket?.connected && meetingId && !isRejected) {
+                socket.emit("meeting_cancel_join_request", { meetingId });
+              }
               stopAllMediaHardware();
               onLeaveMeeting?.();
             }}

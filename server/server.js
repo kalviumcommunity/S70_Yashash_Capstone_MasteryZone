@@ -1577,6 +1577,7 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
           verifiedUser,
           user,
           mediaState,
+          hostUserId: meeting.hostUserId ? String(meeting.hostUserId) : "",
         };
 
         if (!pendingKnocksByMeeting.has(canonicalId)) {
@@ -1751,6 +1752,39 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
     } catch (err) {
       console.error("meeting_reject_user error:", err);
     }
+  });
+
+  const cancelPendingKnockForSocket = (sock, targetMeetingId = null) => {
+    const cleanTarget = targetMeetingId ? String(targetMeetingId).trim().toLowerCase() : null;
+    pendingKnocksByMeeting.forEach((pendingMap, canonicalId) => {
+      if (cleanTarget && canonicalId !== cleanTarget && canonicalId.replace(/-/g, "") !== cleanTarget.replace(/-/g, "")) {
+        return;
+      }
+      const reqInfo = pendingMap?.get(sock.id);
+      if (!reqInfo) return;
+      pendingMap.delete(sock.id);
+
+      const cancelPayload = {
+        socketId: sock.id,
+        requestId: sock.id,
+        meetingId: canonicalId,
+      };
+      const roomName = `meeting_${canonicalId}`;
+      const roomSockets = io.sockets.adapter.rooms.get(roomName) || new Set();
+      roomSockets.forEach((sid) => {
+        const s = io.sockets.sockets.get(sid);
+        if (s && (s.data?.meetingUser?.isHost || (reqInfo.hostUserId && String(s.data?.userId) === String(reqInfo.hostUserId)))) {
+          s.emit("meeting_join_request_cancelled", cancelPayload);
+        }
+      });
+      if (reqInfo.hostUserId) {
+        io.to(`user_${String(reqInfo.hostUserId)}`).emit("meeting_join_request_cancelled", cancelPayload);
+      }
+    });
+  };
+
+  socket.on("meeting_cancel_join_request", ({ meetingId } = {}) => {
+    cancelPendingKnockForSocket(socket, meetingId);
   });
 
   // WebRTC mesh signaling relays (Offer, Answer, ICE Candidate) - Strictly Authorized & Isolated to Same Room
@@ -2219,12 +2253,14 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
 
   // Voluntary leave
   socket.on("leave_meeting", () => {
+    cancelPendingKnockForSocket(socket);
     handleUserLeavingMeeting(socket);
   });
 
   // When a user disconnects
   socket.on("disconnect", () => {
     console.log("🔌 User disconnected:", socket.id);
+    cancelPendingKnockForSocket(socket);
     onlineUsers.delete(socket.id);
     codingChatLimitMap.delete(socket.id);
     codingEditLimitMap.delete(socket.id);
