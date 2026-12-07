@@ -988,8 +988,8 @@ const AdminUserDetailModal = ({
                     </div>
 
                     {(() => {
-                      const cp = data?.codingProgress || {};
-                      const spList = Array.isArray(data?.subjectProgress) ? data.subjectProgress : [];
+                      const cp = localData?.codingProgress || {};
+                      const spList = Array.isArray(localData?.subjectProgress) ? localData.subjectProgress : [];
                       const vpEntries = cp.videoProgress
                         ? cp.videoProgress instanceof Map
                           ? Array.from(cp.videoProgress.entries())
