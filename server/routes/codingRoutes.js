@@ -4385,14 +4385,60 @@ router.post(["/proctored-session/:sessionId/interruption", "/proctored-session/i
       interruptedAt: now,
     });
 
+    let initialScreenshotUrl = "";
+    let initialScreenshotCaptured = false;
+    let initialScreenshotReason = "Pending capture";
+
+    if (req.body?.imageBase64 && typeof req.body.imageBase64 === "string") {
+      try {
+        const match = req.body.imageBase64.match(/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/i);
+        if (match) {
+          const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
+          const buffer = Buffer.from(match[2], "base64");
+          if (buffer && buffer.length >= 200 && buffer.length <= 5 * 1024 * 1024) {
+            const safeSession = session.sessionId.replace(/[^a-zA-Z0-9_-]/g, "");
+            const filename = `${safeSession}_${eventId}.${ext}`;
+            const evidenceDir = path.join(__dirname, "../uploads/evidence");
+            if (!fs.existsSync(evidenceDir)) {
+              fs.mkdirSync(evidenceDir, { recursive: true });
+            }
+            fs.writeFileSync(path.join(evidenceDir, filename), buffer);
+            const { saveEvidenceToGridFS } = require("../utils/proctoringSync");
+            void saveEvidenceToGridFS(filename, buffer, {
+              sessionId: session.sessionId,
+              userId: String(session.userId),
+              eventId,
+            }).catch(() => {});
+
+            initialScreenshotUrl = `/proctoring-evidence/${filename}`;
+            initialScreenshotCaptured = true;
+            initialScreenshotReason = "Captured";
+            session.evidenceScreenshots = session.evidenceScreenshots || [];
+            session.evidenceScreenshots.push({
+              url: initialScreenshotUrl,
+              filename,
+              violationEventId: eventId,
+              timestamp: now,
+              reason: resolvedDetail,
+              severity: resolvedSeverity,
+            });
+            session.markModified("evidenceScreenshots");
+          }
+        }
+      } catch (snapErr) {
+        console.warn("Inline interruption screenshot warning:", snapErr.message);
+      }
+    }
+
     session.violationsLog.push({
       eventId,
       type: resolvedType,
       detail: `[Chance ${chanceNumber}/5 Used] ${resolvedDetail}`,
       severity: resolvedSeverity,
       timestamp: now,
-      screenshotCaptured: false,
-      screenshotReason: "Pending capture",
+      screenshotUrl: initialScreenshotUrl,
+      screenshotCaptured: initialScreenshotCaptured,
+      screenshotReason: initialScreenshotReason,
     });
 
     // Update honest hardware interruption counters
@@ -4521,6 +4567,8 @@ router.post(["/proctored-session/:sessionId/interruption", "/proctored-session/i
         violationType: resolvedType,
         violationsCount: session.violationsCount,
         status: session.status,
+        screenshotUrl: initialScreenshotUrl,
+        screenshotCaptured: initialScreenshotCaptured,
       }
     );
 
@@ -4670,17 +4718,15 @@ router.post("/proctored-session/:sessionId/evidence", authenticateToken, async (
     const filePath = path.join(evidenceDir, filename);
     fs.writeFileSync(filePath, buffer);
 
-    // Persist in MongoDB Atlas GridFS for durability across server restarts/redeploys
+    // Persist in MongoDB Atlas GridFS asynchronously so evidence response & socket emit are instant
     const { saveEvidenceToGridFS, emitProctoringSessionUpdate } = require("../utils/proctoringSync");
-    try {
-      await saveEvidenceToGridFS(filename, buffer, {
-        sessionId: session.sessionId,
-        userId: String(session.userId),
-        eventId: safeEvt,
-      });
-    } catch (gridErr) {
+    void saveEvidenceToGridFS(filename, buffer, {
+      sessionId: session.sessionId,
+      userId: String(session.userId),
+      eventId: safeEvt,
+    }).catch((gridErr) => {
       console.warn("Evidence GridFS backup warning:", gridErr.message);
-    }
+    });
 
     const screenshotUrl = `/proctoring-evidence/${filename}`;
     const capturedAt = timestamp ? new Date(timestamp) : new Date();

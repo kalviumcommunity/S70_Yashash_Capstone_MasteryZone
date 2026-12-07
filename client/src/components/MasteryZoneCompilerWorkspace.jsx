@@ -1948,6 +1948,14 @@ export default function MasteryZoneCompilerWorkspace({
     }
 
     try {
+      // Capture violation screenshot IMMEDIATELY at t=0ms before sending interruption request
+      const snapshot = await captureVideoSnapshot(
+        procScreenRef.current,
+        screenStreamRef.current,
+        procCameraRef.current,
+        cameraStreamRef.current
+      );
+
       const token = localStorage.getItem("token");
       const res = await fetch(`${API_BASE}/api/coding/proctored-session/${sid}/interruption`, {
         method: "POST",
@@ -1960,6 +1968,7 @@ export default function MasteryZoneCompilerWorkspace({
           eventType: type,
           details: message,
           batteryLevel: batteryInfo.percentage,
+          ...(snapshot.captured && snapshot.imageBase64 ? { imageBase64: snapshot.imageBase64 } : {}),
         }),
       });
 
@@ -1969,22 +1978,24 @@ export default function MasteryZoneCompilerWorkspace({
         setRecoveryChancesRemaining(rem);
         setViolationsCount(data.chancesUsed || (5 - rem));
 
-        // Capture genuine violation screenshot only if a live video stream exists
-        const snapshot = await captureVideoSnapshot(
-          procScreenRef.current,
-          screenStreamRef.current,
-          procCameraRef.current,
-          cameraStreamRef.current
-        );
-        if (snapshot.captured && snapshot.imageBase64) {
-          uploadViolationEvidence({
-            apiBase: API_BASE,
-            sessionId: sid,
-            eventId: data.eventId,
-            imageBase64: snapshot.imageBase64,
-            reason: message,
-            severity: "warning",
-          });
+        // Fallback evidence upload only if inline screenshot wasn't captured before interruption call
+        if (!snapshot.captured || !snapshot.imageBase64) {
+          const retrySnapshot = await captureVideoSnapshot(
+            procScreenRef.current,
+            screenStreamRef.current,
+            procCameraRef.current,
+            cameraStreamRef.current
+          );
+          if (retrySnapshot.captured && retrySnapshot.imageBase64) {
+            uploadViolationEvidence({
+              apiBase: API_BASE,
+              sessionId: sid,
+              eventId: data.eventId,
+              imageBase64: retrySnapshot.imageBase64,
+              reason: message,
+              severity: "warning",
+            });
+          }
         }
 
         if (data.isTerminated || rem <= 0) {

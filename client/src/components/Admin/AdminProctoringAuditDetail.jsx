@@ -100,6 +100,22 @@ const AdminProctoringAuditDetail = () => {
     };
     const handleSessionUpdate = (payload) => {
       if (!payload || payload.sessionId === sessionId) {
+        if (payload?.screenshotUrl && payload?.eventId) {
+          setData((prev) => {
+            if (!prev?.session?.violationsLog) return prev;
+            return {
+              ...prev,
+              session: {
+                ...prev.session,
+                violationsLog: prev.session.violationsLog.map((v) =>
+                  v.eventId === payload.eventId
+                    ? { ...v, screenshotUrl: payload.screenshotUrl, screenshotCaptured: true, screenshotReason: "Captured" }
+                    : v
+                ),
+              },
+            };
+          });
+        }
         fetchSessionDetails();
       }
     };
