@@ -392,6 +392,18 @@ function App() {
             <Route path="settings" element={<Suspense fallback={<GlobalLoader />}><AdminSettings /></Suspense>} />
           </Route>
 
+          {/* Dedicated Admin Read-Only Report Copy (No Retake / Student Actions) */}
+          <Route
+            path="/admin/report/:sessionId"
+            element={
+              <AdminRoute>
+                <Suspense fallback={<GlobalLoader />}>
+                  <AssessmentReportPage isAdminCopy={true} />
+                </Suspense>
+              </AdminRoute>
+            }
+          />
+
             {/* Fallback to default Landing Page */}
               <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

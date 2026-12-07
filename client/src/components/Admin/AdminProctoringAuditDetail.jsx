@@ -545,7 +545,7 @@ const AdminProctoringAuditDetail = () => {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {data?.linkedAttemptId && (
             <button
-              onClick={() => window.open(`/assessment-report/${sessionId}`, "_blank")}
+              onClick={() => window.open(`/admin/report/${sessionId}`, "_blank", "noopener,noreferrer")}
               style={{
                 display: "inline-flex",
                 alignItems: "center",

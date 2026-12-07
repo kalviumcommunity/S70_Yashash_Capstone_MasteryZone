@@ -102,11 +102,31 @@ function GoldenLaurelEmblem({ variant = "pass" }) {
   );
 }
 
-export default function AssessmentReportPage() {
+export default function AssessmentReportPage({ isAdminCopy = false } = {}) {
   const { isDark } = useTheme();
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+
+  const isAdminReportView = React.useMemo(() => {
+    if (isAdminCopy || location.pathname.startsWith("/admin/")) return true;
+    try {
+      const rawUser = sessionStorage.getItem("user") || localStorage.getItem("user");
+      if (rawUser) {
+        const u = JSON.parse(rawUser);
+        const em = String(u?.email || "").toLowerCase().trim();
+        if (
+          u?.role === "SUPER_ADMIN" ||
+          u?.role === "admin" ||
+          u?.isMainAdmin === true ||
+          em === "yashashyashash1@gmail.com"
+        ) {
+          return true;
+        }
+      }
+    } catch {}
+    return false;
+  }, [isAdminCopy, location.pathname]);
 
   // Instant 0ms load if report was passed directly via navigation state OR found in local cache
   const initialPassedReport = React.useMemo(() => {
@@ -621,6 +641,10 @@ function formatLocalReport(matched, uObj, rawId) {
   };
 
   const handleRetakeAssessment = () => {
+    // Security guard: Administrators and read-only report copies must never retake a candidate's test
+    if (isAdminReportView) {
+      return;
+    }
     const tId = report?.trackId || report?.category || "python";
     const mIdx = report?.moduleIndex !== undefined ? report.moduleIndex : 0;
     const subKey = report?.subjectKey || "coding";
@@ -1063,22 +1087,57 @@ function formatLocalReport(matched, uObj, rawId) {
             ===================================================================== */}
         <div className="mz-report-breadcrumb-bar mz-report-print-hide">
           <nav className="mz-report-breadcrumbs" aria-label="Breadcrumb">
-            <button type="button" className="mz-breadcrumb-link" onClick={() => navigate("/home")}>
-              Home
-            </button>
-            <span className="mz-breadcrumb-sep">
-              <ChevronRight size={14} />
-            </span>
-            <button type="button" className="mz-breadcrumb-link" onClick={() => navigate("/coding")}>
-              Assessments
-            </button>
-            <span className="mz-breadcrumb-sep">
-              <ChevronRight size={14} />
-            </span>
-            <span className="mz-breadcrumb-current">Assessment Report</span>
+            {isAdminReportView ? (
+              <>
+                <button type="button" className="mz-breadcrumb-link" onClick={() => navigate("/admin/overview")}>
+                  Admin Portal
+                </button>
+                <span className="mz-breadcrumb-sep">
+                  <ChevronRight size={14} />
+                </span>
+                <button type="button" className="mz-breadcrumb-link" onClick={() => navigate("/admin/reports")}>
+                  Reports
+                </button>
+                <span className="mz-breadcrumb-sep">
+                  <ChevronRight size={14} />
+                </span>
+                <span className="mz-breadcrumb-current">Admin Report Copy (Read-Only)</span>
+              </>
+            ) : (
+              <>
+                <button type="button" className="mz-breadcrumb-link" onClick={() => navigate("/home")}>
+                  Home
+                </button>
+                <span className="mz-breadcrumb-sep">
+                  <ChevronRight size={14} />
+                </span>
+                <button type="button" className="mz-breadcrumb-link" onClick={() => navigate("/coding")}>
+                  Assessments
+                </button>
+                <span className="mz-breadcrumb-sep">
+                  <ChevronRight size={14} />
+                </span>
+                <span className="mz-breadcrumb-current">Assessment Report</span>
+              </>
+            )}
           </nav>
 
           <div className="mz-breadcrumb-meta-right">
+            {isAdminReportView && (
+              <span
+                className="mz-session-chip"
+                style={{
+                  background: "rgba(79, 70, 229, 0.1)",
+                  borderColor: "rgba(79, 70, 229, 0.35)",
+                  color: "#4338ca",
+                  fontWeight: 800,
+                }}
+                title="Read-only Admin Audit Copy — Retake & Student Actions Disabled"
+              >
+                <ShieldCheck size={12} />
+                <span>ADMIN READ-ONLY COPY</span>
+              </span>
+            )}
             <ThemeToggle />
             <button
               type="button"
@@ -1254,14 +1313,16 @@ function formatLocalReport(matched, uObj, rawId) {
           {/* RIGHT HERO CARD: Action Buttons + Circular Score Ring + Grade Stack */}
           <div className="mz-report-score-card">
             <div className="mz-score-card-top-actions">
-              <button
-                type="button"
-                className="mz-report-btn mz-report-btn-secondary"
-                onClick={handleRetakeAssessment}
-                title="Start a fresh assessment attempt"
-              >
-                <RefreshCw size={15} /> Retake Assessment
-              </button>
+              {!isAdminReportView && (
+                <button
+                  type="button"
+                  className="mz-report-btn mz-report-btn-secondary"
+                  onClick={handleRetakeAssessment}
+                  title="Start a fresh assessment attempt"
+                >
+                  <RefreshCw size={15} /> Retake Assessment
+                </button>
+              )}
               <button
                 type="button"
                 className="mz-report-btn mz-report-btn-secondary"
@@ -1273,6 +1334,10 @@ function formatLocalReport(matched, uObj, rawId) {
                 type="button"
                 className="mz-report-btn mz-report-btn-primary"
                 onClick={() => {
+                  if (isAdminReportView) {
+                    navigate("/admin/reports");
+                    return;
+                  }
                   const subj = String(report?.subjectKey || "coding").toLowerCase();
                   if (subj === "coding" || !subj) {
                     navigate("/coding?tab=learning_path&section=modules", {
@@ -1283,7 +1348,7 @@ function formatLocalReport(matched, uObj, rawId) {
                   }
                 }}
               >
-                <Home size={15} /> Back to Home
+                <Home size={15} /> {isAdminReportView ? "Back to Admin Reports" : "Back to Home"}
               </button>
             </div>
 

@@ -1425,7 +1425,7 @@ const AdminUserDetailModal = ({
                 {activeReport.reportUrl && (
                   <button
                     type="button"
-                    onClick={() => window.open(activeReport.reportUrl, "_blank", "noopener,noreferrer")}
+                    onClick={() => window.open(String(activeReport.reportUrl).replace("/assessment-report/", "/admin/report/"), "_blank", "noopener,noreferrer")}
                     className="mz-admin-btn-action"
                     style={{
                       background: "var(--mz-blue-bg)",

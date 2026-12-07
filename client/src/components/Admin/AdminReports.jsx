@@ -1368,8 +1368,9 @@ const AdminReports = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const url = activeReport.reportUrl || `/assessment-report/${activeReport.sessionId || activeReport.attemptId}`;
-                      window.open(url, "_blank", "noopener,noreferrer");
+                      const rawUrl = activeReport.reportUrl || `/assessment-report/${activeReport.sessionId || activeReport.attemptId}`;
+                      const adminUrl = rawUrl.replace("/assessment-report/", "/admin/report/");
+                      window.open(adminUrl, "_blank", "noopener,noreferrer");
                     }}
                     style={{
                       padding: "6px 12px",
