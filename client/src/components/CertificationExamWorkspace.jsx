@@ -2802,7 +2802,7 @@ export default function CertificationExamWorkspace({
                     playsInline
                     muted
                     className="mz-proc-video-el"
-                    style={{ transform: "scaleX(-1)" }}
+                    style={{ transform: "none" }}
                   />
                   <div className="mz-proc-feed-badge-top-left">
                     <span className="mz-dot-feed live">●</span> Live
@@ -3052,7 +3052,7 @@ export default function CertificationExamWorkspace({
                 playsInline
                 muted
                 className="mz-cert-pip-video"
-                style={{ transform: "scaleX(-1)" }}
+                style={{ transform: "none" }}
               />
               <div className="mz-cert-pip-screen-pill">
                 <span className="mz-dot-feed screen">●</span> Screen

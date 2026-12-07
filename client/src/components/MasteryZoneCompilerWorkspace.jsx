@@ -3967,7 +3967,7 @@ export default function MasteryZoneCompilerWorkspace({
                         autoPlay
                         playsInline
                         muted
-                        className="mz-proc-video-elem mirror"
+                        className="mz-proc-video-elem"
                       />
                       <div className="mz-proc-live-pill">
                         <span className={`mz-proc-status-dot ${cameraStream?.active ? "" : "red"}`} /> LIVE CAM

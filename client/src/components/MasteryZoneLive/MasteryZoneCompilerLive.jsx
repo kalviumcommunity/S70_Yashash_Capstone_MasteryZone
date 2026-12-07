@@ -1193,8 +1193,8 @@ export default function MasteryZoneCompilerLive({
                       autoPlay
                       playsInline
                       muted
-                      className="mz-proc-video-elem mirror"
-                      style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scaleX(-1)" }}
+                      className="mz-proc-video-elem"
+                      style={{ width: "100%", height: "100%", objectFit: "cover", transform: "none" }}
                     />
                     <div
                       className="mz-proc-live-pill"

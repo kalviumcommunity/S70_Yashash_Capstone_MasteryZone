@@ -1084,7 +1084,7 @@
 }
 
 .mzl-video-element.mzl-mirror {
-  transform: scaleX(-1); /* mirror local selfie view only */
+  transform: none;
 }
 
 .mzl-video-element.screen-share {
