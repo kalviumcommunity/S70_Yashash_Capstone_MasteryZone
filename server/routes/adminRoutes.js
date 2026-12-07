@@ -312,6 +312,8 @@ router.get("/overview", async (req, res) => {
       recentCertAttempts,
       recentSubmissions,
       proctoredCount,
+      projectAllTime,
+      proctoredAllTime,
     ] = await Promise.all([
       CertificationAttempt.countDocuments({
         $or: [{ userId: { $in: genuineUserIds } }, { candidateEmail: { $in: genuineUserEmails } }],
@@ -377,9 +379,15 @@ router.get("/overview", async (req, res) => {
         status: { $in: ["active", "IN_PROGRESS"] },
         userId: { $in: genuineUserIds },
       }),
+      ProjectSubmission.countDocuments({
+        userId: { $in: genuineUserIds },
+      }),
+      ProctoredCodingSession.countDocuments({
+        userId: { $in: genuineUserIds },
+      }),
     ]);
 
-    const totalAssessmentsAllTime = certAllTime + moduleAllTime;
+    const totalAssessmentsAllTime = certAllTime + moduleAllTime + projectAllTime + proctoredAllTime + totalCodingSubmissionsAllTime;
 
     // 4. Cached Storage Calculation
     const recordingsDir = getRecordingsDir();
@@ -3914,7 +3922,7 @@ router.get("/assessments", async (req, res) => {
           ? {}
           : { createdAt: { $gte: startDate, $lte: endDate } };
 
-      const perModelLimit = all === "true" || all === "1" ? 500 : Math.min(200, Math.max(50, pageNum * limitNum * 3));
+      const perModelLimit = 1000;
 
       let challengeSubs, projectSubs, proctoredSessions;
       [certAttempts, moduleAttempts, challengeSubs, projectSubs, proctoredSessions] = await Promise.all([
@@ -4017,8 +4025,8 @@ router.get("/assessments", async (req, res) => {
         const uObj = resolveUser(s.userId);
         const totalT = s.totalTests || 10;
         const passedT = s.passedTests != null ? s.passedTests : 0;
-        const isAccepted = s.status === "ACCEPTED" || (passedT === totalT && totalT > 0);
-        const pct = (s.score != null && s.score > 0)
+        const isAccepted = s.status === "ACCEPTED";
+        const pct = (s.score != null)
           ? s.score
           : (totalT > 0 && passedT > 0
               ? Math.round((passedT / totalT) * 100)
@@ -4276,7 +4284,7 @@ router.get("/proctoring", async (req, res) => {
     const limitNum = all === "true" || all === "1" ? 1000 : Math.max(1, parseInt(limit, 10) || 10);
     const skip = (pageNum - 1) * limitNum;
 
-    const [genuineData, totalFiltered, sessions, activeSessionsCount, totalMonitored] = await Promise.all([
+    const [genuineData, totalFiltered, sessions, activeSessionsCount, totalMonitored, aggStats] = await Promise.all([
       getCachedGenuineUsers(),
       ProctoredCodingSession.countDocuments(query),
       ProctoredCodingSession.find(query)
@@ -4286,7 +4294,19 @@ router.get("/proctoring", async (req, res) => {
         .limit(limitNum)
         .lean(),
       ProctoredCodingSession.countDocuments({ status: "active" }),
-      ProctoredCodingSession.estimatedDocumentCount(),
+      ProctoredCodingSession.countDocuments({}),
+      ProctoredCodingSession.aggregate([
+        { $match: query },
+        {
+          $group: {
+            _id: null,
+            totalViolations: { $sum: { $ifNull: ["$violationsCount", 0] } },
+            cameraActiveCount: { $sum: { $cond: [{ $eq: ["$deviceInfo.camera", true] }, 1, 0] } },
+            micActiveCount: { $sum: { $cond: [{ $eq: ["$deviceInfo.microphone", true] }, 1, 0] } },
+            screenActiveCount: { $sum: { $cond: [{ $eq: ["$deviceInfo.screenShare", true] }, 1, 0] } },
+          },
+        },
+      ]),
     ]);
 
     const totalPages = Math.ceil(totalFiltered / limitNum) || 1;
@@ -4317,17 +4337,11 @@ router.get("/proctoring", async (req, res) => {
       };
     });
 
-    let totalViolations = 0;
-    let cameraActiveCount = 0;
-    let micActiveCount = 0;
-    let screenActiveCount = 0;
-
-    enrichedSessions.forEach((s) => {
-      totalViolations += Number(s.violationsCount || 0);
-      if (s.deviceInfo?.camera === true) cameraActiveCount++;
-      if (s.deviceInfo?.microphone === true) micActiveCount++;
-      if (s.deviceInfo?.screenShare === true) screenActiveCount++;
-    });
+    const statDoc = (Array.isArray(aggStats) && aggStats[0]) || {};
+    const totalViolations = Number(statDoc.totalViolations || 0);
+    const cameraActiveCount = Number(statDoc.cameraActiveCount || 0);
+    const micActiveCount = Number(statDoc.micActiveCount || 0);
+    const screenActiveCount = Number(statDoc.screenActiveCount || 0);
 
     const payload = {
       success: true,
@@ -5006,7 +5020,7 @@ router.get("/reports", async (req, res) => {
       const { userIds: genuineUserIds, userEmails: genuineUserEmails, resolveUser } = await getCachedGenuineUsers();
 
       const dateFilter = { createdAt: { $gte: startDate, $lte: endDate } };
-      const perModelLimit = all === "true" || all === "1" ? 1000 : Math.min(250, Math.max(50, pageNum * limitNum * 3));
+      const perModelLimit = 1000;
 
       const [certs, attempts, moduleAttempts, projectSubs, codingSessions, challengeSubs] = await Promise.all([
         IssuedCertificate.find({
