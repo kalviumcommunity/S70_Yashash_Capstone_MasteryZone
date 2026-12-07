@@ -247,9 +247,11 @@ export default function MasteryZoneLiveMeeting({
   const [joinRejectionReason, setJoinRejectionReason] = useState("");
   const [joinRequests, setJoinRequests] = useState([]);
   const [reportTargetUser, setReportTargetUser] = useState(null);
+  const [reportConfirmStep, setReportConfirmStep] = useState(false);
   const [reportReason, setReportReason] = useState(PREDEFINED_REPORT_REASONS[0]);
   const [reportDetails, setReportDetails] = useState("");
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
+  const [removeTargetUser, setRemoveTargetUser] = useState(null);
 
   // Centralized Navigation Lock (traps trackpad horizontal swipe-back and browser Back button)
   useNavigationLock({
@@ -2240,6 +2242,7 @@ export default function MasteryZoneLiveMeeting({
       }
       toast.success(json.message || `Reported ${reportTargetUser.fullName} and sent warning email.`);
       setReportTargetUser(null);
+      setReportConfirmStep(false);
       setReportReason(PREDEFINED_REPORT_REASONS[0]);
       setReportDetails("");
     } catch (err) {
@@ -3269,138 +3272,468 @@ export default function MasteryZoneLiveMeeting({
         </div>
       )}
 
-      {/* Host Report Participant Modal */}
+      {/* Host Report Participant Modal (Light Mode + Interactive Confirmation) */}
       {reportTargetUser && (
         <div
           style={{
             position: "fixed",
             inset: 0,
             zIndex: 10000,
-            background: "rgba(2, 6, 23, 0.72)",
-            backdropFilter: "blur(4px)",
+            background: "rgba(15, 23, 42, 0.52)",
+            backdropFilter: "blur(6px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             padding: 16,
           }}
+          onClick={() => {
+            if (!isSubmittingReport) {
+              setReportTargetUser(null);
+              setReportConfirmStep(false);
+            }
+          }}
         >
           <form
-            onSubmit={handleSubmitUserReport}
+            onSubmit={(e) => {
+              if (!reportConfirmStep) {
+                e.preventDefault();
+                setReportConfirmStep(true);
+                return;
+              }
+              handleSubmitUserReport(e);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            data-testid="report-participant-modal"
             style={{
-              maxWidth: 460,
+              maxWidth: 480,
               width: "100%",
-              background: "#1e293b",
-              border: "1px solid #334155",
-              borderRadius: 16,
-              padding: "22px 24px",
-              color: "#f8fafc",
-              boxShadow: "0 20px 50px rgba(0,0,0,0.55)",
+              background: "#ffffff",
+              border: "1px solid #e2e8f0",
+              borderRadius: 20,
+              padding: "24px 26px",
+              color: "#0f172a",
+              boxShadow: "0 24px 60px rgba(15, 23, 42, 0.22)",
               display: "flex",
               flexDirection: "column",
-              gap: 14,
+              gap: 16,
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "#ffffff" }}>
-                  Report Participant
-                </h3>
-                <div style={{ fontSize: 12.5, color: "#94a3b8", marginTop: 2 }}>
-                  {reportTargetUser.fullName} {reportTargetUser.email ? `(${reportTargetUser.email})` : ""}
+            {/* Header */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    background: "#fef2f2",
+                    border: "1px solid #fecaca",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#dc2626",
+                    flexShrink: 0,
+                  }}
+                >
+                  <LuCircleAlert size={22} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 17.5, fontWeight: 800, color: "#0f172a" }}>
+                    {reportConfirmStep ? "Confirm Participant Report" : "Report Participant"}
+                  </h3>
+                  <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 2 }}>
+                    {reportConfirmStep
+                      ? "Please review details before sending official warning"
+                      : "Select a violation reason to notify the participant"}
+                  </div>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setReportTargetUser(null)}
-                style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: 18 }}
+                disabled={isSubmittingReport}
+                onClick={() => {
+                  setReportTargetUser(null);
+                  setReportConfirmStep(false);
+                }}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  background: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  color: "#64748b",
+                  cursor: "pointer",
+                  fontSize: 15,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
               >
                 ✕
               </button>
             </div>
 
-            <div style={{ fontSize: 12, fontWeight: 700, color: "#cbd5e1" }}>
-              Select Predefined Reason (Warning Email will be sent to user):
+            {/* Target Participant Card */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                padding: "10px 12px",
+                borderRadius: 12,
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: "50%",
+                  background: "linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  fontSize: 14,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {(reportTargetUser.fullName?.[0] || "U").toUpperCase()}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: "#0f172a" }}>
+                  {reportTargetUser.fullName}
+                </div>
+                {reportTargetUser.email && (
+                  <div style={{ fontSize: 12, color: "#64748b", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {reportTargetUser.email}
+                  </div>
+                )}
+              </div>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {PREDEFINED_REPORT_REASONS.map((reason) => (
-                <label
-                  key={reason}
+
+            {!reportConfirmStep ? (
+              <>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#334155", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                  Select Predefined Reason
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {PREDEFINED_REPORT_REASONS.map((reason) => {
+                    const selected = reportReason === reason;
+                    return (
+                      <label
+                        key={reason}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                          padding: "10px 12px",
+                          borderRadius: 10,
+                          border: selected ? "1.5px solid #ef4444" : "1px solid #e2e8f0",
+                          background: selected ? "#fef2f2" : "#ffffff",
+                          color: selected ? "#991b1b" : "#1e293b",
+                          cursor: "pointer",
+                          fontSize: 13,
+                          fontWeight: selected ? 600 : 500,
+                          transition: "all 0.15s ease",
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="meetingReportReason"
+                          value={reason}
+                          checked={selected}
+                          onChange={() => setReportReason(reason)}
+                          style={{ accentColor: "#dc2626" }}
+                        />
+                        <span>{reason}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <textarea
+                  rows={2}
+                  placeholder="Optional additional context or notes..."
+                  value={reportDetails}
+                  onChange={(e) => setReportDetails(e.target.value)}
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "8px 10px",
-                    borderRadius: 8,
-                    border: reportReason === reason ? "1px solid #ef4444" : "1px solid #334155",
-                    background: reportReason === reason ? "rgba(239,68,68,0.12)" : "#0f172a",
-                    cursor: "pointer",
+                    width: "100%",
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    border: "1px solid #cbd5e1",
+                    background: "#f8fafc",
+                    color: "#0f172a",
                     fontSize: 13,
+                    resize: "vertical",
+                    boxSizing: "border-box",
+                    outline: "none",
+                  }}
+                />
+              </>
+            ) : (
+              <div
+                style={{
+                  padding: "14px 16px",
+                  borderRadius: 12,
+                  background: "#fff7ed",
+                  border: "1px solid #fed7aa",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#9a3412" }}>
+                  Are you sure you want to report {reportTargetUser.fullName}?
+                </div>
+                <div style={{ fontSize: 12.5, color: "#7c2d12", lineHeight: 1.5 }}>
+                  <strong>Selected Reason:</strong> {reportReason}
+                </div>
+                {reportDetails.trim() && (
+                  <div style={{ fontSize: 12.5, color: "#7c2d12", lineHeight: 1.5 }}>
+                    <strong>Notes:</strong> {reportDetails.trim()}
+                  </div>
+                )}
+                <div style={{ fontSize: 12, color: "#9a3412", marginTop: 2 }}>
+                  An official warning email will be dispatched immediately to the participant&apos;s registered email and logged for admin review.
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 4 }}>
+              {reportConfirmStep ? (
+                <button
+                  type="button"
+                  disabled={isSubmittingReport}
+                  onClick={() => setReportConfirmStep(false)}
+                  style={{
+                    padding: "9px 16px",
+                    borderRadius: 10,
+                    border: "1px solid #cbd5e1",
+                    background: "#ffffff",
+                    color: "#334155",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    cursor: "pointer",
                   }}
                 >
-                  <input
-                    type="radio"
-                    name="meetingReportReason"
-                    value={reason}
-                    checked={reportReason === reason}
-                    onChange={() => setReportReason(reason)}
-                  />
-                  <span>{reason}</span>
-                </label>
-              ))}
+                  Back
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportTargetUser(null);
+                    setReportConfirmStep(false);
+                  }}
+                  style={{
+                    padding: "9px 16px",
+                    borderRadius: 10,
+                    border: "1px solid #cbd5e1",
+                    background: "#ffffff",
+                    color: "#334155",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    cursor: "pointer",
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={isSubmittingReport}
+                style={{
+                  padding: "9px 18px",
+                  borderRadius: 10,
+                  border: "none",
+                  background: "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  fontSize: 13,
+                  cursor: isSubmittingReport ? "not-allowed" : "pointer",
+                  opacity: isSubmittingReport ? 0.7 : 1,
+                  boxShadow: "0 4px 12px rgba(220, 38, 38, 0.25)",
+                }}
+              >
+                {isSubmittingReport
+                  ? "Sending Warning..."
+                  : reportConfirmStep
+                  ? "Confirm Report & Send Warning"
+                  : "Continue to Confirm"}
+              </button>
             </div>
+          </form>
+        </div>
+      )}
 
-            <textarea
-              rows={2}
-              placeholder="Optional additional notes..."
-              value={reportDetails}
-              onChange={(e) => setReportDetails(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "8px 10px",
-                borderRadius: 8,
-                border: "1px solid #334155",
-                background: "#0f172a",
-                color: "#f8fafc",
-                fontSize: 13,
-                resize: "vertical",
-                boxSizing: "border-box",
-              }}
-            />
-
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+      {/* Host Remove Participant Confirmation Modal (Light Mode) */}
+      {removeTargetUser && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10000,
+            background: "rgba(15, 23, 42, 0.52)",
+            backdropFilter: "blur(6px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+          onClick={() => setRemoveTargetUser(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            data-testid="remove-participant-modal"
+            style={{
+              maxWidth: 420,
+              width: "100%",
+              background: "#ffffff",
+              border: "1px solid #e2e8f0",
+              borderRadius: 20,
+              padding: "24px 26px",
+              color: "#0f172a",
+              boxShadow: "0 24px 60px rgba(15, 23, 42, 0.22)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    background: "#fef2f2",
+                    border: "1px solid #fecaca",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#dc2626",
+                    flexShrink: 0,
+                  }}
+                >
+                  <LuUserX size={22} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 17.5, fontWeight: 800, color: "#0f172a" }}>
+                    Remove Participant?
+                  </h3>
+                  <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 2 }}>
+                    Confirm removal from this live session
+                  </div>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setReportTargetUser(null)}
+                onClick={() => setRemoveTargetUser(null)}
                 style={{
-                  padding: "8px 14px",
+                  width: 32,
+                  height: 32,
                   borderRadius: 8,
-                  border: "1px solid #475569",
-                  background: "transparent",
-                  color: "#cbd5e1",
+                  background: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  color: "#64748b",
+                  cursor: "pointer",
+                  fontSize: 15,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                padding: "10px 12px",
+                borderRadius: 12,
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: "50%",
+                  background: "linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  fontSize: 14,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {(removeTargetUser.fullName?.[0] || "U").toUpperCase()}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: "#0f172a" }}>
+                  {removeTargetUser.fullName}
+                </div>
+                {removeTargetUser.email && (
+                  <div style={{ fontSize: 12, color: "#64748b", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {removeTargetUser.email}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <p style={{ margin: 0, fontSize: 13, color: "#475569", lineHeight: 1.55 }}>
+              <strong>{removeTargetUser.fullName}</strong> will be immediately disconnected from the meeting and cannot rejoin unless you approve a new request.
+            </p>
+
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 2 }}>
+              <button
+                type="button"
+                onClick={() => setRemoveTargetUser(null)}
+                style={{
+                  padding: "9px 16px",
+                  borderRadius: 10,
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  color: "#334155",
                   fontWeight: 600,
+                  fontSize: 13,
                   cursor: "pointer",
                 }}
               >
                 Cancel
               </button>
               <button
-                type="submit"
-                disabled={isSubmittingReport}
+                type="button"
+                data-testid="confirm-remove-participant-btn"
+                onClick={() => {
+                  handleHostKickUser(removeTargetUser.socketId, removeTargetUser.fullName);
+                  setRemoveTargetUser(null);
+                }}
                 style={{
-                  padding: "8px 16px",
-                  borderRadius: 8,
+                  padding: "9px 18px",
+                  borderRadius: 10,
                   border: "none",
-                  background: "#dc2626",
+                  background: "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)",
                   color: "#ffffff",
                   fontWeight: 700,
-                  cursor: isSubmittingReport ? "not-allowed" : "pointer",
-                  opacity: isSubmittingReport ? 0.7 : 1,
+                  fontSize: 13,
+                  cursor: "pointer",
+                  boxShadow: "0 4px 12px rgba(220, 38, 38, 0.25)",
                 }}
               >
-                {isSubmittingReport ? "Sending Warning..." : "Submit Report & Send Warning Email"}
+                Remove Participant
               </button>
             </div>
-          </form>
+          </div>
         </div>
       )}
       {/* =========================================================================
@@ -4634,6 +4967,7 @@ export default function MasteryZoneLiveMeeting({
                               type="button"
                               onClick={() => {
                                 setReportTargetUser(p);
+                                setReportConfirmStep(false);
                                 setReportReason(PREDEFINED_REPORT_REASONS[0]);
                                 setReportDetails("");
                               }}
@@ -4645,7 +4979,7 @@ export default function MasteryZoneLiveMeeting({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleHostKickUser(p.socketId, p.fullName)}
+                              onClick={() => setRemoveTargetUser(p)}
                               title="Remove participant"
                               data-testid={`kick-user-${p.socketId}`}
                               style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444" }}
