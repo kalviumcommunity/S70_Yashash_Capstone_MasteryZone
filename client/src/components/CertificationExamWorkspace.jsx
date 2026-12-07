@@ -1248,7 +1248,7 @@ export default function CertificationExamWorkspace({
         if (document.hidden || !document.hasFocus()) {
           triggerTabSwitchViolation();
         }
-      }, 350);
+      }, 80);
     };
 
     // 2. Continuous Fullscreen Enforcement
@@ -1316,12 +1316,17 @@ export default function CertificationExamWorkspace({
         return;
       }
 
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isRecoveryModalOpenRef.current || showConfirmModalRef.current || isSubmittedReadOnly || isTerminated) return;
+
       const key = e.key || e.code;
-      if (key === "ArrowLeft" || e.keyCode === 37) {
+      if (key === "ArrowLeft" || e.code === "ArrowLeft" || e.keyCode === 37) {
         e.preventDefault();
+        e.stopPropagation();
         setCurrentQuestionIndex((prev) => Math.max(0, prev - 1));
-      } else if (key === "ArrowRight" || e.keyCode === 39) {
+      } else if (key === "ArrowRight" || e.code === "ArrowRight" || e.keyCode === 39) {
         e.preventDefault();
+        e.stopPropagation();
         setCurrentQuestionIndex((prev) => Math.min(21, prev + 1));
       }
     };
@@ -1363,6 +1368,7 @@ export default function CertificationExamWorkspace({
     window.addEventListener("beforeunload", handleBeforeUnload);
 
     return () => {
+      if (blurCheckTimer) clearTimeout(blurCheckTimer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("blur", handleWindowBlur);
       document.removeEventListener("fullscreenchange", handleFsChange);
@@ -1390,11 +1396,13 @@ export default function CertificationExamWorkspace({
         if (sessionStorage.getItem("mz_cert_pending_refresh_violation") === "true") {
           sessionStorage.removeItem("mz_cert_pending_refresh_violation");
           setTimeout(() => {
+            immunityUntilRef.current = 0;
+            violationCooldownRef.current = false;
             logProctoringAnomaly(
               "PAGE_RELOAD",
-              "Screen switch or window blur detected. Navigating away from the proctored test environment is prohibited."
+              "Page reload detected during active certification exam. Reloading or navigating away deducts 1 chance."
             );
-          }, 800);
+          }, 400);
         }
       } catch {}
     }
@@ -1436,7 +1444,49 @@ export default function CertificationExamWorkspace({
     if (screenTrack) screenTrack.addEventListener("ended", onScreenEnded);
     if (micTrack) micTrack.addEventListener("ended", onMicEnded);
 
+    const hardwarePoll = setInterval(() => {
+      if (
+        isSubmittedRef.current ||
+        isTerminated ||
+        isFinalizing ||
+        isFinalizingRef.current ||
+        showConfirmModalRef.current ||
+        isRecoveryModalOpenRef.current ||
+        isReverifyingRef.current ||
+        Date.now() < immunityUntilRef.current
+      ) {
+        return;
+      }
+      const cTrack = cameraStreamRef.current?.getVideoTracks?.()[0];
+      const sTrack = screenStreamRef.current?.getVideoTracks?.()[0];
+      const mTrack = micStreamRef.current?.getAudioTracks?.()[0];
+      const inFs = !!(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement
+      );
+      if (cTrack && cTrack.readyState === "ended") {
+        onCamEnded();
+      } else if (mTrack && mTrack.readyState === "ended") {
+        onMicEnded();
+      } else if (sTrack && sTrack.readyState === "ended") {
+        onScreenEnded();
+      } else if (!inFs) {
+        logProctoringAnomaly(
+          "FULLSCREEN_EXIT",
+          "Continuous fullscreen mode is strictly required. Exiting fullscreen is an integrity violation."
+        );
+      } else if (document.hidden) {
+        logProctoringAnomaly(
+          "TAB_SWITCH",
+          "The examination has been paused because you switched away from the active assessment tab."
+        );
+      }
+    }, 1000);
+
     return () => {
+      clearInterval(hardwarePoll);
       if (camTrack) camTrack.removeEventListener("ended", onCamEnded);
       if (screenTrack) screenTrack.removeEventListener("ended", onScreenEnded);
       if (micTrack) micTrack.removeEventListener("ended", onMicEnded);
