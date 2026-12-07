@@ -1004,14 +1004,26 @@ export default function MasteryZoneLiveMeeting({
   }, [socket, meetingId, isHost]);
 
   // Play a crisp notification bell chime every 3 seconds while join requests are pending
+  const activeBellCtxRef = useRef(null);
   useEffect(() => {
-    if (!isHost || joinRequests.length === 0) return;
+    if (!isHost || joinRequests.length === 0) {
+      if (activeBellCtxRef.current) {
+        try { activeBellCtxRef.current.close(); } catch {}
+        activeBellCtxRef.current = null;
+      }
+      return;
+    }
 
     const playJoinRequestBell = () => {
       try {
+        if (activeBellCtxRef.current) {
+          try { activeBellCtxRef.current.close(); } catch {}
+          activeBellCtxRef.current = null;
+        }
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
         const ctx = new AudioCtx();
+        activeBellCtxRef.current = ctx;
         const now = ctx.currentTime;
 
         const playTone = (freq, startOffset, duration, peakGain) => {
@@ -1031,14 +1043,23 @@ export default function MasteryZoneLiveMeeting({
         playTone(880, 0, 0.38, 0.22);
         playTone(1318.5, 0.12, 0.52, 0.2);
         setTimeout(() => {
-          try { ctx.close(); } catch {}
+          if (activeBellCtxRef.current === ctx) {
+            try { ctx.close(); } catch {}
+            activeBellCtxRef.current = null;
+          }
         }, 900);
       } catch {}
     };
 
     playJoinRequestBell();
     const intervalId = setInterval(playJoinRequestBell, 3000);
-    return () => clearInterval(intervalId);
+    return () => {
+      clearInterval(intervalId);
+      if (activeBellCtxRef.current) {
+        try { activeBellCtxRef.current.close(); } catch {}
+        activeBellCtxRef.current = null;
+      }
+    };
   }, [isHost, joinRequests.length]);
 
   // -------------------------------------------------------------
@@ -1311,10 +1332,15 @@ export default function MasteryZoneLiveMeeting({
       });
     });
 
-    socket.on("meeting_join_request_cancelled", ({ socketId, requestId } = {}) => {
-      if (!socketId && !requestId) return;
+    socket.on("meeting_join_request_cancelled", ({ socketId, requestId, userId } = {}) => {
+      if (!socketId && !requestId && !userId) return;
       setJoinRequests((prev) =>
-        prev.filter((r) => r.socketId !== socketId && r.requestId !== requestId)
+        prev.filter(
+          (r) =>
+            r.socketId !== socketId &&
+            r.requestId !== requestId &&
+            (!userId || String(r.userId) !== String(userId))
+        )
       );
     });
 

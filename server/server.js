@@ -1756,30 +1756,40 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
 
   const cancelPendingKnockForSocket = (sock, targetMeetingId = null) => {
     const cleanTarget = targetMeetingId ? String(targetMeetingId).trim().toLowerCase() : null;
+    const sockUid = sock.data?.userId ? String(sock.data.userId) : null;
     pendingKnocksByMeeting.forEach((pendingMap, canonicalId) => {
       if (cleanTarget && canonicalId !== cleanTarget && canonicalId.replace(/-/g, "") !== cleanTarget.replace(/-/g, "")) {
         return;
       }
-      const reqInfo = pendingMap?.get(sock.id);
-      if (!reqInfo) return;
-      pendingMap.delete(sock.id);
-
-      const cancelPayload = {
-        socketId: sock.id,
-        requestId: sock.id,
-        meetingId: canonicalId,
-      };
-      const roomName = `meeting_${canonicalId}`;
-      const roomSockets = io.sockets.adapter.rooms.get(roomName) || new Set();
-      roomSockets.forEach((sid) => {
-        const s = io.sockets.sockets.get(sid);
-        if (s && (s.data?.meetingUser?.isHost || (reqInfo.hostUserId && String(s.data?.userId) === String(reqInfo.hostUserId)))) {
-          s.emit("meeting_join_request_cancelled", cancelPayload);
+      const matchedEntries = [];
+      pendingMap?.forEach((reqInfo, keySid) => {
+        if (keySid === sock.id || (sockUid && reqInfo?.userId && String(reqInfo.userId) === sockUid)) {
+          matchedEntries.push({ keySid, reqInfo });
         }
       });
-      if (reqInfo.hostUserId) {
-        io.to(`user_${String(reqInfo.hostUserId)}`).emit("meeting_join_request_cancelled", cancelPayload);
-      }
+      if (matchedEntries.length === 0) return;
+
+      const roomName = `meeting_${canonicalId}`;
+      const roomSockets = io.sockets.adapter.rooms.get(roomName) || new Set();
+
+      matchedEntries.forEach(({ keySid, reqInfo }) => {
+        pendingMap.delete(keySid);
+        const cancelPayload = {
+          socketId: reqInfo.socketId || keySid,
+          requestId: reqInfo.requestId || keySid,
+          userId: reqInfo.userId || sockUid || "",
+          meetingId: canonicalId,
+        };
+        roomSockets.forEach((sid) => {
+          const s = io.sockets.sockets.get(sid);
+          if (s && (s.data?.meetingUser?.isHost || (reqInfo.hostUserId && String(s.data?.userId) === String(reqInfo.hostUserId)))) {
+            s.emit("meeting_join_request_cancelled", cancelPayload);
+          }
+        });
+        if (reqInfo.hostUserId) {
+          io.to(`user_${String(reqInfo.hostUserId)}`).emit("meeting_join_request_cancelled", cancelPayload);
+        }
+      });
     });
   };
 
