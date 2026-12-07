@@ -457,19 +457,44 @@ export default function MasteryZoneLiveMeeting({
     }
   }, []);
 
-  // Guarantee all hardware is powered down when closing tab or window
+  const hasAnnouncedConnectRef = useRef(false);
+
+  // Guarantee all hardware is powered down when closing tab or window (never on tab switch)
   useEffect(() => {
-    const handleUnload = () => {
+    const handleBeforeUnload = () => {
       stopAllMediaHardware();
     };
-    window.addEventListener("beforeunload", handleUnload);
-    window.addEventListener("pagehide", handleUnload);
+    const handlePageHide = (e) => {
+      if (e && e.persisted) return;
+      stopAllMediaHardware();
+    };
+    const handleVisibilityResume = () => {
+      if (document.visibilityState !== "visible") return;
+      // Keep media playback and WebRTC/socket healthy silently when returning from another tab
+      document.querySelectorAll("video, audio").forEach((el) => {
+        if (el.srcObject && el.paused) {
+          el.play().catch(() => {});
+        }
+      });
+      if (socket && !socket.connected) {
+        try { socket.connect(); } catch {}
+      }
+      peerConnectionsRef.current.forEach((pc) => {
+        if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
+          try { pc.restartIce(); } catch {}
+        }
+      });
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("pagehide", handlePageHide);
+    document.addEventListener("visibilitychange", handleVisibilityResume);
     return () => {
-      window.removeEventListener("beforeunload", handleUnload);
-      window.removeEventListener("pagehide", handleUnload);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("pagehide", handlePageHide);
+      document.removeEventListener("visibilitychange", handleVisibilityResume);
       stopAllMediaHardware();
     };
-  }, [stopAllMediaHardware]);
+  }, [stopAllMediaHardware, socket]);
 
   const inviteLink = `${typeof window !== "undefined" ? window.location.origin : ""}/meeting/${meetingData.meetingId || meetingId}`;
 
@@ -1278,7 +1303,10 @@ export default function MasteryZoneLiveMeeting({
       if (Array.isArray(data.participants)) {
         setParticipants(data.participants);
       }
-      toast.success(`Connected to room: ${meetingId}`);
+      if (!hasAnnouncedConnectRef.current) {
+        hasAnnouncedConnectRef.current = true;
+        toast.success(`Connected to room: ${meetingId}`);
+      }
     });
 
     socket.on("meeting_peer_joined", async ({ socketId, user }) => {

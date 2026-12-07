@@ -322,21 +322,28 @@ export function NotificationProvider({ children }) {
         return next;
       });
 
-      setBellPulseKey((prev) => prev + 1);
-      playSoftNotificationChime();
+      const isInMeeting =
+        typeof window !== "undefined" &&
+        window.location.pathname.startsWith("/meeting/");
 
-      // Show instant single top-right toast for real-time action feedback
-      const toastMsg = incoming.title ? `${incoming.title}: ${incoming.message || ""}` : (incoming.message || "New notification");
-      const toastOpts = { toastId: `notif-${incoming._id}`, autoClose: 3200 };
-      if (incoming.severity === "success") toast.success(toastMsg, toastOpts);
-      else if (incoming.severity === "warning") toast.warning(toastMsg, toastOpts);
-      else if (incoming.severity === "error") toast.error(toastMsg, toastOpts);
-      else toast.info(toastMsg, toastOpts);
+      if (!isInMeeting) {
+        setBellPulseKey((prev) => prev + 1);
+        playSoftNotificationChime();
+
+        // Show instant single top-right toast for real-time action feedback
+        const toastMsg = incoming.title ? `${incoming.title}: ${incoming.message || ""}` : (incoming.message || "New notification");
+        const toastOpts = { toastId: `notif-${incoming._id}`, autoClose: 3200 };
+        if (incoming.severity === "success") toast.success(toastMsg, toastOpts);
+        else if (incoming.severity === "warning") toast.warning(toastMsg, toastOpts);
+        else if (incoming.severity === "error") toast.error(toastMsg, toastOpts);
+        else toast.info(toastMsg, toastOpts);
+      }
 
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       setLiveToast(null);
 
       if (
+        !isInMeeting &&
         typeof window !== "undefined" &&
         "Notification" in window &&
         window.Notification.permission === "granted" &&

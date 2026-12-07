@@ -144,7 +144,7 @@ const corsOptions = {
 const io = new Server(server, {
   cors: corsOptions,
   transports: ["websocket", "polling"],
-  pingTimeout: 30000,
+  pingTimeout: 90000,
   pingInterval: 25000,
   allowEIO3: true,
   maxHttpBufferSize: 2e6,
