@@ -1301,7 +1301,7 @@ router.post("/:meetingId/report-user", authenticateToken, async (req, res) => {
               </div>
             </div>
           `,
-        });
+        }, 1, { emailType: "meeting_conduct_warning", bypassSettings: true });
       }, { type: "meeting_conduct_warning", recipient: finalEmail });
     }
 

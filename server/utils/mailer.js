@@ -38,9 +38,11 @@ function getSmtpConfig() {
     process.env.SMTP_HOST ||
     (process.env.BREVO_SMTP_KEY ? 'smtp-relay.brevo.com' : 'smtp.gmail.com')
   ).trim();
-  const rawPort = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : null;
+  const parsedPort = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : NaN;
   const isBrevoHost = host.includes('brevo.com') || host.includes('sendinblue.com');
-  const port = rawPort || (isBrevoHost ? 587 : (process.env.SMTP_SECURE === 'false' ? 587 : 465));
+  const port = Number.isFinite(parsedPort) && parsedPort > 0
+    ? parsedPort
+    : (isBrevoHost ? 587 : 465);
   const isSecure = port === 465 ? true : (port === 587 ? false : process.env.SMTP_SECURE === 'true');
 
   const email = (
@@ -1493,10 +1495,10 @@ async function sendMailWithRetry(mailOptions, maxRetries = 1, options = {}) {
       });
       const timeoutPromise = new Promise((_, reject) => {
         timer = setTimeout(() => {
-          const tErr = new Error('SMTP send timed out after 12000ms');
+          const tErr = new Error('SMTP send timed out after 15000ms');
           tErr.code = 'ETIMEDOUT';
           reject(tErr);
-        }, 12000);
+        }, 15000);
       });
 
       const info = await Promise.race([sendPromise, timeoutPromise]);
@@ -1581,28 +1583,39 @@ async function sendMailWithRetry(mailOptions, maxRetries = 1, options = {}) {
         break;
       }
 
+      // Reset stale/broken pooled connection before re-attempting so retry opens a fresh socket
+      resetTransporter();
       await new Promise((r) => setTimeout(r, 400 * Math.pow(2, attempt - 1)));
+      try {
+        tp = await getTransporter();
+      } catch (reinitErr) {
+        lastErr = reinitErr;
+        break;
+      }
     }
   }
 
-  if (lastErr && (lastErr.code === 'ECONNECTION' || lastErr.code === 'ESOCKET' || lastErr.code === 'EAUTH')) {
+  if (lastErr && (lastErr.code === 'ECONNECTION' || lastErr.code === 'ESOCKET' || lastErr.code === 'ETIMEDOUT' || lastErr.code === 'EAUTH')) {
     resetTransporter();
   }
 
-  // Automatic Port 587 (STARTTLS, IPv4) fallback if Port 465 hit a socket or timeout issue
-  if (lastErr && (lastErr.code === 'ECONNECTION' || lastErr.code === 'ESOCKET' || lastErr.code === 'ETIMEDOUT' || lastErr.code === 'ECONNREFUSED') && config.port === 465) {
+  // Automatic bidirectional Port 465 <-> Port 587 (IPv4) fallback on socket/timeout/firewall failures
+  if (lastErr && (lastErr.code === 'ECONNECTION' || lastErr.code === 'ESOCKET' || lastErr.code === 'ETIMEDOUT' || lastErr.code === 'ECONNREFUSED') && (config.port === 465 || config.port === 587)) {
+    const fallbackPort = config.port === 465 ? 587 : 465;
+    const fallbackSecure = fallbackPort === 465;
     try {
-      console.log(`ℹ️ [Mailer] Port 465 hit ${lastErr.code}; attempting transparent retry on Port 587 (STARTTLS, IPv4)...`);
+      console.log(`ℹ️ [Mailer] Port ${config.port} hit ${lastErr.code}; attempting transparent retry on Port ${fallbackPort} (IPv4)...`);
       const fallbackOptions = {
         host: config.host,
-        port: 587,
-        secure: false,
+        port: fallbackPort,
+        secure: fallbackSecure,
+        ...(fallbackPort === 587 ? { requireTLS: true } : {}),
         auth: {
           user: config.email,
           pass: config.password,
         },
         family: 4,
-        pool: true,
+        pool: false,
         connectionTimeout: 15000,
         greetingTimeout: 10000,
         socketTimeout: 20000,
