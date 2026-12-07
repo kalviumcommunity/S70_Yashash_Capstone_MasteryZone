@@ -11,9 +11,10 @@ const LEGACY_ADMIN_EMAIL = "yashashyash1@gmail.com";
 const AdminRoute = ({ children }) => {
   const [authState, setAuthState] = useState(() => {
     try {
+      const isTabActive = sessionStorage.getItem("mz_session_active") === "true";
       const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const rawUser = sessionStorage.getItem("user") || localStorage.getItem("user");
-      if (token && rawUser) {
+      if (isTabActive && token && rawUser) {
         const u = JSON.parse(rawUser);
         const em = u?.email?.toLowerCase().trim();
         if (

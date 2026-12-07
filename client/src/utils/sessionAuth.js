@@ -272,7 +272,7 @@ const queryPeerSession = (timeoutMs = 100) => {
  * 2. If valid token exists in sessionStorage or localStorage and is not expired -> session is active.
  * 3. Synchronizes session across storages for consistent state across tabs and navigation.
  */
-export const verifyActiveSession = async (timeoutMs = 300) => {
+export const verifyActiveSession = async (timeoutMs = 120) => {
   if (typeof window === "undefined") return false;
 
   // 1. Enforce 12-hour inactivity policy
@@ -281,10 +281,9 @@ export const verifyActiveSession = async (timeoutMs = 300) => {
     return false;
   }
 
-  // 2. Check for token in sessionStorage or localStorage
-  const token = sessionStorage.getItem("token") || localStorage.getItem("token");
-  if (!token) {
-    // If no token exists in current tab, query peer tabs via BroadcastChannel before concluding
+  // 2. Require an active tab session (survives F5 refresh) or an open peer tab (survives target="_blank")
+  const isTabSessionActive = sessionStorage.getItem("mz_session_active") === "true";
+  if (!isTabSessionActive) {
     const hasPeerSession = await queryPeerSession(timeoutMs);
     if (hasPeerSession) {
       if (isSessionInactive()) {
@@ -293,16 +292,25 @@ export const verifyActiveSession = async (timeoutMs = 300) => {
       }
       return true;
     }
+    // No active tab or peer tab exists (fresh app open / browser restart) — purge previous credentials
+    clearMasteryZoneStorage();
     return false;
   }
 
-  // 3. Verify cryptographic JWT token expiration
+  // 3. Check for token in sessionStorage or localStorage for this active tab session
+  const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+  if (!token) {
+    clearMasteryZoneStorage();
+    return false;
+  }
+
+  // 4. Verify cryptographic JWT token expiration
   if (isJwtExpired(token)) {
     clearMasteryZoneStorage();
     return false;
   }
 
-  // 4. Session is valid: mark active and ensure synchronization across storages
+  // 5. Session is valid: mark active and ensure synchronization across storages
   try {
     sessionStorage.setItem("mz_session_active", "true");
     if (!sessionStorage.getItem("token")) {

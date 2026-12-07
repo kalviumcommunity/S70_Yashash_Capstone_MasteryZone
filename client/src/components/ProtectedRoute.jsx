@@ -15,10 +15,11 @@ const API_BASE = import.meta.env.VITE_API_URL || "";
 const ProtectedRoute = ({ children }) => {
   const [authState, setAuthState] = useState(() => {
     try {
+      const isTabActive = sessionStorage.getItem("mz_session_active") === "true";
       const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const user = sessionStorage.getItem("user") || localStorage.getItem("user");
 
-      if (token && user && !isJwtExpired(token) && !isSessionInactive()) {
+      if (isTabActive && token && user && !isJwtExpired(token) && !isSessionInactive()) {
         return "authenticated";
       }
     } catch {}
@@ -30,10 +31,19 @@ const ProtectedRoute = ({ children }) => {
     let isMounted = true;
 
     const verifyAuth = async () => {
+      // 1. Enforce active tab or peer-tab session first (clears stale localStorage on fresh app open)
+      const hasActiveSession = await verifyActiveSession();
+      if (!hasActiveSession) {
+        if (isMounted) {
+          clearMasteryZoneStorage();
+          setAuthState("unauthenticated");
+        }
+        return;
+      }
+
       const token = localStorage.getItem("token") || sessionStorage.getItem("token");
       const cachedUser = localStorage.getItem("user") || sessionStorage.getItem("user");
 
-      // 1. Initial fast checks
       if (!token || isJwtExpired(token) || isSessionInactive()) {
         if (isMounted) {
           clearMasteryZoneStorage();
@@ -45,16 +55,6 @@ const ProtectedRoute = ({ children }) => {
       // Fast-path: if valid token and cached user exist, authenticate immediately
       if (cachedUser && isMounted) {
         setAuthState("authenticated");
-      }
-
-      // 2. Enforce active session verification
-      const hasActiveSession = await verifyActiveSession();
-      if (!hasActiveSession) {
-        if (isMounted) {
-          clearMasteryZoneStorage();
-          setAuthState("unauthenticated");
-        }
-        return;
       }
 
       updateLastActivityTime();
