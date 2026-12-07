@@ -79,10 +79,18 @@ function drawStroke(ctx, st, width, height) {
       toPx(st.h, height, isNorm)
     );
   } else if (st.type === "circle") {
-    const cx = toPx(st.cx, width, isNorm);
-    const cy = toPx(st.cy, height, isNorm);
-    const r = isNorm ? st.r * Math.min(width, height) : st.r;
-    ctx.arc(cx, cy, Math.max(1, r || 1), 0, 2 * Math.PI);
+    if (st.w !== undefined && st.h !== undefined) {
+      const x = toPx(st.x, width, isNorm);
+      const y = toPx(st.y, height, isNorm);
+      const w = toPx(st.w, width, isNorm);
+      const h = toPx(st.h, height, isNorm);
+      ctx.ellipse(x + w / 2, y + h / 2, Math.max(1, w / 2), Math.max(1, h / 2), 0, 0, 2 * Math.PI);
+    } else {
+      const cx = toPx(st.cx, width, isNorm);
+      const cy = toPx(st.cy, height, isNorm);
+      const r = isNorm ? st.r * Math.min(width, height) : st.r;
+      ctx.arc(cx, cy, Math.max(1, r || 1), 0, 2 * Math.PI);
+    }
     ctx.stroke();
   } else if (st.type === "triangle") {
     const x = toPx(st.x, width, isNorm);
@@ -289,6 +297,7 @@ export default function MasteryZoneWhiteboard({
   };
 
   const handlePointerDown = (e) => {
+    if (!tool) return;
     if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -339,7 +348,7 @@ export default function MasteryZoneWhiteboard({
         x2: pt.x,
         y2: pt.y,
       };
-    } else if (tool === "rect" || tool === "triangle" || tool === "diamond") {
+    } else if (tool === "rect" || tool === "circle" || tool === "triangle" || tool === "diamond") {
       activeStrokeRef.current = {
         type: tool,
         norm: true,
@@ -349,16 +358,6 @@ export default function MasteryZoneWhiteboard({
         y: pt.y,
         w: 0,
         h: 0,
-      };
-    } else if (tool === "circle") {
-      activeStrokeRef.current = {
-        type: "circle",
-        norm: true,
-        color,
-        width: lineWidth,
-        cx: pt.x,
-        cy: pt.y,
-        r: 0.005,
       };
     }
   };
@@ -380,19 +379,11 @@ export default function MasteryZoneWhiteboard({
       active.x2 = pt.x;
       active.y2 = pt.y;
       scheduleRedraw(active);
-    } else if (tool === "rect" || tool === "triangle" || tool === "diamond") {
+    } else if (tool === "rect" || tool === "circle" || tool === "triangle" || tool === "diamond") {
       active.x = Math.min(startPosRef.current.x, pt.x);
       active.y = Math.min(startPosRef.current.y, pt.y);
       active.w = Math.abs(pt.x - startPosRef.current.x);
       active.h = Math.abs(pt.y - startPosRef.current.y);
-      scheduleRedraw(active);
-    } else if (tool === "circle") {
-      const dx = (pt.x - startPosRef.current.x) * sizeRef.current.width;
-      const dy = (pt.y - startPosRef.current.y) * sizeRef.current.height;
-      const radiusPx = Math.sqrt(dx * dx + dy * dy);
-      active.cx = startPosRef.current.x;
-      active.cy = startPosRef.current.y;
-      active.r = radiusPx / Math.max(1, Math.min(sizeRef.current.width, sizeRef.current.height));
       scheduleRedraw(active);
     }
   };
@@ -515,8 +506,8 @@ export default function MasteryZoneWhiteboard({
               type="button"
               className={`mz-wb-btn ${tool === tb.id ? "active" : ""}`}
               onClick={() => {
-                setTool(tb.id);
-                if (tb.id !== "text") setTextDraft(null);
+                setTool((prev) => (prev === tb.id ? null : tb.id));
+                setTextDraft(null);
               }}
               title={tb.title}
             >
@@ -610,7 +601,7 @@ export default function MasteryZoneWhiteboard({
             width: "100%",
             height: "100%",
             touchAction: "none",
-            cursor: tool === "eraser" ? "cell" : tool === "text" ? "text" : "crosshair",
+            cursor: !tool ? "default" : tool === "eraser" ? "cell" : tool === "text" ? "text" : "crosshair",
             display: "block",
           }}
           onPointerDown={handlePointerDown}
