@@ -1446,6 +1446,9 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
         return;
       }
 
+      const canonicalId = meeting ? meeting.meetingId : cleanId;
+      const roomName = `meeting_${canonicalId}`;
+
       // Authoritative user identity lookup: never trust unverified client credentials
       let targetUid = socket.data?.userId ? String(socket.data.userId) : "";
       let verifiedUser = null;
@@ -1482,9 +1485,14 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
         socket.data?.isMainAdmin
       );
 
-      const isAdmitted = (meeting.participants || []).some(
-        (p) => String(p.userId) === targetUid || (socket.data?.userId && String(p.userId) === String(socket.data.userId))
-      );
+      const roomSocketsNow = io.sockets.adapter.rooms.get(roomName) || new Set();
+      const isCurrentlyInRoom = Array.from(roomSocketsNow).some((sid) => {
+        const s = io.sockets.sockets.get(sid);
+        return s && s.data?.meetingUser?.userId && String(s.data.meetingUser.userId) === targetUid;
+      });
+      const admittedSet = admittedUsersByMeeting.get(canonicalId) || new Set();
+      const rejectedSet = rejectedUsersByMeeting.get(canonicalId) || new Set();
+      const isAdmitted = Boolean(admittedSet.has(targetUid) || isCurrentlyInRoom);
       const inviteTokenHash = inviteToken
         ? require("crypto").createHash("sha256").update(String(inviteToken)).digest("hex")
         : "";
@@ -1524,8 +1532,6 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
         }
       }
 
-      const canonicalId = meeting ? meeting.meetingId : cleanId;
-
       // If socket is currently registered in a different meeting room, cleanly depart first
       if (socket.data?.meetingId && socket.data.meetingId !== canonicalId) {
         try {
@@ -1533,18 +1539,14 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
         } catch (e) {
           console.warn("Error cleaning up previous meeting state on switch:", e.message);
         }
-        for (const roomName of Array.from(socket.rooms)) {
-          if (roomName.startsWith("meeting_")) {
-            socket.leave(roomName);
+        for (const existingRoomName of Array.from(socket.rooms)) {
+          if (existingRoomName.startsWith("meeting_")) {
+            socket.leave(existingRoomName);
           }
         }
       }
 
-      const roomName = `meeting_${canonicalId}`;
-      const admittedSet = admittedUsersByMeeting.get(canonicalId) || new Set();
-      const rejectedSet = rejectedUsersByMeeting.get(canonicalId) || new Set();
-
-      if (!isHost && !isAdmin && !hasValidInvite && !isAdmitted && !admittedSet.has(targetUid)) {
+      if (!isHost && !isAdmin && !hasValidInvite && !isAdmitted) {
         if (rejectedSet.has(targetUid)) {
           socket.emit("meeting_join_rejected", {
             meetingId: canonicalId,

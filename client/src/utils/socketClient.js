@@ -15,16 +15,14 @@ function resolveSocketUrl(url) {
     return import.meta.env.VITE_API_URL;
   }
   if (typeof window !== "undefined") {
-    if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
-      return "http://localhost:5012";
-    }
+    return window.location.origin;
   }
   return "https://mastery-zone-api.onrender.com";
 }
 
 export function getSharedSocket(targetUrl, options = {}) {
   const resolvedTarget = resolveSocketUrl(targetUrl);
-  const token = options.auth?.token || localStorage.getItem("token") || "";
+  const token = options.auth?.token || sessionStorage.getItem("token") || localStorage.getItem("token") || "";
   const key = `${resolvedTarget}::${token}`;
 
   let entry = socketRegistry.get(key);

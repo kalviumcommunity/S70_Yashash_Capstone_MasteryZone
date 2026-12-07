@@ -632,32 +632,36 @@ router.post("/:meetingId/join", optionalAuthToken, async (req, res) => {
       }
     }
 
-    const existingIdx = meeting.participants.findIndex(
-      (p) => !p.leftAt && (String(p.userId) === String(userId) || (callerName !== "Guest" && p.fullName === callerName))
-    );
+    const shouldPersistImmediately = isHost || isAdmin || hasInvite;
+    if (shouldPersistImmediately) {
+      const existingIdx = meeting.participants.findIndex(
+        (p) => !p.leftAt && (String(p.userId) === String(userId) || (callerName !== "Guest" && p.fullName === callerName))
+      );
 
-    if (existingIdx === -1) {
-      meeting.participants.push({
-        userId: String(userId),
-        fullName: callerName,
-        username: user?.username || callerName.toLowerCase().replace(/\s+/g, "_"),
-        email: user?.email || "",
-        avatarUrl: user?.avatarUrl || "",
-        role: isHost ? "host" : "participant",
-        isMuted: false,
-        isVideoOff: false,
-        isScreenSharing: false,
-        isHandRaised: false,
-        joinedAt: new Date(),
-      });
-      await meeting.save();
-      invalidateStudyRoomsCache();
+      if (existingIdx === -1) {
+        meeting.participants.push({
+          userId: String(userId),
+          fullName: callerName,
+          username: user?.username || callerName.toLowerCase().replace(/\s+/g, "_"),
+          email: user?.email || "",
+          avatarUrl: user?.avatarUrl || "",
+          role: isHost ? "host" : "participant",
+          isMuted: false,
+          isVideoOff: false,
+          isScreenSharing: false,
+          isHandRaised: false,
+          joinedAt: new Date(),
+        });
+        await meeting.save();
+        invalidateStudyRoomsCache();
+      }
     }
 
     res.json({
       success: true,
       meeting,
       isHost,
+      requiresApproval: !shouldPersistImmediately,
       participantId: String(userId),
     });
   } catch (err) {

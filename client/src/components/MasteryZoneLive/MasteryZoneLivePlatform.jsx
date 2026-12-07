@@ -11,20 +11,14 @@ import "./masteryZoneLive.css";
 
 const getBackendUrl = () => {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
-  if (typeof window !== "undefined") {
-    if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
-      return "http://localhost:5012";
-    }
-    if (window.location.hostname.includes("vercel.app")) {
-      return "https://mastery-zone-api.onrender.com";
-    }
-    return window.location.origin;
+  if (typeof window !== "undefined" && window.location.hostname.includes("vercel.app")) {
+    return "https://mastery-zone-api.onrender.com";
   }
-  return "http://localhost:5012";
+  return "";
 };
 
 const API_BASE = getBackendUrl();
-const SOCKET_SERVER_URL = API_BASE;
+const SOCKET_SERVER_URL = API_BASE || (typeof window !== "undefined" ? window.location.origin : "");
 
 export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
   const params = useParams();
@@ -42,7 +36,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
   // 1. Fetch authenticated user profile
   useEffect(() => {
     let active = true;
-    const token = localStorage.getItem("token") || "";
+    const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
 
     async function fetchUser() {
       try {
@@ -112,7 +106,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
 
   // 2. Initialize Socket.io connection via shared client
   useEffect(() => {
-    const token = localStorage.getItem("token") || "";
+    const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
     const s = getSharedSocket(SOCKET_SERVER_URL, {
       auth: { token },
     });
@@ -154,7 +148,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
       setIsValidatingMeeting(true);
       setMeetingError(null);
       try {
-        const token = localStorage.getItem("token") || "";
+        const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
         const inviteToken = new URLSearchParams(window.location.search).get("inviteToken") || "";
         let cleanCode = String(meetingIdFromRoute || "").trim().toLowerCase();
         if (cleanCode.includes("/meeting/")) {
@@ -314,7 +308,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
     if (isActionPending) return;
     setIsActionPending(true);
     try {
-      const token = localStorage.getItem("token") || "";
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
       const effectiveUserId = currentUser?._id || currentUser?.id || localStorage.getItem("userId") || "";
       const effectiveHostName = currentUser?.fullName || currentUser?.username || localStorage.getItem("userName") || "Host";
 
@@ -384,7 +378,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
         cleanCode = `${alphanumeric.slice(0, 3)}-${alphanumeric.slice(3, 7)}-${alphanumeric.slice(7, 10)}`;
       }
 
-      const token = localStorage.getItem("token") || "";
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
       const effectiveUserId = currentUser?._id || currentUser?.id || localStorage.getItem("userId") || "";
       const effectiveUserName = currentUser?.fullName || currentUser?.username || localStorage.getItem("userName") || "Learner";
 

@@ -67,11 +67,14 @@ const getApiBase = () => {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   if (typeof window !== "undefined") {
     if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
-      return "http://localhost:5012";
+      return "";
+    }
+    if (window.location.hostname.includes("vercel.app")) {
+      return "https://mastery-zone-api.onrender.com";
     }
     return window.location.origin;
   }
-  return "http://localhost:5012";
+  return "";
 };
 
 const API_BASE = getApiBase();

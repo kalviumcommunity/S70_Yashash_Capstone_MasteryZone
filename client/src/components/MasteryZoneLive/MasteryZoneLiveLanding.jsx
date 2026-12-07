@@ -31,13 +31,10 @@ import { performGlobalLogout } from "../../utils/sessionAuth.js";
 
 const getApiBase = () => {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
-  if (typeof window !== "undefined") {
-    if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
-      return "http://localhost:5012";
-    }
-    return window.location.origin;
+  if (typeof window !== "undefined" && window.location.hostname.includes("vercel.app")) {
+    return "https://mastery-zone-api.onrender.com";
   }
-  return "http://localhost:5012";
+  return "";
 };
 
 const API_BASE = getApiBase();
@@ -162,7 +159,7 @@ export default function MasteryZoneLiveLanding({
   // Fetch recent meetings for this user
   useEffect(() => {
     let isMounted = true;
-    const token = localStorage.getItem("token") || "";
+    const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
     const fetchHistory = async () => {
       try {
         let res;
