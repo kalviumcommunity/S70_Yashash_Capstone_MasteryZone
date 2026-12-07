@@ -953,6 +953,44 @@ export default function MasteryZoneLiveMeeting({
     };
   }, [socket, meetingId, isHost]);
 
+  // Play a crisp notification bell chime every 3 seconds while join requests are pending
+  useEffect(() => {
+    if (!isHost || joinRequests.length === 0) return;
+
+    const playJoinRequestBell = () => {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+
+        const playTone = (freq, startOffset, duration, peakGain) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now + startOffset);
+          gain.gain.setValueAtTime(0.0001, now + startOffset);
+          gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + startOffset);
+          osc.stop(now + startOffset + duration + 0.05);
+        };
+
+        playTone(880, 0, 0.38, 0.22);
+        playTone(1318.5, 0.12, 0.52, 0.2);
+        setTimeout(() => {
+          try { ctx.close(); } catch {}
+        }, 900);
+      } catch {}
+    };
+
+    playJoinRequestBell();
+    const intervalId = setInterval(playJoinRequestBell, 3000);
+    return () => clearInterval(intervalId);
+  }, [isHost, joinRequests.length]);
+
   // -------------------------------------------------------------
   // WebRTC Peer Connection, SDP Bitrate & Encoding Helpers
   // -------------------------------------------------------------
@@ -2570,12 +2608,12 @@ export default function MasteryZoneLiveMeeting({
             {joinRequests.map((req) => (
               <div
                 key={`lobby_${req.socketId}`}
+                className="mzl-knock-card"
                 style={{
                   background: "#ffffff",
-                  border: "1px solid #3b82f6",
+                  border: "2px solid #3b82f6",
                   borderRadius: 14,
                   padding: "14px 16px",
-                  boxShadow: "0 16px 36px rgba(15, 23, 42, 0.16)",
                   display: "flex",
                   flexDirection: "column",
                   gap: 12,
@@ -3335,12 +3373,12 @@ export default function MasteryZoneLiveMeeting({
           {joinRequests.map((req) => (
             <div
               key={req.socketId}
+              className="mzl-knock-card"
               style={{
                 background: "#1e293b",
-                border: "1px solid #3b82f6",
+                border: "2px solid #3b82f6",
                 borderRadius: 14,
                 padding: "14px 16px",
-                boxShadow: "0 16px 36px rgba(0,0,0,0.5)",
                 display: "flex",
                 flexDirection: "column",
                 gap: 12,

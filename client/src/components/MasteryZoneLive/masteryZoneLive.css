@@ -2705,3 +2705,22 @@ body.mzl-in-meeting .mzl-meeting-view {
     transform: translate(var(--tx), calc(var(--ty) + 120px)) scale(0.75) rotate(var(--rot));
   }
 }
+
+@keyframes mzlKnockPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 10px 1px rgba(59, 130, 246, 0.35), 0 12px 28px rgba(15, 23, 42, 0.35);
+    border-color: #3b82f6;
+  }
+  50% {
+    transform: scale(1.045);
+    box-shadow: 0 0 30px 8px rgba(59, 130, 246, 0.8), 0 20px 44px rgba(37, 99, 235, 0.5);
+    border-color: #93c5fd;
+  }
+}
+
+.mzl-knock-card {
+  animation: mzlKnockPulse 1.5s ease-in-out infinite;
+  transform-origin: top right;
+  will-change: transform, box-shadow;
+}
