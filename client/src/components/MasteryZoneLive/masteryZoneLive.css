@@ -1084,7 +1084,7 @@
 }
 
 .mzl-video-element.mzl-mirror {
-  transform: none;
+  transform: scaleX(-1);
 }
 
 .mzl-video-element.screen-share {

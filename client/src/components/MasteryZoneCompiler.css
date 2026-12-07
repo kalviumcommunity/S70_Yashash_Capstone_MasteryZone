@@ -2532,7 +2532,7 @@
 }
 
 .mz-proc-video-elem.mirror {
-  transform: none;
+  transform: scaleX(-1);
 }
 
 .mz-proc-video-elem.contain {

@@ -1428,7 +1428,7 @@
 }
 
 .mz-device-video-stream.mirror {
-  transform: none;
+  transform: scaleX(-1);
 }
 
 .mz-device-video-stream.screen {
