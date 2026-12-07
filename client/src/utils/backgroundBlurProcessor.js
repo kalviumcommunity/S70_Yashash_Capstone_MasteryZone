@@ -1,5 +1,5 @@
 // Person-aware background blur processor using MediaPipe Selfie Segmenter
-// Keeps the user's face & body completely sharp while blurring only the background.
+// Preserves exact camera aspect ratio (no zoom) and keeps the user's face & body sharp.
 
 let cachedSegmenterPromise = null;
 
@@ -38,30 +38,46 @@ export async function createBackgroundBlurStream(rawVideoTrack) {
     throw new Error("Live camera track is required for background blur");
   }
 
-  const settings = rawVideoTrack.getSettings ? rawVideoTrack.getSettings() : {};
-  const width = Math.min(640, settings.width || 640);
-  const height = Math.min(480, settings.height || 480);
-
   const sourceVideo = document.createElement("video");
   sourceVideo.muted = true;
   sourceVideo.playsInline = true;
   sourceVideo.autoplay = true;
   sourceVideo.srcObject = new MediaStream([rawVideoTrack]);
+
+  // Wait for video metadata so we get the exact native aspect ratio (prevents zooming/cropping)
+  await new Promise((resolve) => {
+    if (sourceVideo.readyState >= 1 && sourceVideo.videoWidth > 0) {
+      resolve();
+      return;
+    }
+    const onMeta = () => {
+      sourceVideo.removeEventListener("loadedmetadata", onMeta);
+      resolve();
+    };
+    sourceVideo.addEventListener("loadedmetadata", onMeta);
+    setTimeout(resolve, 600);
+  });
   await sourceVideo.play().catch(() => {});
 
+  const settings = rawVideoTrack.getSettings ? rawVideoTrack.getSettings() : {};
+  const srcW = sourceVideo.videoWidth || settings.width || 1280;
+  const srcH = sourceVideo.videoHeight || settings.height || 720;
+  const targetWidth = Math.min(640, srcW);
+  const targetHeight = Math.max(180, Math.round((targetWidth * srcH) / Math.max(1, srcW)));
+
   const outputCanvas = document.createElement("canvas");
-  outputCanvas.width = width;
-  outputCanvas.height = height;
+  outputCanvas.width = targetWidth;
+  outputCanvas.height = targetHeight;
   const outCtx = outputCanvas.getContext("2d");
 
   const fgCanvas = document.createElement("canvas");
-  fgCanvas.width = width;
-  fgCanvas.height = height;
+  fgCanvas.width = targetWidth;
+  fgCanvas.height = targetHeight;
   const fgCtx = fgCanvas.getContext("2d");
 
   const maskCanvas = document.createElement("canvas");
-  maskCanvas.width = width;
-  maskCanvas.height = height;
+  maskCanvas.width = targetWidth;
+  maskCanvas.height = targetHeight;
   const maskCtx = maskCanvas.getContext("2d");
 
   let segmenter = null;
@@ -71,7 +87,6 @@ export async function createBackgroundBlurStream(rawVideoTrack) {
     console.warn("MediaPipe ImageSegmenter unavailable, using face/portrait fallback:", err?.message || err);
   }
 
-  // Optional native FaceDetector fallback if MediaPipe fails offline
   let faceDetector = null;
   if (!segmenter && typeof window !== "undefined" && "FaceDetector" in window) {
     try {
@@ -84,13 +99,25 @@ export async function createBackgroundBlurStream(rawVideoTrack) {
   let lastFaceBox = null;
   let lastFaceCheck = 0;
 
-  const renderFrame = async () => {
+  const renderFrame = () => {
     if (stopped) return;
-    if (sourceVideo.readyState >= 2) {
+    if (sourceVideo.readyState >= 2 && sourceVideo.videoWidth > 0) {
+      // Keep canvas aspect ratio locked to live video dimensions
+      const curW = sourceVideo.videoWidth;
+      const curH = sourceVideo.videoHeight;
+      const desiredW = Math.min(640, curW);
+      const desiredH = Math.max(180, Math.round((desiredW * curH) / Math.max(1, curW)));
+      if (outputCanvas.width !== desiredW || outputCanvas.height !== desiredH) {
+        outputCanvas.width = desiredW;
+        outputCanvas.height = desiredH;
+        fgCanvas.width = desiredW;
+        fgCanvas.height = desiredH;
+      }
+
       const w = outputCanvas.width;
       const h = outputCanvas.height;
 
-      // 1. Draw blurred background onto outputCanvas
+      // 1. Draw blurred background
       outCtx.save();
       outCtx.filter = "blur(14px)";
       outCtx.drawImage(sourceVideo, 0, 0, w, h);
@@ -99,7 +126,9 @@ export async function createBackgroundBlurStream(rawVideoTrack) {
       if (segmenter) {
         try {
           const result = segmenter.segmentForVideo(sourceVideo, performance.now());
-          const confMask = result?.confidenceMasks?.[0];
+          const masks = result?.confidenceMasks || [];
+          const confMask = masks.length >= 2 ? masks[1] : masks[0];
+
           if (confMask) {
             const maskFloats = confMask.getAsFloat32Array();
             const mw = confMask.width;
@@ -109,12 +138,30 @@ export async function createBackgroundBlurStream(rawVideoTrack) {
               maskCanvas.width = mw;
               maskCanvas.height = mh;
             }
+
+            // Detect if single-channel mask is background-confidence instead of person-confidence
+            let invertMask = false;
+            if (masks.length === 1) {
+              const tl = maskFloats[2 * mw + 2] || 0;
+              const tr = maskFloats[2 * mw + (mw - 3)] || 0;
+              const center = maskFloats[Math.floor(mh * 0.45) * mw + Math.floor(mw * 0.5)] || 0;
+              if ((tl + tr) / 2 > center + 0.15) {
+                invertMask = true;
+              }
+            }
+
             const imgData = maskCtx.createImageData(mw, mh);
             const data = imgData.data;
             for (let i = 0; i < maskFloats.length; i++) {
-              // Confidence score for person foreground (smooth alpha ramp for clean hair/edge feathering)
-              const conf = maskFloats[i];
-              const alpha = conf > 0.65 ? 255 : conf < 0.3 ? 0 : Math.round(((conf - 0.3) / 0.35) * 255);
+              const raw = maskFloats[i];
+              const personScore = invertMask ? 1 - raw : raw;
+              // Generous threshold so person's face, hair & shoulders stay 100% sharp
+              const alpha =
+                personScore >= 0.52
+                  ? 255
+                  : personScore <= 0.22
+                  ? 0
+                  : Math.round(((personScore - 0.22) / 0.3) * 255);
               const idx = i * 4;
               data[idx] = 255;
               data[idx + 1] = 255;
@@ -123,31 +170,32 @@ export async function createBackgroundBlurStream(rawVideoTrack) {
             }
             maskCtx.putImageData(imgData, 0, 0);
 
-            // 2. Cut out sharp user foreground using feathered person mask
+            // 2. Cut out sharp person foreground over the blurred background
             fgCtx.clearRect(0, 0, w, h);
             fgCtx.save();
             fgCtx.globalCompositeOperation = "source-over";
-            fgCtx.filter = "blur(3px)";
+            fgCtx.filter = "blur(2px)";
             fgCtx.drawImage(maskCanvas, 0, 0, w, h);
             fgCtx.filter = "none";
             fgCtx.globalCompositeOperation = "source-in";
             fgCtx.drawImage(sourceVideo, 0, 0, w, h);
             fgCtx.restore();
 
-            // 3. Draw sharp person over blurred background
             outCtx.drawImage(fgCanvas, 0, 0, w, h);
+          } else {
+            outCtx.drawImage(sourceVideo, 0, 0, w, h);
           }
+
           if (result && typeof result.close === "function") {
             result.close();
           }
         } catch {
-          // Fallback draw sharp frame if transient frame error occurs
           outCtx.drawImage(sourceVideo, 0, 0, w, h);
         }
       } else {
         // Offline/non-WASM fallback: keep detected face + shoulders sharp, blur outer background
         const now = performance.now();
-        if (faceDetector && now - lastFaceCheck > 200) {
+        if (faceDetector && now - lastFaceCheck > 150) {
           lastFaceCheck = now;
           faceDetector
             .detect(sourceVideo)
@@ -159,16 +207,18 @@ export async function createBackgroundBlurStream(rawVideoTrack) {
             .catch(() => {});
         }
 
-        const cx = lastFaceBox ? lastFaceBox.x + lastFaceBox.width / 2 : w / 2;
-        const cy = lastFaceBox ? lastFaceBox.y + lastFaceBox.height * 0.75 : h * 0.52;
-        const rx = lastFaceBox ? Math.max(w * 0.28, lastFaceBox.width * 1.45) : w * 0.28;
-        const ry = lastFaceBox ? Math.max(h * 0.42, lastFaceBox.height * 2.1) : h * 0.42;
+        const scaleX = w / curW;
+        const scaleY = h / curH;
+        const cx = lastFaceBox ? (lastFaceBox.x + lastFaceBox.width / 2) * scaleX : w / 2;
+        const cy = lastFaceBox ? (lastFaceBox.y + lastFaceBox.height * 0.72) * scaleY : h * 0.52;
+        const rx = lastFaceBox ? Math.max(w * 0.26, lastFaceBox.width * scaleX * 1.6) : w * 0.28;
+        const ry = lastFaceBox ? Math.max(h * 0.42, lastFaceBox.height * scaleY * 2.2) : h * 0.44;
 
         fgCtx.clearRect(0, 0, w, h);
         fgCtx.save();
-        const grad = fgCtx.createRadialGradient(cx, cy, Math.min(rx, ry) * 0.55, cx, cy, Math.max(rx, ry));
+        const grad = fgCtx.createRadialGradient(cx, cy, Math.min(rx, ry) * 0.58, cx, cy, Math.max(rx, ry));
         grad.addColorStop(0, "rgba(255,255,255,1)");
-        grad.addColorStop(0.7, "rgba(255,255,255,0.95)");
+        grad.addColorStop(0.72, "rgba(255,255,255,0.96)");
         grad.addColorStop(1, "rgba(255,255,255,0)");
         fgCtx.fillStyle = grad;
         fgCtx.fillRect(0, 0, w, h);

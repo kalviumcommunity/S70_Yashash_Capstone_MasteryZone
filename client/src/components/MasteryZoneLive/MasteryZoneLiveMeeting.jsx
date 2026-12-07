@@ -48,6 +48,7 @@ import { useTheme } from "../../context/ThemeContext";
 import MasteryZoneWhiteboard from "./MasteryZoneWhiteboard";
 import useNavigationLock from "../../hooks/useNavigationLock";
 import { createBackgroundBlurStream } from "../../utils/backgroundBlurProcessor";
+import EmojiPartyBlasterCanvas from "./EmojiPartyBlasterCanvas";
 import "./masteryZoneLive.css";
 
 const getApiBase = () => {
@@ -225,9 +226,9 @@ export default function MasteryZoneLiveMeeting({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
   const [isBlurActive, setIsBlurActive] = useState(false);
-  const [emojiBlasts, setEmojiBlasts] = useState([]);
   const blurProcessorRef = useRef(null);
   const rawCameraTrackRef = useRef(null);
+  const emojiBlasterRef = useRef(null);
   const [showCaptions, setShowCaptions] = useState(false);
   const [showReactionsMenu, setShowReactionsMenu] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -318,9 +319,6 @@ export default function MasteryZoneLiveMeeting({
 
   // Elapsed Meeting Duration Timer
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-
-  // Floating Reactions
-  const [stageReactions, setStageReactions] = useState([]);
 
   // Refs
   const localStreamRef = useRef(null);
@@ -1251,14 +1249,8 @@ export default function MasteryZoneLiveMeeting({
       );
     });
 
-    socket.on("meeting_reaction_received", ({ emoji, user }) => {
-      const id = Date.now() + Math.random();
-      const senderName = user?.fullName || "Peer";
-      setStageReactions((prev) => [...prev, { id, emoji, senderName }]);
+    socket.on("meeting_reaction_received", ({ emoji }) => {
       triggerEmojiPartyBlaster(emoji);
-      setTimeout(() => {
-        setStageReactions((prev) => prev.filter((r) => r.id !== id));
-      }, 4000);
     });
 
     socket.on("meeting_chat_message_received", (msg) => {
@@ -1430,8 +1422,16 @@ export default function MasteryZoneLiveMeeting({
         });
       }
     } else {
-      // User is turning camera OFF: stop hardware camera track completely so camera is NOT active/accessible
+      // User is turning camera OFF: stop hardware camera track & blur processor completely
       setIsVideoOff(true);
+      if (blurProcessorRef.current) {
+        blurProcessorRef.current.stop();
+        blurProcessorRef.current = null;
+      }
+      if (rawCameraTrackRef.current) {
+        try { rawCameraTrackRef.current.stop(); } catch {}
+        rawCameraTrackRef.current = null;
+      }
       if (localStreamRef.current) {
         const videoTracks = localStreamRef.current
           .getVideoTracks()
@@ -1532,32 +1532,7 @@ export default function MasteryZoneLiveMeeting({
   };
 
   const triggerEmojiPartyBlaster = useCallback((emoji) => {
-    const burstId = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const items = Array.from({ length: 28 }).map((_, idx) => {
-      const fromLeft = idx % 2 === 0;
-      const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-      const vh = typeof window !== "undefined" ? window.innerHeight : 720;
-      const tx = (fromLeft ? 1 : -1) * Math.round(vw * (0.12 + ((idx * 37) % 75) / 100));
-      const ty = -Math.round(vh * (0.3 + ((idx * 53) % 62) / 100));
-      const rot = `${(fromLeft ? 1 : -1) * (90 + ((idx * 47) % 360))}deg`;
-      const scale = (0.95 + ((idx * 17) % 55) / 100).toFixed(2);
-      const delay = `${((idx % 6) * 0.035).toFixed(3)}s`;
-      return {
-        id: `${burstId}_${idx}`,
-        emoji,
-        fromLeft,
-        tx: `${tx}px`,
-        ty: `${ty}px`,
-        rot,
-        scale,
-        delay,
-      };
-    });
-    setEmojiBlasts((prev) => [...prev.slice(-84), ...items]);
-    setTimeout(() => {
-      const idSet = new Set(items.map((i) => i.id));
-      setEmojiBlasts((prev) => prev.filter((item) => !idSet.has(item.id)));
-    }, 2400);
+    emojiBlasterRef.current?.blast(emoji);
   }, []);
 
   const handleToggleBackgroundBlur = async () => {
@@ -1632,16 +1607,7 @@ export default function MasteryZoneLiveMeeting({
   };
 
   const handleSendReaction = (emoji) => {
-    // Show reaction locally immediately for snappy real-time feedback
-    const localId = Date.now() + Math.random();
-    setStageReactions((prev) => [
-      ...prev,
-      { id: localId, emoji, senderName: currentUser?.fullName || currentUser?.username || "You" },
-    ]);
     triggerEmojiPartyBlaster(emoji);
-    setTimeout(() => {
-      setStageReactions((prev) => prev.filter((r) => r.id !== localId));
-    }, 3500);
 
     if (socket) {
       socket.emit("meeting_reaction", {
@@ -3107,27 +3073,8 @@ export default function MasteryZoneLiveMeeting({
 
   return (
     <div className="mzl-meeting-view" data-testid="mastery-zone-live-meeting" style={{ background: "#0f172a", color: "#f8fafc" }}>
-      {/* Full-Screen Emoji Party Blaster from Left & Right Corners */}
-      {emojiBlasts.length > 0 && (
-        <div className="mzl-emoji-blast-overlay" aria-hidden="true" data-testid="emoji-party-blaster">
-          {emojiBlasts.map((item) => (
-            <span
-              key={item.id}
-              className="mzl-emoji-blast-item"
-              style={{
-                ...(item.fromLeft ? { left: "14px" } : { right: "14px" }),
-                "--tx": item.tx,
-                "--ty": item.ty,
-                "--rot": item.rot,
-                "--scale": item.scale,
-                animationDelay: item.delay,
-              }}
-            >
-              {item.emoji}
-            </span>
-          ))}
-        </div>
-      )}
+      {/* Full-Screen 60fps Emoji Party Blaster from Left & Right Corners */}
+      <EmojiPartyBlasterCanvas ref={emojiBlasterRef} />
 
       {/* Dedicated hidden audio players so two-way WebRTC audio always plays */}
       {Object.entries(remoteStreams).map(([peerSid, stream]) => (
@@ -4285,24 +4232,6 @@ export default function MasteryZoneLiveMeeting({
             </div>
           )}
 
-          {/* FLOATING EMOJI REACTIONS */}
-          {stageReactions.map((r) => (
-            <div
-              key={r.id}
-              className="mzl-stage-reaction-bubble"
-              style={{
-                position: "absolute",
-                bottom: 40,
-                left: `${35 + Math.random() * 30}%`,
-                fontSize: 32,
-                animation: "mzlFloatReaction 3s ease-out forwards",
-                pointerEvents: "none",
-                zIndex: 30,
-              }}
-            >
-              {r.emoji}
-            </div>
-          ))}
         </main>
 
         {/* =========================================================================
