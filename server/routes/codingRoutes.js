@@ -1317,7 +1317,7 @@ router.get("/videos/search", authenticateToken, async (req, res) => {
 // Save video watch position and bookmarks
 // -------------------------------------------------------------
 router.post("/videos/progress", authenticateToken, async (req, res) => {
-  const { videoId, position, completed, bookmarked } = req.body;
+  const { videoId, position, duration, completed, bookmarked } = req.body;
   const userId = req.user.userId;
 
   try {
@@ -1327,11 +1327,21 @@ router.post("/videos/progress", authenticateToken, async (req, res) => {
     const current = progress.videoProgress.get(videoId) || {};
     progress.videoProgress.set(videoId, {
       position: position !== undefined ? position : current.position || 0,
+      duration: duration !== undefined ? duration : current.duration || 0,
       completed: completed !== undefined ? completed : current.completed || false,
       bookmarked: bookmarked !== undefined ? bookmarked : current.bookmarked || false,
     });
     progress.markModified("videoProgress");
     await progress.save();
+
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
+    const io = req.app.get("io");
+    if (io) {
+      io.emit("LEARNING_ANALYTICS_UPDATED", { userId, type: "video_progress", videoId });
+    }
 
     res.json({ success: true, videoState: progress.videoProgress.get(videoId) });
   } catch (err) {
@@ -1376,6 +1386,15 @@ router.post("/resources/visit", authenticateToken, async (req, res) => {
 
     if (modified) {
       await progress.save();
+    }
+
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
+    const io = req.app.get("io");
+    if (io) {
+      io.emit("LEARNING_ANALYTICS_UPDATED", { userId, type: "resource_visit", resourceKey });
     }
 
     res.json({ success: true, visitedResources: progress.visitedResources });

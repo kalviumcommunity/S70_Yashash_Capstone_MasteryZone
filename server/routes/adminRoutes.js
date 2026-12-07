@@ -3316,12 +3316,14 @@ router.get("/live-activity", async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 router.get("/learning-analytics", async (req, res) => {
   try {
-    const { userId, range = "30d", startDate: qStart, endDate: qEnd } = req.query;
+    const { userId, range = "30d", startDate: qStart, endDate: qEnd, fresh } = req.query;
 
     const cacheKey = `learning_analytics_v2_${userId || ""}_${range}_${qStart || ""}_${qEnd || ""}`;
-    const cached = getAdminCache(cacheKey, 10000);
-    if (cached) {
-      return res.status(200).json(cached);
+    if (fresh !== "1") {
+      const cached = getAdminCache(cacheKey, 2000);
+      if (cached) {
+        return res.status(200).json(cached);
+      }
     }
 
     const { startDate, endDate } = parseDateRange(range, qStart, qEnd);

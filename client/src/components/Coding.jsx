@@ -1866,18 +1866,18 @@ export default function Coding() {
           localStorage.setItem(`mz_${uId}_visited_resources`, JSON.stringify(updated));
         }
       } catch {}
-      // Sync permanently to user's database account
-      const token = localStorage.getItem("token");
-      if (token) {
-        fetch(`${API_BASE}/api/coding/resources/visit`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ url: resItem.url, title: resItem.title }),
-        }).catch(() => {});
-      }
+    }
+    // Always sync permanently to user's database account
+    const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+    if (token) {
+      fetch(`${API_BASE}/api/coding/resources/visit`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ url: resItem.url, title: resItem.title }),
+      }).catch(() => {});
     }
     try {
       window.open(resItem.url, "_blank", "noopener,noreferrer");

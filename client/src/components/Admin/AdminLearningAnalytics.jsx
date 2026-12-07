@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { AdminCardGridSkeleton } from "./AdminSyncLoader.jsx";
 import { deduplicatedFetch, invalidateCachePattern } from "../../utils/apiClient";
+import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
 import {
   LuTrendingUp,
   LuBookOpen,
@@ -31,16 +32,18 @@ const AdminLearningAnalytics = () => {
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState("30d");
 
-  const fetchAnalytics = async (selectedRange = range, force = false) => {
+  const fetchAnalytics = async (selectedRange = range, force = false, isBackground = false) => {
     try {
-      setLoading(true);
+      if (!isBackground && !data) {
+        setLoading(true);
+      }
       if (force) {
         invalidateCachePattern("/api/admin/learning-analytics");
       }
-      const token = localStorage.getItem("token");
-      const res = await deduplicatedFetch(`${API_BASE}/api/admin/learning-analytics?range=${selectedRange}`, {
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+      const res = await deduplicatedFetch(`${API_BASE}/api/admin/learning-analytics?range=${selectedRange}${force ? "&fresh=1" : ""}`, {
         headers: { Authorization: `Bearer ${token}` },
-      }, { ttlMs: force ? 0 : 15000 });
+      }, { ttlMs: force ? 0 : 2000 });
       if (res.ok) {
         const json = await res.json();
         if (json.success) setData(json.data);
@@ -53,7 +56,36 @@ const AdminLearningAnalytics = () => {
   };
 
   useEffect(() => {
-    fetchAnalytics(range);
+    fetchAnalytics(range, true, Boolean(data));
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchAnalytics(range, true, true);
+      }
+    }, 15000);
+
+    const socket = getSharedSocket();
+    const handleLiveUpdate = () => {
+      fetchAnalytics(range, true, true);
+    };
+
+    socket.on("LEARNING_ANALYTICS_UPDATED", handleLiveUpdate);
+    socket.on("NEW_SUBMISSION", handleLiveUpdate);
+    socket.on("ASSESSMENT_MARKS_UPDATED", handleLiveUpdate);
+    socket.on("ADMIN_USERS_UPDATED", handleLiveUpdate);
+    socket.on("live_session_update", handleLiveUpdate);
+    socket.on("live_session_ended", handleLiveUpdate);
+
+    return () => {
+      clearInterval(interval);
+      socket.off("LEARNING_ANALYTICS_UPDATED", handleLiveUpdate);
+      socket.off("NEW_SUBMISSION", handleLiveUpdate);
+      socket.off("ASSESSMENT_MARKS_UPDATED", handleLiveUpdate);
+      socket.off("ADMIN_USERS_UPDATED", handleLiveUpdate);
+      socket.off("live_session_update", handleLiveUpdate);
+      socket.off("live_session_ended", handleLiveUpdate);
+      releaseSharedSocket(socket);
+    };
   }, [range]);
 
   return (
