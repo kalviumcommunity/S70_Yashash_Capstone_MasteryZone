@@ -2758,7 +2758,11 @@ const Home = () => {
                       return true;
                     })
                     .map((rep, idx) => {
-                      const isPass = rep.passed !== undefined ? Boolean(rep.passed) : rep.score >= 80;
+                      const repSt = String(rep.status || rep.finalVerdict || "").toUpperCase().trim();
+                      const isTerm = Boolean(rep.terminated) || repSt === "TERMINATED";
+                      const isExpFail = repSt === "FAILED" || repSt === "WRONG_ANSWER" || repSt === "NOT_QUALIFIED";
+                      const isExpPass = repSt === "PASSED" || repSt === "ACCEPTED" || repSt === "QUALIFIED";
+                      const isPass = isTerm || isExpFail ? false : isExpPass ? true : (rep.passed !== undefined ? Boolean(rep.passed) : rep.score >= 80);
                       const subj = (rep.subjectKey || "coding").toLowerCase();
                       const isMcq = rep.type === "mcq_exam" || String(rep.sessionId || "").startsWith("attempt_");
                       const isProject = rep.type === "project_assessment" || String(rep.sessionId || "").startsWith("proj_sub_");
@@ -2800,12 +2804,16 @@ const Home = () => {
                               </span>
                               <span className={`mz-rep-status-badge ${isPass ? "passed" : "failed"}`}>
                                 {isPass ? <LuCircleCheck size={12} /> : null}
-                                {isProject
+                                {isTerm
+                                  ? "Terminated"
+                                  : isProject
                                   ? isPass
                                     ? "PROJECT COMPLETED"
                                     : "Needs Improvement"
                                   : isPass
                                   ? "Passed"
+                                  : isExpFail
+                                  ? "Failed"
                                   : "Evaluated"}
                               </span>
                             </div>

@@ -5698,7 +5698,7 @@ router.get("/proctored-session/:sessionId/report", optionalAuthenticateToken, as
           ? challengeSub.testResults.length
           : (testCasesList.length > 0 ? testCasesList.length : (challengeSub.totalTests || 0));
         const passedTests = challengeSub.passedTests !== undefined ? challengeSub.passedTests : 0;
-        const score = (challengeSub.score != null && challengeSub.score > 0)
+        const score = (challengeSub.score != null)
           ? challengeSub.score
           : (totalTests > 0 && passedTests > 0
               ? Math.round((passedTests / totalTests) * 100)

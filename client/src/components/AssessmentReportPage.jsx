@@ -809,9 +809,29 @@ function formatLocalReport(matched, uObj, rawId) {
           )
         );
 
+      const reportStatusUpper = String(
+        report?.status || report?.finalVerdict || report?.evaluationVerdict || ""
+      ).toUpperCase().trim();
+      const reportExplicitFailed =
+        reportStatusUpper === "FAILED" ||
+        reportStatusUpper === "WRONG_ANSWER" ||
+        reportStatusUpper === "NOT_QUALIFIED" ||
+        reportStatusUpper === "FAIL" ||
+        reportStatusUpper === "REJECTED" ||
+        reportStatusUpper === "TERMINATED";
+      const reportExplicitPassed =
+        reportStatusUpper === "PASSED" ||
+        reportStatusUpper === "ACCEPTED" ||
+        reportStatusUpper === "QUALIFIED" ||
+        reportStatusUpper === "PASS";
+
       let status = "failed";
       if (codeEmpty && passedTests === 0) {
         status = "unanswered";
+      } else if (reportExplicitFailed && (rawQuestions.length === 1 || report?.adminModifiedAt)) {
+        status = "failed";
+      } else if (reportExplicitPassed && (rawQuestions.length === 1 || report?.adminModifiedAt)) {
+        status = "passed";
       } else if (passedTests === totalTests && totalTests > 0) {
         status = "passed";
       } else if (passedTests > 0 && passedTests < totalTests) {
@@ -834,6 +854,8 @@ function formatLocalReport(matched, uObj, rawId) {
           ? "Not Executed"
           : hasCompileErr
           ? "Compilation Failed"
+          : status === "failed" && reportExplicitFailed
+          ? "Marked Failed"
           : passedTests === totalTests
           ? "All Test Cases Passed"
           : passedTests > 0
@@ -1018,11 +1040,35 @@ function formatLocalReport(matched, uObj, rawId) {
         ? "C"
         : "F"));
 
-  const isPass = isTerminatedReport
-    ? false
-    : (scorecard.passed !== undefined ? scorecard.passed : overallPercentage >= 80);
+  const rawStatusUpper = String(
+    report?.status || report?.finalVerdict || report?.evaluationVerdict || ""
+  ).toUpperCase().trim();
+  const isExplicitFailed =
+    rawStatusUpper === "FAILED" ||
+    rawStatusUpper === "WRONG_ANSWER" ||
+    rawStatusUpper === "NOT_QUALIFIED" ||
+    rawStatusUpper === "FAIL" ||
+    rawStatusUpper === "REJECTED";
+  const isExplicitPassed =
+    rawStatusUpper === "PASSED" ||
+    rawStatusUpper === "ACCEPTED" ||
+    rawStatusUpper === "QUALIFIED" ||
+    rawStatusUpper === "PASS";
+  const isExplicitPartial =
+    rawStatusUpper === "PARTIAL" ||
+    rawStatusUpper === "PARTIALLY_PASSED";
+
+  const isPass =
+    isTerminatedReport || isExplicitFailed
+      ? false
+      : isExplicitPassed
+      ? true
+      : (scorecard.passed !== undefined ? scorecard.passed : overallPercentage >= 80);
   const isPartiallyPassed =
-    !isTerminatedReport && !isPass && (overallPercentage > 0 || totalPassedTests > 0 || navigatorCounts.partial > 0);
+    !isTerminatedReport &&
+    !isPass &&
+    !isExplicitFailed &&
+    (isExplicitPartial || overallPercentage > 0 || totalPassedTests > 0 || navigatorCounts.partial > 0);
 
   const ringRadius = 72;
   const ringCircumference = 2 * Math.PI * ringRadius;
