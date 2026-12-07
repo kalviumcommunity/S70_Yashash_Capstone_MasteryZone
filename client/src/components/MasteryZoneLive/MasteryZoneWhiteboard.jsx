@@ -10,11 +10,13 @@ import {
   LuRotateCcw,
 } from "react-icons/lu";
 
-const CANVAS_W = 1200;
-const CANVAS_H = 800;
+function toPx(val, dim, isNorm) {
+  return isNorm ? val * dim : val;
+}
 
-function drawStroke(ctx, st) {
+function drawStroke(ctx, st, width, height) {
   if (!st) return;
+  const isNorm = Boolean(st.norm);
   ctx.save();
   ctx.beginPath();
   ctx.strokeStyle = st.color || "#2563eb";
@@ -26,28 +28,38 @@ function drawStroke(ctx, st) {
     const pts = st.points;
     if (pts.length === 1) {
       ctx.fillStyle = st.color || "#2563eb";
-      ctx.arc(pts[0].x, pts[0].y, (st.width || 3) / 2, 0, Math.PI * 2);
+      ctx.arc(toPx(pts[0].x, width, isNorm), toPx(pts[0].y, height, isNorm), (st.width || 3) / 2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       return;
     }
-    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.moveTo(toPx(pts[0].x, width, isNorm), toPx(pts[0].y, height, isNorm));
     for (let i = 1; i < pts.length - 1; i++) {
-      const midX = (pts[i].x + pts[i + 1].x) / 2;
-      const midY = (pts[i].y + pts[i + 1].y) / 2;
-      ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+      const x1 = toPx(pts[i].x, width, isNorm);
+      const y1 = toPx(pts[i].y, height, isNorm);
+      const x2 = toPx(pts[i + 1].x, width, isNorm);
+      const y2 = toPx(pts[i + 1].y, height, isNorm);
+      ctx.quadraticCurveTo(x1, y1, (x1 + x2) / 2, (y1 + y2) / 2);
     }
     const last = pts[pts.length - 1];
-    ctx.lineTo(last.x, last.y);
+    ctx.lineTo(toPx(last.x, width, isNorm), toPx(last.y, height, isNorm));
     ctx.stroke();
   } else if (st.type === "line") {
-    ctx.moveTo(st.x1, st.y1);
-    ctx.lineTo(st.x2, st.y2);
+    ctx.moveTo(toPx(st.x1, width, isNorm), toPx(st.y1, height, isNorm));
+    ctx.lineTo(toPx(st.x2, width, isNorm), toPx(st.y2, height, isNorm));
     ctx.stroke();
   } else if (st.type === "rect") {
-    ctx.strokeRect(st.x, st.y, st.w, st.h);
+    ctx.strokeRect(
+      toPx(st.x, width, isNorm),
+      toPx(st.y, height, isNorm),
+      toPx(st.w, width, isNorm),
+      toPx(st.h, height, isNorm)
+    );
   } else if (st.type === "circle") {
-    ctx.arc(st.cx, st.cy, Math.max(1, st.r || 1), 0, 2 * Math.PI);
+    const cx = toPx(st.cx, width, isNorm);
+    const cy = toPx(st.cy, height, isNorm);
+    const r = isNorm ? st.r * Math.min(width, height) : st.r;
+    ctx.arc(cx, cy, Math.max(1, r || 1), 0, 2 * Math.PI);
     ctx.stroke();
   }
   ctx.restore();
@@ -58,10 +70,11 @@ export default function MasteryZoneWhiteboard({
   socket,
   whiteboardData = "[]",
 }) {
+  const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const [tool, setTool] = useState("pencil"); // "pencil" | "eraser" | "line" | "rect" | "circle"
   const [color, setColor] = useState("#2563eb");
-  const [lineWidth, setLineWidth] = useState(4);
+  const [lineWidth, setLineWidth] = useState(3);
   const [strokes, setStrokes] = useState([]);
 
   const strokesRef = useRef([]);
@@ -69,24 +82,60 @@ export default function MasteryZoneWhiteboard({
   const activeStrokeRef = useRef(null);
   const startPosRef = useRef({ x: 0, y: 0 });
   const rafRef = useRef(null);
+  const sizeRef = useRef({ width: 320, height: 480 });
 
   const redrawAll = useCallback((strokeList, previewStroke = null) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const { width, height } = sizeRef.current;
     const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    // Subtle crisp white background so exported PNGs & eraser look clean
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, width, height);
 
     for (let i = 0; i < strokeList.length; i++) {
-      drawStroke(ctx, strokeList[i]);
+      drawStroke(ctx, strokeList[i], width, height);
     }
     if (previewStroke) {
-      drawStroke(ctx, previewStroke);
+      drawStroke(ctx, previewStroke, width, height);
     }
+    ctx.restore();
   }, []);
+
+  // Dynamically match canvas dimensions to container so aspect ratio & cursor accuracy are exact
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const syncCanvasSize = () => {
+      const rect = container.getBoundingClientRect();
+      const w = Math.max(200, Math.round(rect.width));
+      const h = Math.max(240, Math.round(rect.height));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      if (sizeRef.current.width !== w || sizeRef.current.height !== h || canvas.width !== Math.round(w * dpr)) {
+        sizeRef.current = { width: w, height: h };
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        redrawAll(strokesRef.current, activeStrokeRef.current);
+      }
+    };
+
+    syncCanvasSize();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncCanvasSize) : null;
+    if (ro) ro.observe(container);
+    window.addEventListener("resize", syncCanvasSize);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", syncCanvasSize);
+    };
+  }, [redrawAll]);
 
   // Load existing strokes on mount or update
   useEffect(() => {
@@ -129,15 +178,13 @@ export default function MasteryZoneWhiteboard({
     };
   }, [socket, redrawAll]);
 
-  const getCanvasPoint = (e) => {
+  const getNormPoint = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / Math.max(1, rect.width);
-    const scaleY = canvas.height / Math.max(1, rect.height);
     return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
+      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width))),
+      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height))),
     };
   };
 
@@ -156,15 +203,16 @@ export default function MasteryZoneWhiteboard({
       canvas.setPointerCapture(e.pointerId);
     } catch {}
 
-    const pt = getCanvasPoint(e);
+    const pt = getNormPoint(e);
     isDrawingRef.current = true;
     startPosRef.current = pt;
 
     if (tool === "pencil" || tool === "eraser") {
       const stroke = {
         type: "free",
+        norm: true,
         color: tool === "eraser" ? "#ffffff" : color,
-        width: tool === "eraser" ? Math.max(22, lineWidth * 4) : lineWidth,
+        width: tool === "eraser" ? Math.max(18, lineWidth * 4) : lineWidth,
         points: [pt],
       };
       activeStrokeRef.current = stroke;
@@ -172,6 +220,7 @@ export default function MasteryZoneWhiteboard({
     } else if (tool === "line") {
       activeStrokeRef.current = {
         type: "line",
+        norm: true,
         color,
         width: lineWidth,
         x1: pt.x,
@@ -182,6 +231,7 @@ export default function MasteryZoneWhiteboard({
     } else if (tool === "rect") {
       activeStrokeRef.current = {
         type: "rect",
+        norm: true,
         color,
         width: lineWidth,
         x: pt.x,
@@ -192,26 +242,27 @@ export default function MasteryZoneWhiteboard({
     } else if (tool === "circle") {
       activeStrokeRef.current = {
         type: "circle",
+        norm: true,
         color,
         width: lineWidth,
         cx: pt.x,
         cy: pt.y,
-        r: 1,
+        r: 0.005,
       };
     }
   };
 
   const handlePointerMove = (e) => {
     if (!isDrawingRef.current || !activeStrokeRef.current) return;
-    const pt = getCanvasPoint(e);
+    const pt = getNormPoint(e);
     const active = activeStrokeRef.current;
 
     if (tool === "pencil" || tool === "eraser") {
       const pts = active.points;
       const last = pts[pts.length - 1];
-      const dx = pt.x - last.x;
-      const dy = pt.y - last.y;
-      if (dx * dx + dy * dy < 2.25) return; // Smooth micro-jitter filter
+      const dx = (pt.x - last.x) * sizeRef.current.width;
+      const dy = (pt.y - last.y) * sizeRef.current.height;
+      if (dx * dx + dy * dy < 2.25) return;
       pts.push(pt);
       scheduleRedraw(active);
     } else if (tool === "line") {
@@ -225,11 +276,12 @@ export default function MasteryZoneWhiteboard({
       active.h = Math.abs(pt.y - startPosRef.current.y);
       scheduleRedraw(active);
     } else if (tool === "circle") {
-      const dx = pt.x - startPosRef.current.x;
-      const dy = pt.y - startPosRef.current.y;
+      const dx = (pt.x - startPosRef.current.x) * sizeRef.current.width;
+      const dy = (pt.y - startPosRef.current.y) * sizeRef.current.height;
+      const radiusPx = Math.sqrt(dx * dx + dy * dy);
       active.cx = startPosRef.current.x;
       active.cy = startPosRef.current.y;
-      active.r = Math.sqrt(dx * dx + dy * dy);
+      active.r = radiusPx / Math.max(1, Math.min(sizeRef.current.width, sizeRef.current.height));
       scheduleRedraw(active);
     }
   };
@@ -301,7 +353,7 @@ export default function MasteryZoneWhiteboard({
   return (
     <div className="mz-whiteboard-root">
       {/* Whiteboard Toolbar */}
-      <div className="mz-wb-toolbar" style={{ flexWrap: "wrap", gap: 6 }}>
+      <div className="mz-wb-toolbar">
         <div className="mz-wb-tool-group">
           <button
             type="button"
@@ -309,7 +361,7 @@ export default function MasteryZoneWhiteboard({
             onClick={() => setTool("pencil")}
             title="Pen / Pencil"
           >
-            <LuPencil size={15} />
+            <LuPencil size={14} />
           </button>
           <button
             type="button"
@@ -317,7 +369,7 @@ export default function MasteryZoneWhiteboard({
             onClick={() => setTool("eraser")}
             title="Eraser"
           >
-            <LuEraser size={15} />
+            <LuEraser size={14} />
           </button>
           <button
             type="button"
@@ -325,7 +377,7 @@ export default function MasteryZoneWhiteboard({
             onClick={() => setTool("line")}
             title="Line"
           >
-            <LuMinus size={15} />
+            <LuMinus size={14} />
           </button>
           <button
             type="button"
@@ -333,7 +385,7 @@ export default function MasteryZoneWhiteboard({
             onClick={() => setTool("rect")}
             title="Rectangle"
           >
-            <LuSquare size={15} />
+            <LuSquare size={14} />
           </button>
           <button
             type="button"
@@ -341,11 +393,9 @@ export default function MasteryZoneWhiteboard({
             onClick={() => setTool("circle")}
             title="Circle"
           >
-            <LuCircle size={15} />
+            <LuCircle size={14} />
           </button>
-        </div>
 
-        <div className="mz-wb-tool-group">
           {[2, 4, 8].map((sz) => (
             <button
               key={sz}
@@ -353,53 +403,58 @@ export default function MasteryZoneWhiteboard({
               className={`mz-wb-btn ${lineWidth === sz ? "active" : ""}`}
               onClick={() => setLineWidth(sz)}
               title={`Stroke size ${sz}px`}
-              style={{ fontSize: 11, fontWeight: 700, padding: "4px 7px" }}
+              style={{ fontSize: 10.5, fontWeight: 700, width: 26, height: 28 }}
             >
               {sz === 2 ? "S" : sz === 4 ? "M" : "L"}
             </button>
           ))}
         </div>
 
-        <div className="mz-wb-tool-group">
-          {["#2563eb", "#10b981", "#ef4444", "#8b5cf6", "#f59e0b", "#0f172a"].map((c) => (
-            <button
-              key={c}
-              type="button"
-              className={`mz-wb-color-swatch ${color === c ? "active" : ""}`}
-              style={{ background: c }}
-              onClick={() => {
-                setColor(c);
-                if (tool === "eraser") setTool("pencil");
-              }}
-            />
-          ))}
-        </div>
+        <div className="mz-wb-tool-group" style={{ width: "100%", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {["#2563eb", "#10b981", "#ef4444", "#8b5cf6", "#f59e0b", "#0f172a"].map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`Color ${c}`}
+                className={`mz-wb-color-swatch ${color === c ? "active" : ""}`}
+                style={{ background: c }}
+                onClick={() => {
+                  setColor(c);
+                  if (tool === "eraser") setTool("pencil");
+                }}
+              />
+            ))}
+          </div>
 
-        <div className="mz-wb-tool-group">
-          <button
-            type="button"
-            className="mz-wb-btn"
-            onClick={handleUndo}
-            disabled={strokes.length === 0}
-            title="Undo Last Stroke"
-          >
-            <LuRotateCcw size={15} />
-          </button>
-          <button type="button" className="mz-wb-btn danger" onClick={handleClear} title="Clear Board">
-            <LuTrash2 size={15} />
-          </button>
-          <button type="button" className="mz-wb-btn" onClick={handleDownload} title="Export Board">
-            <LuDownload size={15} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <button
+              type="button"
+              className="mz-wb-btn"
+              onClick={handleUndo}
+              disabled={strokes.length === 0}
+              title="Undo Last Stroke"
+            >
+              <LuRotateCcw size={14} />
+            </button>
+            <button type="button" className="mz-wb-btn danger" onClick={handleClear} title="Clear Board">
+              <LuTrash2 size={14} />
+            </button>
+            <button type="button" className="mz-wb-btn" onClick={handleDownload} title="Export Board">
+              <LuDownload size={14} />
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Canvas */}
-      <div className="mz-wb-canvas-container" style={{ background: "#ffffff" }}>
+      <div
+        ref={containerRef}
+        className="mz-wb-canvas-container"
+        style={{ background: "#ffffff", minHeight: 260 }}
+      >
         <canvas
           ref={canvasRef}
-          width={CANVAS_W}
-          height={CANVAS_H}
           className="mz-wb-canvas"
           style={{
             width: "100%",
