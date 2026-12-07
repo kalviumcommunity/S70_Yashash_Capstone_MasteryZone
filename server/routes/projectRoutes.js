@@ -1451,6 +1451,14 @@ router.post("/:projectId/submit", authenticateToken, async (req, res) => {
     ws.lastUpdatedAt = now;
     await ws.save();
 
+    // Immediately invalidate admin dashboard/reports cache so new project reports appear without delay
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") {
+        adminRouter.clearAdminCache();
+      }
+    } catch {}
+
     // If PASSED for the first time, record in Homepage -> Progress & CodingProgress
     if (evaluation.passed && !wasAlreadyPassed) {
       try {

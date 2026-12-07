@@ -5172,7 +5172,9 @@ router.get("/reports", async (req, res) => {
         const marks = ps.marksObtained != null ? ps.marksObtained : 0;
         const total = ps.totalMarks || 100;
         const pct = ps.percentage != null ? ps.percentage : Math.round((marks / total) * 100);
-        const isPassed = Boolean(ps.passed || marks >= (ps.passingMarks || 80));
+        const isExplicitFailed = String(ps.status || "").toUpperCase() === "FAILED";
+        const isExplicitPassed = String(ps.status || "").toUpperCase() === "PASSED";
+        const isPassed = isExplicitFailed ? false : Boolean(ps.passed || isExplicitPassed || marks >= (ps.passingMarks || 80));
         const recipient = ps.candidateDetails?.fullName || uObj?.fullName || uObj?.username || "Candidate";
         const email = ps.candidateDetails?.email || uObj?.email || "";
         return {
@@ -5190,7 +5192,7 @@ router.get("/reports", async (req, res) => {
           grade: ps.grade || (isPassed ? "Passed" : "Needs Improvement"),
           verificationCode: String(ps.sessionId || ps._id).slice(-8).toUpperCase(),
           date: ps.submittedAt || ps.createdAt,
-          status: isPassed ? "PASSED" : "NEEDS_IMPROVEMENT",
+          status: isExplicitFailed ? "FAILED" : (isPassed ? "PASSED" : "NEEDS_IMPROVEMENT"),
           reportUrl: `/assessment-report/${ps.sessionId}`,
         };
       });
@@ -6738,4 +6740,5 @@ router.delete("/admins/:id", async (req, res) => {
   }
 });
 
+router.clearAdminCache = clearAdminCache;
 module.exports = router;

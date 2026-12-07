@@ -199,22 +199,27 @@ router.get("/reports", authenticateToken, async (req, res) => {
     try {
       const ProjectSubmission = require("../models/ProjectSubmission");
       const projectSubs = await ProjectSubmission.find({
-        $or: [{ userId }, { userId: String(userId) }],
+        $or: [{ userId }, ...(userObjId ? [{ userId: userObjId }] : [])],
       })
-        .select("sessionId projectId projectTitle difficulty projectCategory language candidateDetails submittedAt createdAt marksObtained percentage grade passed badgeAwarded attemptNumber durationSeconds testResults.passed testResults.name testResults.title")
+        .select("sessionId projectId projectTitle difficulty projectCategory starterLanguage candidateDetails submittedAt createdAt marksObtained totalMarks percentage grade passed status badgeAwarded attemptNumber durationSeconds passedTests totalTests adminNote testResults.passed testResults.name testResults.title")
         .sort({ submittedAt: -1, createdAt: -1 })
         .limit(100)
         .lean();
 
       formattedProjects = projectSubs.map((ps) => {
-        const passedTestsCount = (ps.testResults || []).filter((t) => t.passed).length;
-        const totalTestsCount = (ps.testResults || []).length || 6;
+        const totalTestsCount = ps.totalTests || (ps.testResults || []).length || 6;
+        const passedTestsCount =
+          ps.passedTests != null
+            ? ps.passedTests
+            : (ps.testResults || []).filter((t) => t.passed).length;
+        const isExplicitFailed = String(ps.status || "").toUpperCase() === "FAILED";
+        const isPassed = isExplicitFailed ? false : Boolean(ps.passed);
         return {
           id: ps.sessionId,
           sessionId: ps.sessionId,
           projectId: ps.projectId,
           subjectKey: "coding",
-          trackId: ps.language || "javascript",
+          trackId: ps.starterLanguage || "javascript",
           moduleIndex: 0,
           assessmentTitle: `${ps.projectTitle} — Project Evaluation`,
           questionTitle: ps.projectTitle,
@@ -228,15 +233,17 @@ router.get("/reports", authenticateToken, async (req, res) => {
           marksObtained: ps.marksObtained || 0,
           totalMarks: ps.totalMarks || 100,
           percentage: ps.percentage || 0,
-          grade: ps.grade || (ps.passed ? "A" : "F"),
+          grade: ps.grade || (isPassed ? "A" : "F"),
           accuracy: totalTestsCount > 0 ? Math.round((passedTestsCount / totalTestsCount) * 100) : ps.percentage || 0,
           passedTests: passedTestsCount,
           totalTests: totalTestsCount,
           durationSeconds: ps.durationSeconds || 0,
-          language: ps.language || "javascript",
-          passed: Boolean(ps.passed),
+          language: ps.starterLanguage || "javascript",
+          passed: isPassed,
+          status: ps.status || (isPassed ? "PASSED" : "NEEDS_IMPROVEMENT"),
           badgeAwarded: Boolean(ps.badgeAwarded),
           attemptNumber: ps.attemptNumber || 1,
+          adminNote: ps.adminNote || "",
           violationsCount: 0,
           reportUrl: `/assessment-report/${ps.sessionId}`,
         };

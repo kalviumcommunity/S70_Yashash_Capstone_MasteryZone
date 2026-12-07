@@ -413,6 +413,10 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
             setStatusToast({ type: "success", text: "Workspace saved." });
           }
           if (onProjectStateUpdated) onProjectStateUpdated();
+      try {
+        window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: { sessionId: sub.sessionId, report: reportEntry } }));
+        window.dispatchEvent(new CustomEvent("mz_submission_updated", { detail: { sessionId: sub.sessionId, type: "project" } }));
+      } catch {}
         }
       } catch (err) {
         if (!silent) {
@@ -578,6 +582,10 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
       setLastSavedAt(Date.now());
       setSecondsSinceSave(1);
       if (onProjectStateUpdated) onProjectStateUpdated();
+      try {
+        window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: { sessionId: sub.sessionId, report: reportEntry } }));
+        window.dispatchEvent(new CustomEvent("mz_submission_updated", { detail: { sessionId: sub.sessionId, type: "project" } }));
+      } catch {}
     } catch (err) {
       setStatusToast({ type: "error", text: `Execution failed: ${err.message}` });
     } finally {
@@ -641,6 +649,10 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
       setLastSavedAt(Date.now());
       setSecondsSinceSave(1);
       if (onProjectStateUpdated) onProjectStateUpdated();
+      try {
+        window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: { sessionId: sub.sessionId, report: reportEntry } }));
+        window.dispatchEvent(new CustomEvent("mz_submission_updated", { detail: { sessionId: sub.sessionId, type: "project" } }));
+      } catch {}
     } catch (err) {
       setStatusToast({ type: "error", text: `Test execution error: ${err.message}` });
     } finally {
@@ -816,6 +828,7 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
       const reportEntry = {
         id: sub.sessionId,
         sessionId: sub.sessionId,
+        userId: currentUserId || undefined,
         projectId: projectSpec?.id,
         subjectKey: "coding",
         type: "project_assessment",
@@ -916,6 +929,10 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
       }
 
       if (onProjectStateUpdated) onProjectStateUpdated();
+      try {
+        window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: { sessionId: sub.sessionId, report: reportEntry } }));
+        window.dispatchEvent(new CustomEvent("mz_submission_updated", { detail: { sessionId: sub.sessionId, type: "project" } }));
+      } catch {}
 
       // Set report ready data to trigger "Your Report Is Ready!" screen
       const reportTarget = sub.reportUrl || `/assessment-report/${sub.sessionId}`;

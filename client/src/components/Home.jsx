@@ -905,6 +905,18 @@ const Home = () => {
     }
   }, []);
 
+  useEffect(() => {
+    const onReportsUpdated = () => {
+      fetchReports(false);
+    };
+    window.addEventListener("mz_reports_updated", onReportsUpdated);
+    window.addEventListener("mz_submission_updated", onReportsUpdated);
+    return () => {
+      window.removeEventListener("mz_reports_updated", onReportsUpdated);
+      window.removeEventListener("mz_submission_updated", onReportsUpdated);
+    };
+  }, []);
+
   const prevTabRef = useRef(activeNavTab);
   useEffect(() => {
     if (prevTabRef.current !== activeNavTab) {

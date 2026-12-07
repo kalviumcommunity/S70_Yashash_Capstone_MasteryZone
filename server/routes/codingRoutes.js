@@ -4079,7 +4079,8 @@ router.get(["/proctored-session/user-reports", "/reports", "/my-reports"], authe
     const mongoose = require("mongoose");
     const userObjId = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : null;
 
-    const [sessions, challengeSubs] = await Promise.all([
+    const ProjectSubmission = require("../models/ProjectSubmission");
+    const [sessions, challengeSubs, projectSubs] = await Promise.all([
       ProctoredCodingSession.find({
         $or: [{ userId }, ...(userObjId ? [{ userId: userObjId }] : [])],
         $and: [
@@ -4100,6 +4101,13 @@ router.get(["/proctored-session/user-reports", "/reports", "/my-reports"], authe
       })
         .select("challengeId challengeTitle language status score passedTests totalTests runtimeMs createdAt")
         .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      ProjectSubmission.find({
+        $or: [{ userId }, ...(userObjId ? [{ userId: userObjId }] : [])],
+      })
+        .select("sessionId projectId projectTitle difficulty projectCategory starterLanguage candidateDetails submittedAt createdAt marksObtained totalMarks percentage grade passed status badgeAwarded attemptNumber durationSeconds passedTests totalTests adminNote testResults.passed")
+        .sort({ submittedAt: -1, createdAt: -1 })
         .limit(100)
         .lean(),
     ]);
@@ -4176,9 +4184,57 @@ router.get(["/proctored-session/user-reports", "/reports", "/my-reports"], authe
       };
     });
 
+    const projectReports = (projectSubs || []).map((ps) => {
+      const totalTestsCount = ps.totalTests || (ps.testResults || []).length || 6;
+      const passedTestsCount =
+        ps.passedTests != null
+          ? ps.passedTests
+          : (ps.testResults || []).filter((t) => t.passed).length;
+      const totalMarks = ps.totalMarks || 100;
+      const marks = ps.marksObtained != null ? ps.marksObtained : 0;
+      const pct = ps.percentage != null ? ps.percentage : Math.round((marks / totalMarks) * 100);
+      const isExplicitFailed = String(ps.status || "").toUpperCase() === "FAILED";
+      const isPassed = isExplicitFailed ? false : Boolean(ps.passed);
+      return {
+        id: ps.sessionId,
+        sessionId: ps.sessionId,
+        projectId: ps.projectId,
+        subjectKey: "coding",
+        trackId: ps.starterLanguage || "javascript",
+        moduleIndex: 0,
+        assessmentTitle: `${ps.projectTitle} — Project Evaluation`,
+        questionTitle: ps.projectTitle,
+        difficulty: ps.difficulty || "Intermediate",
+        category: ps.projectCategory || "Project Assessment",
+        type: "project_assessment",
+        typeLabel: "Project Assessment",
+        candidateDetails: ps.candidateDetails || {},
+        submittedAt: ps.submittedAt || ps.createdAt,
+        score: marks,
+        marksObtained: marks,
+        totalMarks,
+        percentage: pct,
+        grade: ps.grade || (isPassed ? "A" : "F"),
+        accuracy: totalTestsCount > 0 ? Math.round((passedTestsCount / totalTestsCount) * 100) : pct,
+        passedTests: passedTestsCount,
+        totalTests: totalTestsCount,
+        durationSeconds: ps.durationSeconds || 0,
+        language: ps.starterLanguage || "javascript",
+        passed: isPassed,
+        status: ps.status || (isPassed ? "PASSED" : "NEEDS_IMPROVEMENT"),
+        badgeAwarded: Boolean(ps.badgeAwarded),
+        attemptNumber: ps.attemptNumber || 1,
+        adminNote: ps.adminNote || "",
+        violationsCount: 0,
+        reportUrl: `/assessment-report/${ps.sessionId}`,
+        totalQuestions: 1,
+        questionsAttempted: 1,
+      };
+    });
+
     // Deduplicate by sessionId / id
     const reportMap = new Map();
-    [...proctoredReports, ...challengeReports].forEach((rep) => {
+    [...proctoredReports, ...challengeReports, ...projectReports].forEach((rep) => {
       const key = String(rep.sessionId || rep.id || rep.attemptId);
       if (key && !reportMap.has(key)) {
         reportMap.set(key, rep);

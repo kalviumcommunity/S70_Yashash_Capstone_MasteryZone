@@ -335,6 +335,7 @@ const Progress = () => {
     window.addEventListener("mz_progress_updated", handleProgressUpdate);
     window.addEventListener("mz_marks_updated", handleProgressUpdate);
     window.addEventListener("mz_submission_updated", handleProgressUpdate);
+    window.addEventListener("mz_reports_updated", handleProgressUpdate);
     window.addEventListener("mz_cert_updated", handleProgressUpdate);
     window.addEventListener("mz_socket_reconnected", handleProgressUpdate);
 
@@ -342,6 +343,7 @@ const Progress = () => {
       window.removeEventListener("mz_progress_updated", handleProgressUpdate);
       window.removeEventListener("mz_marks_updated", handleProgressUpdate);
       window.removeEventListener("mz_submission_updated", handleProgressUpdate);
+      window.removeEventListener("mz_reports_updated", handleProgressUpdate);
       window.removeEventListener("mz_cert_updated", handleProgressUpdate);
       window.removeEventListener("mz_socket_reconnected", handleProgressUpdate);
     };
