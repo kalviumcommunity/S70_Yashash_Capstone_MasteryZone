@@ -987,7 +987,7 @@ export default function MasteryZoneLiveMeeting({
     return () => {
       socket.off("connect", doJoin);
     };
-  }, [socket, meetingId, hasJoined, participantName]);
+  }, [socket, meetingId, hasJoined]);
 
   // Ensure host pulls any waiting knock requests whenever socket connects or isHost resolves
   useEffect(() => {
@@ -1328,7 +1328,16 @@ export default function MasteryZoneLiveMeeting({
     socket.on("meeting_join_request", (reqInfo) => {
       if (!reqInfo?.socketId) return;
       setJoinRequests((prev) => {
-        if (prev.some((r) => r.socketId === reqInfo.socketId)) return prev;
+        const existingIdx = prev.findIndex(
+          (r) =>
+            r.socketId === reqInfo.socketId ||
+            (reqInfo.userId && r.userId && String(r.userId) === String(reqInfo.userId))
+        );
+        if (existingIdx >= 0) {
+          const next = [...prev];
+          next[existingIdx] = reqInfo;
+          return next;
+        }
         return [...prev, reqInfo];
       });
     });
@@ -1371,12 +1380,10 @@ export default function MasteryZoneLiveMeeting({
       }
       if (!hasAnnouncedConnectRef.current) {
         hasAnnouncedConnectRef.current = true;
-        toast.success(`Connected to room: ${meetingId}`);
       }
     });
 
-    socket.on("meeting_peer_joined", async ({ socketId, user }) => {
-      toast.info(`${user.fullName || "A peer"} joined the meeting`);
+    socket.on("meeting_peer_joined", async ({ socketId }) => {
       const pc = createPeerConnection(socketId);
       try {
         const offer = await pc.createOffer();

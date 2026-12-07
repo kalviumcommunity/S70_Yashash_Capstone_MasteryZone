@@ -422,7 +422,6 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
       } else {
         sessionStorage.removeItem(`mz_host_${actualMeetingId}`);
       }
-      toast.success(`Connecting to meeting room: ${actualMeetingId}`);
       setActiveMeetingId(actualMeetingId);
       if (window.location.pathname.startsWith("/live") || window.location.pathname.startsWith("/meeting")) {
         navigate(`/meeting/${actualMeetingId}${inviteToken ? `?inviteToken=${encodeURIComponent(inviteToken)}` : ""}`);

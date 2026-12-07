@@ -1583,7 +1583,19 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
         if (!pendingKnocksByMeeting.has(canonicalId)) {
           pendingKnocksByMeeting.set(canonicalId, new Map());
         }
-        pendingKnocksByMeeting.get(canonicalId).set(socket.id, knockPayload);
+        const pendingMap = pendingKnocksByMeeting.get(canonicalId);
+        let wasAlreadyPending = false;
+        if (targetUid) {
+          pendingMap.forEach((existingReq, oldSid) => {
+            if (existingReq?.userId && String(existingReq.userId) === String(targetUid)) {
+              if (oldSid !== socket.id) {
+                pendingMap.delete(oldSid);
+              }
+              wasAlreadyPending = true;
+            }
+          });
+        }
+        pendingMap.set(socket.id, knockPayload);
 
         socket.emit("meeting_waiting_approval", {
           meetingId: canonicalId,
@@ -1601,6 +1613,7 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
           avatarUrl: knockPayload.avatarUrl,
           requestedAt: knockPayload.requestedAt,
           meetingId: canonicalId,
+          isReconnect: wasAlreadyPending,
         };
 
         // Notify host socket(s) currently in the room
