@@ -1285,7 +1285,6 @@ export default function MasteryZoneLiveMeeting({
         if (prev.some((r) => r.socketId === reqInfo.socketId)) return prev;
         return [...prev, reqInfo];
       });
-      toast.info(`${reqInfo.fullName || "A user"} is requesting to join the meeting`);
     });
 
     socket.on("meeting_joined_success", (data) => {
@@ -1426,8 +1425,20 @@ export default function MasteryZoneLiveMeeting({
     });
 
     socket.on("meeting_chat_message_received", (msg) => {
-      setChatMessages((prev) => [...prev, msg]);
-      if (activePanelTabRef.current !== "chat") {
+      let isNewMessage = false;
+      setChatMessages((prev) => {
+        const existingIdx = prev.findIndex(
+          (m) => m.id === msg.id || (msg.clientMsgId && m.id === msg.clientMsgId)
+        );
+        if (existingIdx >= 0) {
+          const next = [...prev];
+          next[existingIdx] = msg;
+          return next;
+        }
+        isNewMessage = true;
+        return [...prev, msg];
+      });
+      if (isNewMessage && activePanelTabRef.current !== "chat") {
         setUnreadChatCount((prev) => prev + 1);
       }
       setTimeout(() => {
@@ -2266,6 +2277,7 @@ export default function MasteryZoneLiveMeeting({
         meetingId,
         text: chatInput.trim(),
         user: currentUser,
+        clientMsgId: newMsg.id,
       });
     }
 

@@ -1855,12 +1855,13 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
   });
 
   // Live Chat messages
-  socket.on("meeting_chat_message", async ({ meetingId, text, user }) => {
+  socket.on("meeting_chat_message", async ({ meetingId, text, user, clientMsgId }) => {
     const mid = socket.data.meetingId;
     if (!mid || !text || !isAuthorizedMeetingMember(socket, meetingId || mid)) return;
     const u = socket.data.meetingUser || {};
     const msgObj = {
       id: Date.now() + "-" + Math.random().toString(36).substr(2, 5),
+      ...(clientMsgId ? { clientMsgId } : {}),
       senderId: String(socket.data.userId || socket.id),
       senderName: u.fullName || u.username || user?.fullName || "Learner",
       senderAvatar: u.avatarUrl || user?.avatarUrl || "",
@@ -2018,7 +2019,11 @@ global.__mzPendingKnocksByMeeting = pendingKnocksByMeeting;
   // Collaborative Whiteboard
   socket.on("meeting_whiteboard_stroke", async ({ meetingId, stroke, clearAll, allStrokes }) => {
     if (!meetingId || !isAuthorizedMeetingMember(socket, meetingId)) return;
-    socket.to(`meeting_${meetingId}`).emit("meeting_whiteboard_updated", { stroke, clearAll });
+    socket.to(`meeting_${meetingId}`).emit("meeting_whiteboard_updated", {
+      stroke,
+      clearAll,
+      ...(Array.isArray(allStrokes) && !stroke ? { allStrokes } : {}),
+    });
     if (allStrokes !== undefined) {
       try {
         await Meeting.updateOne({ meetingId }, { $set: { whiteboardData: JSON.stringify(allStrokes) } });
