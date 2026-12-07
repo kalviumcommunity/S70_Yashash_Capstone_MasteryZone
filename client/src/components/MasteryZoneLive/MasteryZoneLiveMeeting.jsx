@@ -326,7 +326,12 @@ export default function MasteryZoneLiveMeeting({
 
   // Side Panel Tabs: "people" | "chat" | "details" | "whiteboard" | null (closed)
   const [activePanelTab, setActivePanelTab] = useState(null);
-  useEffect(() => { activePanelTabRef.current = activePanelTab; }, [activePanelTab]);
+  useEffect(() => {
+    activePanelTabRef.current = activePanelTab;
+    if (activePanelTab === "chat") {
+      setUnreadChatCount(0);
+    }
+  }, [activePanelTab]);
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
   const [unreadChatCount, setUnreadChatCount] = useState(0);
@@ -347,6 +352,7 @@ export default function MasteryZoneLiveMeeting({
   const screenStreamRef = useRef(null);
   const peerConnectionsRef = useRef(new Map()); // socketId => RTCPeerConnection
   const chatScrollRef = useRef(null);
+  const seenChatMsgIdsRef = useRef(new Set());
   const mediaRecorderRef = useRef(null);
   const recordedChunksRef = useRef([]);
   const recordingTimerRef = useRef(null);
@@ -552,6 +558,10 @@ export default function MasteryZoneLiveMeeting({
               hostName: data.meeting.hostName || prev.hostName,
             }));
             if (Array.isArray(data.meeting.messages) && data.meeting.messages.length > 0) {
+              data.meeting.messages.forEach((msg) => {
+                if (msg?.id) seenChatMsgIdsRef.current.add(msg.id);
+                if (msg?.clientMsgId) seenChatMsgIdsRef.current.add(msg.clientMsgId);
+              });
               setChatMessages(data.meeting.messages);
             }
             if (data.meeting.whiteboardData) {
@@ -1311,7 +1321,13 @@ export default function MasteryZoneLiveMeeting({
           hostName: m.hostName || prev.hostName || "Host",
           isHost: data.isHost !== undefined ? data.isHost : prev.isHost,
         }));
-        if (m.messages) setChatMessages(m.messages);
+        if (Array.isArray(m.messages)) {
+          m.messages.forEach((msg) => {
+            if (msg?.id) seenChatMsgIdsRef.current.add(msg.id);
+            if (msg?.clientMsgId) seenChatMsgIdsRef.current.add(msg.clientMsgId);
+          });
+          setChatMessages(m.messages);
+        }
         if (m.whiteboardData) setWhiteboardData(m.whiteboardData);
       }
       if (Array.isArray(data.participants)) {
@@ -1435,7 +1451,15 @@ export default function MasteryZoneLiveMeeting({
     });
 
     socket.on("meeting_chat_message_received", (msg) => {
-      let isNewMessage = false;
+      const msgId = msg?.id;
+      const clientMsgId = msg?.clientMsgId;
+      const alreadySeen =
+        (msgId && seenChatMsgIdsRef.current.has(msgId)) ||
+        (clientMsgId && seenChatMsgIdsRef.current.has(clientMsgId));
+
+      if (msgId) seenChatMsgIdsRef.current.add(msgId);
+      if (clientMsgId) seenChatMsgIdsRef.current.add(clientMsgId);
+
       setChatMessages((prev) => {
         const existingIdx = prev.findIndex(
           (m) => m.id === msg.id || (msg.clientMsgId && m.id === msg.clientMsgId)
@@ -1445,12 +1469,18 @@ export default function MasteryZoneLiveMeeting({
           next[existingIdx] = msg;
           return next;
         }
-        isNewMessage = true;
         return [...prev, msg];
       });
-      if (isNewMessage && activePanelTabRef.current !== "chat") {
+
+      const myUserId = currentUser?._id || currentUser?.id;
+      const isFromMe =
+        (myUserId && msg?.senderId && String(msg.senderId) === String(myUserId)) ||
+        (socket?.id && msg?.senderSocketId === socket.id);
+
+      if (!alreadySeen && !isFromMe && activePanelTabRef.current !== "chat") {
         setUnreadChatCount((prev) => prev + 1);
       }
+
       setTimeout(() => {
         if (chatScrollRef.current) {
           chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
@@ -4262,21 +4292,25 @@ export default function MasteryZoneLiveMeeting({
               <span
                 style={{
                   position: "absolute",
-                  top: -4,
-                  right: -4,
+                  top: -5,
+                  right: -5,
                   background: "#ef4444",
                   color: "#ffffff",
-                  borderRadius: "50%",
-                  width: 16,
-                  height: 16,
+                  borderRadius: 999,
+                  minWidth: 17,
+                  height: 17,
+                  padding: "0 4px",
                   fontSize: 10,
                   fontWeight: 700,
+                  lineHeight: 1,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
+                  border: "2px solid #0f172a",
+                  boxShadow: "0 0 0 2px rgba(239, 68, 68, 0.35)",
                 }}
               >
-                {unreadChatCount}
+                {unreadChatCount > 99 ? "99+" : unreadChatCount}
               </span>
             )}
           </button>
@@ -5006,7 +5040,10 @@ export default function MasteryZoneLiveMeeting({
 
                 <button
                   type="button"
-                  onClick={() => setActivePanelTab("chat")}
+                  onClick={() => {
+                    setActivePanelTab("chat");
+                    setUnreadChatCount(0);
+                  }}
                   style={{
                     border: "none",
                     background: activePanelTab === "chat" ? "#ffffff" : "transparent",
@@ -5019,10 +5056,31 @@ export default function MasteryZoneLiveMeeting({
                     display: "flex",
                     alignItems: "center",
                     gap: 4,
+                    position: "relative",
                   }}
                 >
                   <LuMessageSquare size={13} />
                   Chat
+                  {unreadChatCount > 0 && activePanelTab !== "chat" && (
+                    <span
+                      style={{
+                        background: "#ef4444",
+                        color: "#ffffff",
+                        borderRadius: 999,
+                        minWidth: 16,
+                        height: 16,
+                        padding: "0 4px",
+                        fontSize: 10,
+                        fontWeight: 700,
+                        lineHeight: 1,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                    </span>
+                  )}
                 </button>
 
                 <button
