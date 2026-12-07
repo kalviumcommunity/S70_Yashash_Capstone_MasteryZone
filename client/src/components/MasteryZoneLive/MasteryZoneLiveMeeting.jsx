@@ -2462,68 +2462,102 @@ export default function MasteryZoneLiveMeeting({
         data-testid="mastery-zone-prejoin-screen"
         style={{
           minHeight: "100vh",
-          background: "#0f172a",
-          color: "#f8fafc",
+          background:
+            "radial-gradient(circle at 12% 18%, rgba(37, 99, 235, 0.07), transparent 42%), radial-gradient(circle at 88% 82%, rgba(99, 102, 241, 0.07), transparent 42%), #f8fafc",
+          color: "#0f172a",
           display: "flex",
           flexDirection: "column",
-          fontFamily: "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
+          fontFamily: "'Plus Jakarta Sans', Inter, -apple-system, BlinkMacSystemFont, sans-serif",
         }}
       >
         <header
           style={{
-            height: 56,
-            borderBottom: "1px solid #1e293b",
+            height: 64,
+            borderBottom: "1px solid #e2e8f0",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "0 24px",
-            background: "#0f172a",
+            padding: "0 28px",
+            background: "rgba(255, 255, 255, 0.92)",
+            backdropFilter: "blur(10px)",
+            position: "sticky",
+            top: 0,
+            zIndex: 20,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <div
               style={{
-                width: 32,
-                height: 32,
-                borderRadius: 8,
-                background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                background: "linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 color: "#ffffff",
-                boxShadow: "0 2px 6px rgba(37,99,235,0.4)",
+                boxShadow: "0 4px 12px rgba(37, 99, 235, 0.25)",
               }}
             >
               <LuVideo size={18} />
             </div>
-            <strong style={{ fontSize: 16, color: "#ffffff", fontWeight: 700 }}>MasteryZone Meet</strong>
+            <div>
+              <strong style={{ fontSize: 16, color: "#0f172a", fontWeight: 800, letterSpacing: "-0.01em" }}>
+                MasteryZone Meet
+              </strong>
+              <span
+                style={{
+                  marginLeft: 8,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: "#4f46e5",
+                  background: "#eef2ff",
+                  padding: "2px 8px",
+                  borderRadius: 999,
+                }}
+              >
+                Live Studio
+              </span>
+            </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <span
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(inviteLink);
+                toast.success(`Meeting link copied! (${meetingId})`);
+              }}
+              title="Copy meeting invite link"
               style={{
-                background: "#1e293b",
-                border: "1px solid #334155",
-                color: "#93c5fd",
-                padding: "3px 10px",
-                borderRadius: 12,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                background: "#f1f5f9",
+                border: "1px solid #cbd5e1",
+                color: "#1e293b",
+                padding: "6px 12px",
+                borderRadius: 10,
                 fontSize: 12,
+                fontWeight: 700,
                 fontFamily: "monospace",
+                cursor: "pointer",
               }}
             >
-              {meetingId}
-            </span>
+              <LuCopy size={13} color="#2563eb" />
+              <span>{meetingId}</span>
+            </button>
             <button
               type="button"
               onClick={onLeaveMeeting}
               style={{
-                padding: "6px 12px",
-                borderRadius: 6,
-                background: "#1e293b",
-                border: "1px solid #334155",
-                color: "#94a3b8",
-                fontSize: 12.5,
-                fontWeight: 600,
+                padding: "7px 14px",
+                borderRadius: 10,
+                background: "#ffffff",
+                border: "1px solid #cbd5e1",
+                color: "#475569",
+                fontSize: 13,
+                fontWeight: 700,
                 cursor: "pointer",
               }}
             >
@@ -2538,36 +2572,94 @@ export default function MasteryZoneLiveMeeting({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            padding: "32px 16px",
+            padding: "32px 20px",
           }}
         >
           <div
             style={{
               width: "100%",
-              maxWidth: 960,
+              maxWidth: 1060,
+              background: "#ffffff",
+              borderRadius: 24,
+              border: "1px solid #e2e8f0",
+              boxShadow: "0 20px 50px rgba(15, 23, 42, 0.07)",
+              padding: "32px",
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
               gap: 36,
               alignItems: "center",
             }}
           >
-            {/* Camera Preview Tile */}
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
+            {/* Left Column: Interactive Camera & Mic Preview Stage */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div
                 style={{
                   width: "100%",
                   aspectRatio: "16 / 9",
-                  background: "#1e293b",
-                  borderRadius: 12,
+                  background: isVideoOff ? "linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%)" : "#0f172a",
+                  borderRadius: 18,
                   overflow: "hidden",
                   position: "relative",
-                  border: "1px solid #334155",
-                  boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
+                  border: "1px solid #cbd5e1",
+                  boxShadow: "0 12px 30px rgba(15, 23, 42, 0.1)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                 }}
               >
+                {/* Top Status Chips */}
+                <div
+                  style={{
+                    position: "absolute",
+                    top: 12,
+                    left: 12,
+                    zIndex: 4,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      background: isVideoOff ? "rgba(255,255,255,0.9)" : "rgba(15, 23, 42, 0.72)",
+                      color: isVideoOff ? "#475569" : "#f8fafc",
+                      backdropFilter: "blur(6px)",
+                      border: isVideoOff ? "1px solid #cbd5e1" : "1px solid rgba(255,255,255,0.15)",
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: "50%",
+                        background: isVideoOff ? "#94a3b8" : "#22c55e",
+                      }}
+                    />
+                    {isVideoOff ? "Camera Off" : "Camera Preview"}
+                  </span>
+                  {isBlurActive && !isVideoOff && (
+                    <span
+                      style={{
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        background: "rgba(37, 99, 235, 0.88)",
+                        color: "#ffffff",
+                      }}
+                    >
+                      ✨ Background Blur On
+                    </span>
+                  )}
+                </div>
+
                 {!isVideoOff && localStreamState ? (
                   <video
                     ref={(el) => {
@@ -2588,54 +2680,63 @@ export default function MasteryZoneLiveMeeting({
                     }}
                   />
                 ) : (
-                  <div
-                    style={{
-                      width: 80,
-                      height: 80,
-                      borderRadius: "50%",
-                      background: "linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)",
-                      color: "#ffffff",
-                      fontSize: 32,
-                      fontWeight: 800,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    {(participantName || "L").charAt(0).toUpperCase()}
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+                    <div
+                      style={{
+                        width: 84,
+                        height: 84,
+                        borderRadius: "50%",
+                        background: "linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)",
+                        color: "#ffffff",
+                        fontSize: 34,
+                        fontWeight: 800,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        boxShadow: "0 10px 24px rgba(37, 99, 235, 0.25)",
+                      }}
+                    >
+                      {(participantName || "L").charAt(0).toUpperCase()}
+                    </div>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: "#64748b" }}>
+                      Camera is turned off (hardware disabled)
+                    </span>
                   </div>
                 )}
 
+                {/* Interactive Media Dock */}
                 <div
                   style={{
                     position: "absolute",
-                    bottom: 12,
+                    bottom: 14,
                     left: "50%",
                     transform: "translateX(-50%)",
                     display: "flex",
                     gap: 12,
-                    background: "rgba(15, 23, 42, 0.8)",
-                    backdropFilter: "blur(8px)",
-                    padding: "6px 14px",
-                    borderRadius: 24,
-                    border: "1px solid rgba(255,255,255,0.1)",
+                    background: "rgba(255, 255, 255, 0.94)",
+                    backdropFilter: "blur(10px)",
+                    padding: "8px 16px",
+                    borderRadius: 999,
+                    border: "1px solid #e2e8f0",
+                    boxShadow: "0 8px 24px rgba(15, 23, 42, 0.16)",
                   }}
                 >
                   <button
                     type="button"
                     onClick={handleToggleMic}
-                    title={isMuted ? "Unmute microphone" : "Mute microphone"}
+                    title={isMuted ? "Turn on microphone" : "Turn off microphone"}
                     style={{
-                      width: 40,
-                      height: 40,
+                      width: 42,
+                      height: 42,
                       borderRadius: "50%",
-                      border: "none",
-                      background: isMuted ? "#ef4444" : "rgba(255,255,255,0.15)",
-                      color: "#ffffff",
+                      border: isMuted ? "none" : "1px solid #cbd5e1",
+                      background: isMuted ? "#ef4444" : "#f8fafc",
+                      color: isMuted ? "#ffffff" : "#0f172a",
                       cursor: "pointer",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
+                      transition: "all 0.15s ease",
                     }}
                   >
                     {isMuted ? <LuMicOff size={18} /> : <LuMic size={18} />}
@@ -2646,51 +2747,82 @@ export default function MasteryZoneLiveMeeting({
                     onClick={handleToggleVideo}
                     title={isVideoOff ? "Turn on camera" : "Turn off camera"}
                     style={{
-                      width: 40,
-                      height: 40,
+                      width: 42,
+                      height: 42,
                       borderRadius: "50%",
-                      border: "none",
-                      background: isVideoOff ? "#ef4444" : "rgba(255,255,255,0.15)",
-                      color: "#ffffff",
+                      border: isVideoOff ? "none" : "1px solid #cbd5e1",
+                      background: isVideoOff ? "#ef4444" : "#f8fafc",
+                      color: isVideoOff ? "#ffffff" : "#0f172a",
                       cursor: "pointer",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
+                      transition: "all 0.15s ease",
                     }}
                   >
                     {isVideoOff ? <LuVideoOff size={18} /> : <LuVideo size={18} />}
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleBackgroundBlur}
+                    title="Toggle Background Blur (keeps face sharp)"
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: "50%",
+                      border: isBlurActive ? "none" : "1px solid #cbd5e1",
+                      background: isBlurActive ? "#2563eb" : "#f8fafc",
+                      color: isBlurActive ? "#ffffff" : "#0f172a",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      transition: "all 0.15s ease",
+                    }}
+                  >
+                    <LuSparkles size={18} />
+                  </button>
                 </div>
               </div>
 
-              {/* Dynamic Mic Activity Level Indicator */}
+              {/* Dynamic Mic Activity Level Card */}
               <div
                 style={{
                   width: "100%",
                   display: "flex",
                   alignItems: "center",
-                  gap: 8,
-                  padding: "0 4px",
+                  gap: 12,
+                  padding: "10px 14px",
+                  borderRadius: 12,
+                  background: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  boxSizing: "border-box",
                 }}
               >
-                <span style={{ fontSize: 12, color: "#94a3b8" }}>
-                  {isMuted ? "Microphone muted" : "Microphone active"}
+                {isMuted ? (
+                  <LuMicOff size={15} color="#ef4444" />
+                ) : (
+                  <LuMic size={15} color="#16a34a" />
+                )}
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: isMuted ? "#64748b" : "#15803d", whiteSpace: "nowrap" }}>
+                  {isMuted ? "Microphone muted (off)" : "Microphone active"}
                 </span>
                 <div
                   style={{
                     flex: 1,
-                    height: 5,
-                    background: "#334155",
-                    borderRadius: 3,
+                    height: 6,
+                    background: "#e2e8f0",
+                    borderRadius: 999,
                     overflow: "hidden",
                   }}
                 >
                   <div
                     style={{
                       height: "100%",
-                      width: isMuted ? "0%" : `${Math.min(100, Math.max(localMicLevel * 3, 6))}%`,
-                      background: isMuted ? "#64748b" : "#22c55e",
-                      borderRadius: 3,
+                      width: isMuted ? "0%" : `${Math.min(100, Math.max(localMicLevel * 3, 8))}%`,
+                      background: isMuted ? "#94a3b8" : "linear-gradient(90deg, #22c55e, #16a34a)",
+                      borderRadius: 999,
                       transition: "width 0.1s ease",
                     }}
                   />
@@ -2698,20 +2830,63 @@ export default function MasteryZoneLiveMeeting({
               </div>
             </div>
 
-            {/* Joining Information & Hardware Selectors */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {/* Right Column: Session Details, Device Selectors & Join CTA */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
               <div>
-                <h1 style={{ margin: "0 0 6px", fontSize: 24, fontWeight: 800, color: "#ffffff" }}>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: 11,
+                    fontWeight: 800,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.05em",
+                    color: "#4f46e5",
+                    background: "#eef2ff",
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    marginBottom: 10,
+                  }}
+                >
+                  Ready to Join
+                </span>
+                <h1 style={{ margin: "0 0 8px", fontSize: 26, fontWeight: 800, color: "#0f172a", lineHeight: 1.2 }}>
                   {meetingData.title || "Mastery Zone Meeting"}
                 </h1>
-                <p style={{ margin: 0, fontSize: 13.5, color: "#94a3b8" }}>
-                  Session code: <strong style={{ color: "#93c5fd", fontFamily: "monospace" }}>{meetingId}</strong>
-                </p>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 13, color: "#64748b", fontWeight: 500 }}>
+                    Session code: <strong style={{ color: "#2563eb", fontFamily: "monospace" }}>{meetingId}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(inviteLink);
+                      toast.success("Meeting link copied!");
+                    }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      background: "#eff6ff",
+                      border: "1px solid #bfdbfe",
+                      color: "#1d4ed8",
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      padding: "3px 9px",
+                      borderRadius: 8,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <LuCopy size={11} />
+                    <span>Copy Link</span>
+                  </button>
+                </div>
               </div>
 
               {/* Display Name Input */}
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <label style={{ fontSize: 12, fontWeight: 700, color: "#cbd5e1" }}>
+                <label style={{ fontSize: 12.5, fontWeight: 700, color: "#334155" }}>
                   Your Display Name
                 </label>
                 <input
@@ -2721,12 +2896,13 @@ export default function MasteryZoneLiveMeeting({
                   placeholder="Enter your name"
                   maxLength={50}
                   style={{
-                    padding: "10px 14px",
-                    borderRadius: 8,
-                    background: "#1e293b",
-                    border: "1px solid #334155",
-                    color: "#f8fafc",
-                    fontSize: 14,
+                    padding: "11px 14px",
+                    borderRadius: 10,
+                    background: "#ffffff",
+                    border: "1.5px solid #cbd5e1",
+                    color: "#0f172a",
+                    fontSize: 14.5,
+                    fontWeight: 600,
                     outline: "none",
                   }}
                 />
@@ -2734,20 +2910,21 @@ export default function MasteryZoneLiveMeeting({
 
               {/* Hardware Device Selection */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                  <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
                     Camera
                   </label>
                   <select
                     value={selectedVideoDevice}
                     onChange={(e) => switchVideoInputDevice(e.target.value)}
                     style={{
-                      padding: "8px 10px",
-                      borderRadius: 6,
-                      background: "#1e293b",
-                      border: "1px solid #334155",
-                      color: "#f8fafc",
-                      fontSize: 12,
+                      padding: "9px 10px",
+                      borderRadius: 8,
+                      background: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      color: "#0f172a",
+                      fontSize: 12.5,
+                      fontWeight: 600,
                       cursor: "pointer",
                     }}
                   >
@@ -2760,20 +2937,21 @@ export default function MasteryZoneLiveMeeting({
                   </select>
                 </div>
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <label style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                  <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
                     Microphone
                   </label>
                   <select
                     value={selectedAudioDevice}
                     onChange={(e) => switchAudioInputDevice(e.target.value)}
                     style={{
-                      padding: "8px 10px",
-                      borderRadius: 6,
-                      background: "#1e293b",
-                      border: "1px solid #334155",
-                      color: "#f8fafc",
-                      fontSize: 12,
+                      padding: "9px 10px",
+                      borderRadius: 8,
+                      background: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      color: "#0f172a",
+                      fontSize: 12.5,
+                      fontWeight: 600,
                       cursor: "pointer",
                     }}
                   >
@@ -2788,38 +2966,38 @@ export default function MasteryZoneLiveMeeting({
               </div>
 
               {/* Action Buttons */}
-              <div style={{ display: "flex", gap: 12, marginTop: 8 }}>
+              <div style={{ display: "flex", gap: 12, marginTop: 4 }}>
                 <button
                   type="button"
                   disabled={isJoiningRoom || !participantName.trim()}
                   onClick={handleJoinNow}
                   style={{
                     flex: 1,
-                    padding: "12px 20px",
-                    borderRadius: 8,
-                    background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+                    padding: "13px 22px",
+                    borderRadius: 12,
+                    background: "linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)",
                     color: "#ffffff",
                     border: "none",
-                    fontWeight: 700,
+                    fontWeight: 800,
                     fontSize: 15,
                     cursor: isJoiningRoom || !participantName.trim() ? "not-allowed" : "pointer",
-                    boxShadow: "0 4px 12px rgba(37,99,235,0.3)",
+                    boxShadow: "0 8px 20px rgba(37, 99, 235, 0.28)",
                     opacity: isJoiningRoom || !participantName.trim() ? 0.6 : 1,
                   }}
                 >
-                  {isJoiningRoom ? "Connecting..." : "Join Now"}
+                  {isJoiningRoom ? "Connecting..." : "Join Meeting Now"}
                 </button>
 
                 <button
                   type="button"
                   onClick={onLeaveMeeting}
                   style={{
-                    padding: "12px 18px",
-                    borderRadius: 8,
-                    background: "#1e293b",
-                    color: "#cbd5e1",
-                    border: "1px solid #334155",
-                    fontWeight: 600,
+                    padding: "13px 20px",
+                    borderRadius: 12,
+                    background: "#ffffff",
+                    color: "#475569",
+                    border: "1px solid #cbd5e1",
+                    fontWeight: 700,
                     fontSize: 14,
                     cursor: "pointer",
                   }}
@@ -2828,8 +3006,22 @@ export default function MasteryZoneLiveMeeting({
                 </button>
               </div>
 
-              <div style={{ fontSize: 11.5, color: "#64748b", lineHeight: 1.4 }}>
-                🔒 Encrypted live WebRTC collaboration with verified participant session security.
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  fontSize: 12,
+                  color: "#64748b",
+                  lineHeight: 1.4,
+                }}
+              >
+                <LuShieldCheck size={16} color="#16a34a" style={{ flexShrink: 0 }} />
+                <span>Encrypted WebRTC audio & video • Host approval & hardware privacy controls active</span>
               </div>
             </div>
           </div>
@@ -2844,8 +3036,9 @@ export default function MasteryZoneLiveMeeting({
       <div
         className="mzl-meeting-view"
         style={{
-          background: "#0f172a",
-          color: "#f8fafc",
+          background:
+            "radial-gradient(circle at 20% 20%, rgba(37,99,235,0.06), transparent 45%), #f8fafc",
+          color: "#0f172a",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -2857,33 +3050,33 @@ export default function MasteryZoneLiveMeeting({
           style={{
             maxWidth: 460,
             width: "100%",
-            background: "#1e293b",
-            border: `1px solid ${isRejected ? "#ef4444" : "#334155"}`,
-            borderRadius: 16,
-            padding: "32px 28px",
+            background: "#ffffff",
+            border: `1px solid ${isRejected ? "#fecaca" : "#e2e8f0"}`,
+            borderRadius: 20,
+            padding: "36px 32px",
             textAlign: "center",
-            boxShadow: "0 20px 50px rgba(0,0,0,0.45)",
+            boxShadow: "0 20px 50px rgba(15, 23, 42, 0.08)",
           }}
         >
           <div
             style={{
-              width: 56,
-              height: 56,
+              width: 60,
+              height: 60,
               borderRadius: "50%",
-              margin: "0 auto 16px",
+              margin: "0 auto 18px",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: isRejected ? "rgba(239,68,68,0.15)" : "rgba(37,99,235,0.18)",
-              color: isRejected ? "#f87171" : "#60a5fa",
+              background: isRejected ? "#fef2f2" : "#eff6ff",
+              color: isRejected ? "#dc2626" : "#2563eb",
             }}
           >
-            {isRejected ? <LuCircleAlert size={28} /> : <LuClock size={28} />}
+            {isRejected ? <LuCircleAlert size={30} /> : <LuClock size={30} />}
           </div>
-          <h2 style={{ margin: "0 0 8px", fontSize: 20, fontWeight: 800, color: "#ffffff" }}>
+          <h2 style={{ margin: "0 0 8px", fontSize: 21, fontWeight: 800, color: "#0f172a" }}>
             {isRejected ? "Join Request Declined" : "Waiting for Host Approval"}
           </h2>
-          <p style={{ margin: "0 0 20px", fontSize: 14, color: "#94a3b8", lineHeight: 1.6 }}>
+          <p style={{ margin: "0 0 22px", fontSize: 14, color: "#64748b", lineHeight: 1.6 }}>
             {isRejected
               ? joinRejectionReason || "The host declined your request to join this meeting."
               : `Your request to join "${meetingData.title || meetingId}" has been sent to ${meetingData.hostName || "the host"}. You will enter automatically once confirmed.`}
@@ -2895,11 +3088,11 @@ export default function MasteryZoneLiveMeeting({
               onLeaveMeeting?.();
             }}
             style={{
-              padding: "10px 20px",
-              borderRadius: 8,
-              border: "1px solid #475569",
-              background: "#0f172a",
-              color: "#f8fafc",
+              padding: "11px 22px",
+              borderRadius: 10,
+              border: "1px solid #cbd5e1",
+              background: "#f8fafc",
+              color: "#334155",
               fontWeight: 700,
               fontSize: 13.5,
               cursor: "pointer",
