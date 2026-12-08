@@ -536,7 +536,52 @@ async function runBackendProctoringIntegrationTests() {
     assert.strictEqual(refinalize.data.finalVerdict, "FAILED");
     assert.strictEqual(refinalize.data.proctoringPassed, false);
 
-    console.log("✅ Part 2 passed: all backend incident-dedup, concurrency, auto-submit, and grading checks succeeded.");
+    // 8. Exited / abandoned attempt must never reopen automatically or accept events
+    const exitCertId = "python_cert";
+    const startExitRes = await requestJson(baseUrl, "POST", "/api/certifications/attempt/start", token, {
+      certId: exitCertId,
+      certTitle: "Python Certified Professional",
+      candidateName: "Test Candidate",
+      forceNewAttempt: true,
+    });
+    assert.strictEqual(startExitRes.status, 201);
+    const exitAttemptId = startExitRes.data.attemptId;
+    const exitSessionToken = startExitRes.data.sessionToken;
+    createdAttemptIds.push(exitAttemptId);
+
+    const abandonRes = await requestJson(
+      baseUrl,
+      "POST",
+      `/api/certifications/attempt/${exitAttemptId}/abandon`,
+      token,
+      { reason: "CANDIDATE_EXITED" }
+    );
+    assert.strictEqual(abandonRes.status, 200);
+    assert.strictEqual(abandonRes.data.status, "ABANDONED");
+
+    const checkAfterExit = await requestJson(
+      baseUrl,
+      "GET",
+      `/api/certifications/check/${exitCertId}`,
+      token
+    );
+    assert.strictEqual(checkAfterExit.status, 200);
+    assert.strictEqual(checkAfterExit.data.hasActiveAttempt, false, "Abandoned attempt must not report hasActiveAttempt");
+
+    const eventOnAbandoned = await requestJson(
+      baseUrl,
+      "POST",
+      `/api/certifications/attempt/${exitAttemptId}/proctoring-event`,
+      token,
+      { type: "TAB_SWITCH", incidentId: "inc_after_exit", sessionToken: exitSessionToken },
+      { "x-exam-session-token": exitSessionToken }
+    );
+    assert.ok(
+      eventOnAbandoned.status === 404 || eventOnAbandoned.status === 409 || eventOnAbandoned.data.alreadyFinalized,
+      "Abandoned attempt must reject proctoring events"
+    );
+
+    console.log("✅ Part 2 passed: all backend incident-dedup, concurrency, auto-submit, abandon, and grading checks succeeded.");
   } finally {
     await CertificationAttempt.deleteMany({ attemptId: { $in: createdAttemptIds } }).catch(() => {});
     await IssuedCertificate.deleteMany({ attemptId: { $in: createdAttemptIds } }).catch(() => {});

@@ -39,9 +39,13 @@ const certificationAttemptSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["IN_PROGRESS", "FINALIZING", "SUBMITTED", "PASSED", "FAILED", "EVALUATED"],
+      enum: ["IN_PROGRESS", "FINALIZING", "SUBMITTED", "PASSED", "FAILED", "EVALUATED", "ABANDONED", "EXPIRED"],
       default: "IN_PROGRESS",
       index: true,
+    },
+    abandonedAt: {
+      type: Date,
+      default: null,
     },
     autoSubmissionReason: {
       type: String,

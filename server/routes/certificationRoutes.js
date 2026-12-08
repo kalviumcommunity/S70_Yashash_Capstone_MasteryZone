@@ -721,6 +721,10 @@ router.get("/check/:certId", authenticateToken, async (req, res) => {
           secondsRemaining: Math.max(60, Math.floor((durationMinutes * 60) - (elapsedMinutes * 60))),
           pastAttemptsCount,
         });
+      } else {
+        activeAttempt.status = "EXPIRED";
+        activeAttempt.abandonedAt = new Date();
+        await activeAttempt.save();
       }
     }
 
@@ -729,6 +733,55 @@ router.get("/check/:certId", authenticateToken, async (req, res) => {
       hasActiveAttempt: false,
       attemptNumber: pastAttemptsCount + 1,
       pastAttemptsCount,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// -------------------------------------------------------------
+// 2b. POST /api/certifications/attempt/:attemptId/abandon
+// Authoritatively marks an IN_PROGRESS attempt as ABANDONED on candidate exit
+// -------------------------------------------------------------
+router.post(["/attempt/:attemptId/abandon", "/attempt/:attemptId/exit"], authenticateToken, async (req, res) => {
+  try {
+    const userId = await resolveSafeUserId(req.user);
+    const { attemptId } = req.params;
+    const reason = String(req.body?.reason || "CANDIDATE_EXITED").slice(0, 120);
+
+    const updated = await CertificationAttempt.findOneAndUpdate(
+      {
+        attemptId,
+        userId,
+        status: "IN_PROGRESS",
+      },
+      {
+        $set: {
+          status: "ABANDONED",
+          abandonedAt: new Date(),
+          autoSubmissionReason: reason,
+        },
+      },
+      { new: true }
+    );
+
+    if (updated) {
+      return res.json({
+        success: true,
+        attemptId: updated.attemptId,
+        status: updated.status,
+      });
+    }
+
+    const existing = await CertificationAttempt.findOne({ attemptId, userId }).select("attemptId status");
+    if (!existing) {
+      return res.status(404).json({ error: "Attempt not found" });
+    }
+    return res.json({
+      success: true,
+      attemptId: existing.attemptId,
+      status: existing.status,
+      alreadyFinalized: true,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1777,6 +1830,14 @@ router.post("/attempt/:attemptId/proctoring-event", authenticateToken, async (re
 
     if (!existing) {
       return res.status(404).json({ error: "Active attempt not found" });
+    }
+
+    if (existing.status === "ABANDONED" || existing.status === "EXPIRED") {
+      return res.status(409).json({
+        error: "Attempt has already been exited or expired",
+        status: existing.status,
+        alreadyFinalized: true,
+      });
     }
 
     if (

@@ -981,7 +981,7 @@ export default function CertificationExamWorkspace({
         headers: {
           Authorization: `Bearer ${token}`,
         },
-        cacheTtlMs: 4000,
+        cacheTtlMs: 0,
       })
         .then(async (res) => {
           if (!res.ok) return;
@@ -1006,6 +1006,9 @@ export default function CertificationExamWorkspace({
             } else {
               // Server has no active attempt: clean up any stale client session
               purgeActiveCertSession();
+              try {
+                sessionStorage.removeItem("mz_cert_pending_refresh_violation");
+              } catch {}
               if (isResumingActive && onClose) {
                 onClose();
               }
@@ -4071,9 +4074,38 @@ export default function CertificationExamWorkspace({
                     type="button"
                     className="mz-modal-btn-cancel"
                     style={{ padding: "10px 16px", borderRadius: "10px", fontWeight: 600, width: "100%", background: "var(--mz-surface-subtle)", border: "1px solid var(--mz-border-strong)", color: "var(--mz-text-secondary)", cursor: "pointer" }}
-                    onClick={() => {
+                    onClick={async () => {
+                      const activeAttemptId = attemptId;
                       purgeActiveCertSession();
+                      try {
+                        sessionStorage.removeItem("mz_cert_pending_refresh_violation");
+                      } catch {}
                       stopAllProctoringMedia();
+                      if (activeAttemptId) {
+                        const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+                        const abandonHeaders = {
+                          "Content-Type": "application/json",
+                          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                        };
+                        const abandonBody = JSON.stringify({ reason: "CANDIDATE_EXITED" });
+                        try {
+                          await fetch(`${API_BASE}/api/certifications/attempt/${activeAttemptId}/abandon`, {
+                            method: "POST",
+                            keepalive: true,
+                            headers: abandonHeaders,
+                            body: abandonBody,
+                          });
+                        } catch {
+                          if (API_BASE) {
+                            await fetch(`/api/certifications/attempt/${activeAttemptId}/abandon`, {
+                              method: "POST",
+                              keepalive: true,
+                              headers: abandonHeaders,
+                              body: abandonBody,
+                            }).catch(() => {});
+                          }
+                        }
+                      }
                       if (onClose) onClose();
                       else navigate("/coding", { replace: true });
                     }}
