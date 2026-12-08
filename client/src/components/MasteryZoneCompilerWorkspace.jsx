@@ -1232,9 +1232,9 @@ export default function MasteryZoneCompilerWorkspace({
     }
   }, []);
 
-  // Lock browser back / horizontal trackpad swipe navigation during active proctored assessment
+  // Lock browser back / horizontal trackpad swipe navigation during active proctored assessment (standalone only; parent owns lock when embedded)
   useNavigationLock(
-    isProctored && proctoringStage === "active" && !isSubmittedReadOnly && !isSubmitting && !isTerminated,
+    !isEmbedded && isProctored && proctoringStage === "active" && !isSubmittedReadOnly && !isSubmitting && !isTerminated,
     "An active proctored assessment is in progress. Leaving this page will trigger an assessment violation. Are you sure you want to exit?"
   );
 

@@ -458,6 +458,7 @@ export default function CertificationExamWorkspace({
   const [recoveryReason, setRecoveryReason] = useState("");
   const [recoveryTimestamp, setRecoveryTimestamp] = useState(null);
   const [isReverifying, setIsReverifying] = useState(false);
+  const [verificationError, setVerificationError] = useState("");
   const [isTerminated, setIsTerminated] = useState(false);
   const [autoSubmissionReason, setAutoSubmissionReason] = useState("");
   const incidentManagerRef = useRef(createProctoringIncidentManager());
@@ -1060,6 +1061,7 @@ export default function CertificationExamWorkspace({
 
       isRecoveryModalOpenRef.current = true;
       const now = new Date();
+      setVerificationError("");
       setRecoveryReason(message);
       setRecoveryTimestamp(now);
       setIsTimerRunning(false);
@@ -1200,68 +1202,100 @@ export default function CertificationExamWorkspace({
     };
   }, [logProctoringAnomaly]);
 
-  // Verify Terminal & resume proctored assessment (keeps active streams intact on tab switch; restores all 4 checks on reload/stop)
+  // Verify Terminal & resume proctored assessment:
+  // Initiates all needed gesture-gated browser requests synchronously on click before the first await.
   const handleResumeAssessment = async () => {
     if (isTerminated || recoveryChancesRef.current <= 0) return;
     setIsReverifying(true);
     isReverifyingRef.current = true;
+    setVerificationError("");
     immunityUntilRef.current = Date.now() + 4500;
 
-    try {
-      // 1. Camera & Microphone: Only re-request if not live (never stop active streams on tab switch)
-      let cStream = cameraStreamRef.current;
-      let mStream = micStreamRef.current;
-      const camHealthPre = inspectMediaTrackHealth(cStream, "video");
-      const micHealthPre = inspectMediaTrackHealth(mStream, "audio");
+    const requestFullscreenSync = () => {
+      try {
+        if (isFullscreenActive(document)) return Promise.resolve(true);
+        if (document.documentElement.requestFullscreen) {
+          return document.documentElement.requestFullscreen();
+        }
+        if (document.documentElement.webkitRequestFullscreen) {
+          return document.documentElement.webkitRequestFullscreen();
+        }
+        if (document.documentElement.mozRequestFullScreen) {
+          return document.documentElement.mozRequestFullScreen();
+        }
+        if (document.documentElement.msRequestFullscreen) {
+          return document.documentElement.msRequestFullscreen();
+        }
+      } catch (e) {
+        return Promise.reject(e);
+      }
+      return Promise.reject(new Error("Fullscreen API unavailable"));
+    };
 
-      if (!camHealthPre.healthy || !micHealthPre.healthy) {
+    try {
+      const camHealthPre = inspectMediaTrackHealth(cameraStreamRef.current, "video");
+      const micHealthPre = inspectMediaTrackHealth(micStreamRef.current, "audio");
+      const screenHealthPre = inspectMediaTrackHealth(screenStreamRef.current, "video");
+      const fsActivePre = isFullscreenActive(document);
+
+      // Initiate all required browser-gesture operations synchronously before any await
+      const avPromise =
+        !camHealthPre.healthy || !micHealthPre.healthy
+          ? navigator.mediaDevices.getUserMedia({
+              video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
+              audio: true,
+            })
+          : null;
+
+      const screenPromise = !screenHealthPre.healthy
+        ? navigator.mediaDevices.getDisplayMedia({
+            video: { displaySurface: "monitor" },
+            audio: false,
+          })
+        : null;
+
+      const fsPromise = !fsActivePre ? requestFullscreenSync() : null;
+
+      const permissionErrors = [];
+
+      if (avPromise) {
         try {
-          const freshAv = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
-            audio: true,
-          });
-          cStream = freshAv;
-          mStream = freshAv;
+          const freshAv = await avPromise;
           cameraStreamRef.current = freshAv;
           micStreamRef.current = freshAv;
           setCameraStream(freshAv);
           setMicStream(freshAv);
         } catch (e) {
-          console.warn("Camera/Microphone re-acquisition note:", e);
+          permissionErrors.push(`Camera/Mic: ${e?.message || "Permission denied"}`);
         }
       }
 
-      // 2. Screen Share: Only re-request if not live (e.g. after reload or user-initiated stop; never during tab switch)
-      let sStream = screenStreamRef.current;
-      const screenHealthPre = inspectMediaTrackHealth(sStream, "video");
-      if (!screenHealthPre.healthy) {
+      if (screenPromise) {
         try {
-          const freshScreen = await navigator.mediaDevices.getDisplayMedia({
-            video: { displaySurface: "monitor" },
-            audio: false,
-          });
-          sStream = freshScreen;
+          const freshScreen = await screenPromise;
           screenStreamRef.current = freshScreen;
           setScreenStream(freshScreen);
         } catch (e) {
-          console.warn("Screen share re-acquisition note:", e);
+          permissionErrors.push(`Screen Share: ${e?.message || "Permission denied"}`);
         }
       }
 
-      // 3. Fullscreen: Request if not active
-      try {
-        if (!isFullscreenActive(document)) {
-          if (document.documentElement.requestFullscreen) {
-            await document.documentElement.requestFullscreen().catch(() => {});
-          } else if (document.documentElement.webkitRequestFullscreen) {
-            await document.documentElement.webkitRequestFullscreen().catch(() => {});
-          }
+      if (fsPromise) {
+        try {
+          await fsPromise;
+        } catch (fsErr) {
+          console.warn("Fullscreen request error during resume:", fsErr);
         }
-      } catch (fsErr) {
-        console.warn("Fullscreen request error during resume:", fsErr);
       }
 
-      // 4. Strictly require all four mandatory proctoring checks to pass
+      // If screen picker dismissed fullscreen while open, attempt one post-picker fullscreen restore
+      if (!isFullscreenActive(document)) {
+        try {
+          await requestFullscreenSync();
+        } catch {}
+      }
+
+      // Strictly require all four mandatory proctoring checks to pass
       const camOk = inspectMediaTrackHealth(cameraStreamRef.current, "video").healthy;
       const micOk = inspectMediaTrackHealth(micStreamRef.current, "audio").healthy;
       const screenOk = inspectMediaTrackHealth(screenStreamRef.current, "video").healthy;
@@ -1273,14 +1307,21 @@ export default function CertificationExamWorkspace({
         if (!micOk) missing.push("Microphone");
         if (!screenOk) missing.push("Screen Sharing");
         if (!fsOk) missing.push("Fullscreen");
-        toast.error(
-          `All 4 proctoring checks must be active to resume. Missing: ${missing.join(", ")}.`,
-          { toastId: "cert_verify_terminal_missing", autoClose: 3500 }
-        );
+
+        const msg =
+          camOk && micOk && screenOk && !fsOk
+            ? "Camera, microphone, and screen sharing are active. Click Verify Terminal once more to enter Fullscreen and resume."
+            : `All 4 proctoring checks must be active to resume. Missing: ${missing.join(", ")}.${
+                permissionErrors.length ? ` (${permissionErrors.join("; ")})` : ""
+              }`;
+
+        setVerificationError(msg);
+        toast.error(msg, { toastId: "cert_verify_terminal_missing", autoClose: 4000 });
         return;
       }
 
       // Clear active incident locks so subsequent independent violations count cleanly
+      setVerificationError("");
       incidentManagerRef.current.clearAll();
       setIsTimerRunning(true);
       setIsRecoveryModalOpen(false);
@@ -1291,7 +1332,9 @@ export default function CertificationExamWorkspace({
         autoClose: 2000,
       });
     } catch (err) {
-      toast.error("Terminal verification failed: " + err.message);
+      const msg = `Terminal verification failed: ${err?.message || "Unknown error"}`;
+      setVerificationError(msg);
+      toast.error(msg);
     } finally {
       setIsReverifying(false);
       isReverifyingRef.current = false;
@@ -3984,6 +4027,26 @@ export default function CertificationExamWorkspace({
                     </span>
                   </div>
                 </div>
+
+                {verificationError && (
+                  <div
+                    role="alert"
+                    style={{
+                      width: "100%",
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      background: "rgba(239, 68, 68, 0.1)",
+                      border: "1px solid rgba(239, 68, 68, 0.35)",
+                      color: "#ef4444",
+                      fontSize: "0.84rem",
+                      fontWeight: 600,
+                      lineHeight: 1.4,
+                      textAlign: "left",
+                    }}
+                  >
+                    {verificationError}
+                  </div>
+                )}
 
                 <div
                   style={{
