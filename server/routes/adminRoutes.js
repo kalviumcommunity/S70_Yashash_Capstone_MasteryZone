@@ -4554,24 +4554,36 @@ router.get("/proctoring", async (req, res) => {
       page = 1,
       limit = 10,
       all = "false",
+      fresh = "0",
     } = req.query;
 
     const cacheKey = `proctoring_${q || ""}_${status || ""}_${dateRange || ""}_${page}_${limit}_${all}`;
-    const cached = getAdminCache(cacheKey, 10000);
-    if (cached) {
-      return res.status(200).json(cached);
+    if (fresh !== "1") {
+      const cached = getAdminCache(cacheKey, 10000);
+      if (cached) {
+        return res.status(200).json(cached);
+      }
     }
 
     let query = {};
+    let certQuery = {};
 
     if (status && status !== "all") {
       query.status = status;
+      if (status === "active") {
+        certQuery.status = "in_progress";
+      } else if (status === "submitted") {
+        certQuery.status = { $in: ["completed", "submitted", "auto_submitted"] };
+      } else {
+        certQuery.status = status;
+      }
     }
 
     if (q && q.trim()) {
       const trimmedQ = q.trim().slice(0, 100);
       const regex = safeSearchRegex(trimmedQ);
       const orConditions = [];
+      const certOrConditions = [];
       if (regex) {
         orConditions.push(
           { "candidateDetails.fullName": regex },
@@ -4580,32 +4592,44 @@ router.get("/proctoring", async (req, res) => {
           { sessionId: regex },
           { questionId: regex }
         );
+        certOrConditions.push(
+          { candidateName: regex },
+          { candidateEmail: regex },
+          { certTitle: regex },
+          { attemptId: regex },
+          { certSlug: regex }
+        );
       }
       if (mongoose.Types.ObjectId.isValid(trimmedQ)) {
-        orConditions.push({ userId: new mongoose.Types.ObjectId(trimmedQ) });
+        const oid = new mongoose.Types.ObjectId(trimmedQ);
+        orConditions.push({ userId: oid });
+        certOrConditions.push({ userId: oid });
       }
       if (orConditions.length > 0) {
         query.$or = orConditions;
       }
+      if (certOrConditions.length > 0) {
+        certQuery.$or = certOrConditions;
+      }
     }
 
+    const now = new Date();
     if (dateRange && dateRange !== "all") {
-      const newUsersInRange = genuineData.users.filter((u) => {
-      const d = u.createdAt;
-      return d && d >= startDate && d <= endDate;
-    }).length;
       if (dateRange === "today") {
         const start = new Date(now.setHours(0, 0, 0, 0));
         query.createdAt = { $gte: start };
+        certQuery.createdAt = { $gte: start };
       } else if (dateRange === "yesterday") {
         const yStart = new Date(now.setDate(now.getDate() - 1));
         yStart.setHours(0, 0, 0, 0);
         const yEnd = new Date(yStart);
         yEnd.setHours(23, 59, 59, 999);
         query.createdAt = { $gte: yStart, $lte: yEnd };
+        certQuery.createdAt = { $gte: yStart, $lte: yEnd };
       } else if (dateRange === "30d") {
         const d30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
         query.createdAt = { $gte: d30 };
+        certQuery.createdAt = { $gte: d30 };
       }
     }
 
@@ -4613,17 +4637,29 @@ router.get("/proctoring", async (req, res) => {
     const limitNum = all === "true" || all === "1" ? 1000 : Math.max(1, parseInt(limit, 10) || 10);
     const skip = (pageNum - 1) * limitNum;
 
-    const [genuineData, totalFiltered, sessions, activeSessionsCount, totalMonitored, aggStats] = await Promise.all([
+    const [
+      genuineData,
+      sessions,
+      certAttempts,
+      activeSessionsCount,
+      activeCertCount,
+      totalMonitoredCoding,
+      totalMonitoredCert,
+      aggStats,
+    ] = await Promise.all([
       getCachedGenuineUsers(),
-      ProctoredCodingSession.countDocuments(query),
       ProctoredCodingSession.find(query)
-        .select("_id sessionId userId assessmentTitle questionId status durationSeconds score maxScore submissionResult violationsCount deviceInfo violationFlags recordingUrl recordingStatus submittedAt updatedAt createdAt serverStartTime candidateDetails")
+        .select("_id sessionId userId assessmentTitle questionId status durationSeconds score maxScore submissionResult violationsCount deviceInfo violationFlags recordingId recordingUrl recordingStatus cameraRecordingId cameraRecordingUrl cameraRecordingStatus submittedAt updatedAt createdAt serverStartTime candidateDetails")
         .sort({ submittedAt: -1, updatedAt: -1, createdAt: -1 })
-        .skip(skip)
-        .limit(limitNum)
+        .lean(),
+      CertificationAttempt.find(certQuery)
+        .select("_id attemptId userId certTitle certSlug status timeSpentSeconds finalScorePercentage percentage proctoring submittedAt updatedAt createdAt startedAt candidateName candidateEmail proctoringSessionId")
+        .sort({ submittedAt: -1, updatedAt: -1, createdAt: -1 })
         .lean(),
       ProctoredCodingSession.countDocuments({ status: "active" }),
+      CertificationAttempt.countDocuments({ status: "in_progress" }),
       ProctoredCodingSession.countDocuments({}),
+      CertificationAttempt.countDocuments({}),
       ProctoredCodingSession.aggregate([
         { $match: query },
         {
@@ -4638,9 +4674,9 @@ router.get("/proctoring", async (req, res) => {
       ]),
     ]);
 
-    const totalPages = Math.ceil(totalFiltered / limitNum) || 1;
-
-    const enrichedSessions = sessions.map((s) => {
+    const seenSessionIds = new Set();
+    const enrichedCoding = sessions.map((s) => {
+      seenSessionIds.add(s.sessionId);
       const userObj = genuineData.resolveUser(s.userId);
       const candidate = {
         fullName: s.candidateDetails?.fullName || userObj?.fullName || userObj?.username || "Candidate",
@@ -4663,20 +4699,93 @@ router.get("/proctoring", async (req, res) => {
         screenShareGranted,
         recordingUrl: s.recordingUrl || "",
         recordingStatus: s.recordingStatus || (s.recordingUrl ? "available" : "not_recorded"),
+        cameraRecordingUrl: s.cameraRecordingUrl || "",
+        cameraRecordingStatus: s.cameraRecordingStatus || (s.cameraRecordingUrl ? "available" : "not_recorded"),
       };
     });
 
+    let certViolationsSum = 0;
+    let certCamCount = 0;
+    let certMicCount = 0;
+    let certScreenCount = 0;
+
+    const enrichedCerts = certAttempts
+      .filter((att) => !att.proctoringSessionId || !seenSessionIds.has(att.proctoringSessionId))
+      .filter((att) => !att.userId || genuineData.isGenuineId(att.userId))
+      .map((att) => {
+        const userObj = genuineData.resolveUser(att.userId);
+        const proc = att.proctoring || {};
+        const camOn = proc.cameraGranted === true || proc.deviceInfo?.camera === true;
+        const micOn = proc.micGranted === true || proc.deviceInfo?.microphone === true;
+        const screenOn = proc.screenShareGranted === true || proc.deviceInfo?.screenShare === true;
+        const vCount = Number(proc.violationsCount || 0);
+        certViolationsSum += vCount;
+        if (camOn) certCamCount += 1;
+        if (micOn) certMicCount += 1;
+        if (screenOn) certScreenCount += 1;
+
+        return {
+          _id: att._id,
+          sessionId: att.attemptId,
+          userId: att.userId,
+          assessmentTitle: att.certTitle || "Certification Exam",
+          questionId: att.certSlug || "certification",
+          isCertification: true,
+          status: att.status === "in_progress" ? "active" : (att.status || "completed"),
+          rawStatus: att.status,
+          durationSeconds: att.timeSpentSeconds || 0,
+          score: att.finalScorePercentage != null ? att.finalScorePercentage : (att.percentage ?? null),
+          maxScore: 100,
+          violationsCount: vCount,
+          violationFlags: Array.isArray(proc.violationLogs)
+            ? proc.violationLogs
+            : (Array.isArray(proc.violations) ? proc.violations : []),
+          deviceInfo: {
+            camera: camOn,
+            microphone: micOn,
+            screenShare: screenOn,
+          },
+          cameraGranted: camOn,
+          screenShareGranted: screenOn,
+          recordingId: proc.recordingId || "",
+          recordingUrl: proc.recordingUrl || "",
+          recordingStatus: proc.recordingStatus || (proc.recordingUrl ? "available" : "not_recorded"),
+          cameraRecordingId: proc.cameraRecordingId || "",
+          cameraRecordingUrl: proc.cameraRecordingUrl || "",
+          cameraRecordingStatus: proc.cameraRecordingStatus || (proc.cameraRecordingUrl ? "available" : "not_recorded"),
+          submittedAt: att.submittedAt || null,
+          updatedAt: att.updatedAt,
+          createdAt: att.createdAt,
+          serverStartTime: att.startedAt || att.createdAt,
+          candidateDetails: {
+            fullName: att.candidateName || userObj?.fullName || userObj?.username || "Candidate",
+            email: att.candidateEmail || userObj?.email || "",
+            avatar: userObj?.avatar || "",
+          },
+        };
+      });
+
+    const combinedSessions = [...enrichedCoding, ...enrichedCerts].sort((a, b) => {
+      const tA = new Date(a.submittedAt || a.updatedAt || a.createdAt || 0).getTime();
+      const tB = new Date(b.submittedAt || b.updatedAt || b.createdAt || 0).getTime();
+      return tB - tA;
+    });
+
+    const totalFiltered = combinedSessions.length;
+    const totalPages = Math.ceil(totalFiltered / limitNum) || 1;
+    const enrichedSessions = combinedSessions.slice(skip, skip + limitNum);
+
     const statDoc = (Array.isArray(aggStats) && aggStats[0]) || {};
-    const totalViolations = Number(statDoc.totalViolations || 0);
-    const cameraActiveCount = Number(statDoc.cameraActiveCount || 0);
-    const micActiveCount = Number(statDoc.micActiveCount || 0);
-    const screenActiveCount = Number(statDoc.screenActiveCount || 0);
+    const totalViolations = Number(statDoc.totalViolations || 0) + certViolationsSum;
+    const cameraActiveCount = Number(statDoc.cameraActiveCount || 0) + certCamCount;
+    const micActiveCount = Number(statDoc.micActiveCount || 0) + certMicCount;
+    const screenActiveCount = Number(statDoc.screenActiveCount || 0) + certScreenCount;
 
     const payload = {
       success: true,
       stats: {
-        activeSessions: activeSessionsCount,
-        totalMonitored,
+        activeSessions: activeSessionsCount + activeCertCount,
+        totalMonitored: totalMonitoredCoding + totalMonitoredCert,
         totalViolations,
         cameraOnline: cameraActiveCount > 0,
         microphoneOnline: micActiveCount > 0,
@@ -4705,9 +4814,57 @@ router.get("/proctoring", async (req, res) => {
 router.get("/proctoring/session/:sessionId", async (req, res) => {
   try {
     const { sessionId } = req.params;
-    const session = await ProctoredCodingSession.findOne({ sessionId }).lean();
+    let session = await ProctoredCodingSession.findOne({ sessionId }).lean();
+    let directCertAttempt = null;
     if (!session) {
-      return res.status(404).json({ success: false, message: `Session ${sessionId} not found` });
+      directCertAttempt = await CertificationAttempt.findOne({ attemptId: sessionId }).lean();
+      if (!directCertAttempt) {
+        return res.status(404).json({ success: false, message: `Session ${sessionId} not found` });
+      }
+      const proc = directCertAttempt.proctoring || {};
+      session = {
+        _id: directCertAttempt._id,
+        sessionId: directCertAttempt.attemptId,
+        userId: directCertAttempt.userId,
+        assessmentTitle: directCertAttempt.certTitle || "Certification Exam",
+        questionId: directCertAttempt.certSlug || "certification",
+        isCertification: true,
+        status: directCertAttempt.status === "in_progress" ? "active" : (directCertAttempt.status || "completed"),
+        durationSeconds: directCertAttempt.timeSpentSeconds || 0,
+        score: directCertAttempt.finalScorePercentage != null
+          ? directCertAttempt.finalScorePercentage
+          : (directCertAttempt.percentage ?? null),
+        maxScore: 100,
+        violationsCount: proc.violationsCount || 0,
+        violationFlags: Array.isArray(proc.violationLogs)
+          ? proc.violationLogs
+          : (Array.isArray(proc.violations) ? proc.violations : []),
+        deviceInfo: {
+          camera: proc.cameraGranted === true || proc.deviceInfo?.camera === true,
+          microphone: proc.micGranted === true || proc.deviceInfo?.microphone === true,
+          screenShare: proc.screenShareGranted === true || proc.deviceInfo?.screenShare === true,
+        },
+        recordingId: proc.recordingId || "",
+        recordingUrl: proc.recordingUrl || "",
+        recordingFileSize: proc.recordingFileSize || 0,
+        recordingDurationSeconds: proc.recordingDurationSeconds || 0,
+        recordingMimeType: proc.recordingMimeType || "",
+        recordingStatus: proc.recordingStatus || (proc.recordingUrl ? "available" : "not_recorded"),
+        cameraRecordingId: proc.cameraRecordingId || "",
+        cameraRecordingUrl: proc.cameraRecordingUrl || "",
+        cameraRecordingFileSize: proc.cameraRecordingFileSize || 0,
+        cameraRecordingDurationSeconds: proc.cameraRecordingDurationSeconds || 0,
+        cameraRecordingMimeType: proc.cameraRecordingMimeType || "",
+        cameraRecordingStatus: proc.cameraRecordingStatus || (proc.cameraRecordingUrl ? "available" : "not_recorded"),
+        submittedAt: directCertAttempt.submittedAt || null,
+        serverStartTime: directCertAttempt.startedAt || directCertAttempt.createdAt,
+        createdAt: directCertAttempt.createdAt,
+        updatedAt: directCertAttempt.updatedAt,
+        candidateDetails: {
+          fullName: directCertAttempt.candidateName || "Candidate",
+          email: directCertAttempt.candidateEmail || "",
+        },
+      };
     }
 
     const Notification = require("../models/NotificationSchema");
@@ -4722,7 +4879,9 @@ router.get("/proctoring/session/:sessionId", async (req, res) => {
             .select("fullName username email avatar role createdAt")
             .lean()
         : Promise.resolve(null),
-      CertificationAttempt.findOne({ proctoringSessionId: session.sessionId }).lean(),
+      directCertAttempt
+        ? Promise.resolve(directCertAttempt)
+        : CertificationAttempt.findOne({ proctoringSessionId: session.sessionId }).lean(),
       ModuleAssessmentAttempt.findOne({ sessionId: session.sessionId }).lean(),
       Recording.findOne({
         $or: [

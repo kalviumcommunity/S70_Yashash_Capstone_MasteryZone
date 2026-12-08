@@ -177,19 +177,19 @@ const AdminRecordings = () => {
 
       handleNewRec = (newRec) => {
         toast.info(`New recording received: ${newRec?.title || "Meeting Recording"}`);
-        fetchRecordings();
+        fetchRecordings(true);
       };
 
       handleRecSaved = () => {
-        fetchRecordings();
+        fetchRecordings(true);
       };
 
       handleRecDeleted = () => {
-        fetchRecordings();
+        fetchRecordings(true);
       };
 
       handleRecPurged = () => {
-        fetchRecordings();
+        fetchRecordings(true);
       };
 
       socket.on("connect", handleConnect);

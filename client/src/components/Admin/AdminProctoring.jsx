@@ -58,10 +58,11 @@ const AdminProctoring = () => {
       });
       if (selectedSearch.trim()) params.append("q", selectedSearch.trim());
       if (selectedStatus !== "all") params.append("status", selectedStatus);
+      if (silent) params.append("fresh", "1");
 
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/proctoring?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
-        cacheTtlMs: silent ? 1500 : 2500,
+        cacheTtlMs: silent ? 0 : 2500,
       });
       if (res.ok) {
         const json = await res.json();
@@ -147,6 +148,9 @@ const AdminProctoring = () => {
       socket.on("PROCTORING_SESSION_UPDATED", handleSessionUpdate);
       socket.on("proctoring_session_updated", handleSessionUpdate);
       socket.on("NEW_PROCTORED_SESSION", handleSessionUpdate);
+      socket.on("NEW_RECORDING_SAVED", handleSessionUpdate);
+      socket.on("NEW_SUBMISSION", handleSessionUpdate);
+      socket.on("CERTIFICATION_AUTO_SUBMITTED", handleSessionUpdate);
     } catch (socketErr) {
       console.warn("Socket connection warning:", socketErr);
     }
@@ -159,6 +163,9 @@ const AdminProctoring = () => {
         socket.off("PROCTORING_SESSION_UPDATED", handleSessionUpdate);
         socket.off("proctoring_session_updated", handleSessionUpdate);
         socket.off("NEW_PROCTORED_SESSION", handleSessionUpdate);
+        socket.off("NEW_RECORDING_SAVED", handleSessionUpdate);
+        socket.off("NEW_SUBMISSION", handleSessionUpdate);
+        socket.off("CERTIFICATION_AUTO_SUBMITTED", handleSessionUpdate);
         releaseSharedSocket(socket);
       }
     };

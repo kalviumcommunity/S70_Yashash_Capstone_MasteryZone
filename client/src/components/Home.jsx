@@ -497,7 +497,7 @@ const Home = () => {
     isFetchingCertHistoryRef.current = true;
     setIsLoadingCertHistory(true);
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       if (!token) return;
       if (force) {
         invalidateCachePattern("/api/certifications");
@@ -560,7 +560,7 @@ const Home = () => {
   const fetchCodingPlatformData = async () => {
     setIsLoadingCodingData(true);
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       if (!token) {
         setCodingStats({
           totalXp: 0,
@@ -621,7 +621,7 @@ const Home = () => {
       setIsLoadingReports(true);
     }
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       let uId = "";
       let localReports = [];
       try {
@@ -767,7 +767,7 @@ const Home = () => {
       setIsLoadingRecordings(true);
     }
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const queryParams = new URLSearchParams();
       if (recSearchQuery.trim()) queryParams.set("q", recSearchQuery.trim());
       if (recDateFilter !== "all") queryParams.set("dateFilter", recDateFilter);
@@ -800,7 +800,7 @@ const Home = () => {
     e?.preventDefault();
     if (!renameModalRecording || !renameInput.trim()) return;
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const res = await fetch(`${API_BASE}/api/recordings/${renameModalRecording.recordingId}/rename`, {
         method: "PATCH",
         headers: {
@@ -832,7 +832,7 @@ const Home = () => {
       return;
     }
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const res = await fetch(`${API_BASE}/api/recordings/${recordingId}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
@@ -861,7 +861,7 @@ const Home = () => {
     const currentSeconds = Math.floor(videoPlayerRef.current.currentTime || 0);
     const note = newBookmarkNote.trim() || `Bookmark at ${Math.floor(currentSeconds / 60)}:${String(currentSeconds % 60).padStart(2, "0")}`;
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const res = await fetch(`${API_BASE}/api/recordings/${activePlayingRecording.recordingId}/bookmarks`, {
         method: "POST",
         headers: {
@@ -1027,6 +1027,8 @@ const Home = () => {
       socket.on("ASSESSMENT_MARKS_UPDATED", onNewReport);
       socket.on("CERTIFICATION_AUTO_SUBMITTED", onNewCert);
       socket.on("NEW_RECORDING_SAVED", onNewRecording);
+      socket.on("RECORDING_SAVED", onNewRecording);
+      socket.on("PROCTORING_SESSION_UPDATED", onNewRecording);
       socket.on("NEW_CERTIFICATE", onNewCert);
       return () => {
         window.removeEventListener("mz_cert_updated", handleCertSaved);
@@ -1035,6 +1037,8 @@ const Home = () => {
         socket.off("ASSESSMENT_MARKS_UPDATED", onNewReport);
         socket.off("CERTIFICATION_AUTO_SUBMITTED", onNewCert);
         socket.off("NEW_RECORDING_SAVED", onNewRecording);
+        socket.off("RECORDING_SAVED", onNewRecording);
+        socket.off("PROCTORING_SESSION_UPDATED", onNewRecording);
         socket.off("NEW_CERTIFICATE", onNewCert);
         releaseSharedSocket(socket);
       };
@@ -1568,7 +1572,7 @@ const Home = () => {
 
     setIsSubmitting(true);
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       if (token) {
         await fetch(`${API_BASE}/auth/interests`, {
           method: "PUT",
@@ -1608,7 +1612,7 @@ const Home = () => {
     if (!confirmDelete) return;
 
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const response = await fetch(`${API_BASE}/auth/me`, {
         method: "DELETE",
         headers: {
@@ -1679,7 +1683,7 @@ const Home = () => {
     setIsDropdownOpen(false);
 
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const response = await fetch(`${API_BASE}/auth/avatar`, {
         method: "DELETE",
         headers: {
@@ -1713,7 +1717,7 @@ const Home = () => {
     setPreferences(newPreferences);
 
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       await fetch(`${API_BASE}/auth/preferences`, {
         method: "PUT",
         headers: {
