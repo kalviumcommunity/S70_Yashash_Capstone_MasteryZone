@@ -1272,6 +1272,7 @@ export default function MasteryZoneCompilerWorkspace({
 
   // Handle post-refresh recovery: restore code and enforce refresh violation penalty
   useEffect(() => {
+    if (isEmbedded) return;
     try {
       const targetSid = proctoredSessionId || routeSessionId;
       if (targetSid) {
