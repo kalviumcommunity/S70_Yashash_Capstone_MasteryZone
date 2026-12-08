@@ -1214,7 +1214,7 @@ export default function CertificationExamWorkspace({
       const camHealthPre = inspectMediaTrackHealth(cStream, "video");
       const micHealthPre = inspectMediaTrackHealth(mStream, "audio");
 
-      if (!camHealthPre.live || !micHealthPre.live) {
+      if (!camHealthPre.healthy || !micHealthPre.healthy) {
         try {
           const freshAv = await navigator.mediaDevices.getUserMedia({
             video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
@@ -1234,7 +1234,7 @@ export default function CertificationExamWorkspace({
       // 2. Screen Share: Only re-request if not live (e.g. after reload or user-initiated stop; never during tab switch)
       let sStream = screenStreamRef.current;
       const screenHealthPre = inspectMediaTrackHealth(sStream, "video");
-      if (!screenHealthPre.live) {
+      if (!screenHealthPre.healthy) {
         try {
           const freshScreen = await navigator.mediaDevices.getDisplayMedia({
             video: { displaySurface: "monitor" },
@@ -1262,9 +1262,9 @@ export default function CertificationExamWorkspace({
       }
 
       // 4. Strictly require all four mandatory proctoring checks to pass
-      const camOk = inspectMediaTrackHealth(cameraStreamRef.current, "video").live;
-      const micOk = inspectMediaTrackHealth(micStreamRef.current, "audio").live;
-      const screenOk = inspectMediaTrackHealth(screenStreamRef.current, "video").live;
+      const camOk = inspectMediaTrackHealth(cameraStreamRef.current, "video").healthy;
+      const micOk = inspectMediaTrackHealth(micStreamRef.current, "audio").healthy;
+      const screenOk = inspectMediaTrackHealth(screenStreamRef.current, "video").healthy;
       const fsOk = isFullscreenActive(document);
 
       if (!camOk || !micOk || !screenOk || !fsOk) {
@@ -1453,13 +1453,15 @@ export default function CertificationExamWorkspace({
     };
 
     // D. Reload & BFCache Navigation Detection + Draft/Position Sync
-    const persistSessionBeforeUnload = () => {
+    const persistSessionBeforeUnload = (markReloadViolation = false) => {
       try {
-        const reloadIncidentId = `inc_RELOAD_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        sessionStorage.setItem(
-          "mz_cert_pending_refresh_violation",
-          JSON.stringify({ attemptId, incidentId: reloadIncidentId, timestamp: Date.now() })
-        );
+        if (markReloadViolation) {
+          const reloadIncidentId = `inc_RELOAD_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          sessionStorage.setItem(
+            "mz_cert_pending_refresh_violation",
+            JSON.stringify({ attemptId, incidentId: reloadIncidentId, timestamp: Date.now() })
+          );
+        }
         const sessionPayload = JSON.stringify({
           userId: currentUserId,
           attemptId,
@@ -1502,7 +1504,7 @@ export default function CertificationExamWorkspace({
 
     const handleBeforeUnload = (e) => {
       if (isSubmittedRef.current || isTerminated) return;
-      persistSessionBeforeUnload();
+      persistSessionBeforeUnload(false);
       e.preventDefault();
       e.returnValue =
         "Are you sure you want to reload? An integrity violation will be logged and 1 recovery chance deducted.";
@@ -1510,7 +1512,7 @@ export default function CertificationExamWorkspace({
 
     const handlePageHide = () => {
       if (isSubmittedRef.current || isTerminated) return;
-      persistSessionBeforeUnload();
+      persistSessionBeforeUnload(true);
     };
 
     const handlePageShow = (e) => {
@@ -1754,11 +1756,11 @@ export default function CertificationExamWorkspace({
       const screenHealth = inspectMediaTrackHealth(screenStreamRef.current, "video");
       const inFs = isFullscreenActive(document);
 
-      if (!camHealth.live) {
+      if (!camHealth.healthy) {
         onCamEnded();
-      } else if (!micHealth.live) {
+      } else if (!micHealth.healthy) {
         onMicEnded();
-      } else if (!screenHealth.live) {
+      } else if (!screenHealth.healthy) {
         onScreenEnded();
       } else if (!inFs) {
         logProctoringAnomaly(
@@ -3943,32 +3945,32 @@ export default function CertificationExamWorkspace({
                 <div className="mz-proc-recheck-grid">
                   <div
                     className={`mz-proc-recheck-item ${
-                      inspectMediaTrackHealth(cameraStream, "video").live ? "ok" : "missing"
+                      inspectMediaTrackHealth(cameraStream, "video").healthy ? "ok" : "missing"
                     }`}
                   >
                     <LuCamera size={16} />
                     <span>
-                      Camera {inspectMediaTrackHealth(cameraStream, "video").live ? "Active" : "Required"}
+                      Camera {inspectMediaTrackHealth(cameraStream, "video").healthy ? "Active" : "Required"}
                     </span>
                   </div>
                   <div
                     className={`mz-proc-recheck-item ${
-                      inspectMediaTrackHealth(micStream, "audio").live ? "ok" : "missing"
+                      inspectMediaTrackHealth(micStream, "audio").healthy ? "ok" : "missing"
                     }`}
                   >
                     <LuMic size={16} />
                     <span>
-                      Mic {inspectMediaTrackHealth(micStream, "audio").live ? "Active" : "Required"}
+                      Mic {inspectMediaTrackHealth(micStream, "audio").healthy ? "Active" : "Required"}
                     </span>
                   </div>
                   <div
                     className={`mz-proc-recheck-item ${
-                      inspectMediaTrackHealth(screenStream, "video").live ? "ok" : "missing"
+                      inspectMediaTrackHealth(screenStream, "video").healthy ? "ok" : "missing"
                     }`}
                   >
                     <LuMonitor size={16} />
                     <span>
-                      Screen {inspectMediaTrackHealth(screenStream, "video").live ? "Active" : "Required"}
+                      Screen {inspectMediaTrackHealth(screenStream, "video").healthy ? "Active" : "Required"}
                     </span>
                   </div>
                   <div

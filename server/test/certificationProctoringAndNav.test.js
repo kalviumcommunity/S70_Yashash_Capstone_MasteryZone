@@ -114,6 +114,21 @@ async function runClientEngineUnitTests() {
     ).live,
     false
   );
+  assert.strictEqual(
+    engine.inspectMediaTrackHealth(
+      { active: true, getAudioTracks: () => [{ readyState: "live", enabled: false }] },
+      "audio"
+    ).healthy,
+    false,
+    "Disabled audio track must not report healthy"
+  );
+  assert.strictEqual(
+    engine.inspectMediaTrackHealth(
+      { active: true, getAudioTracks: () => [{ readyState: "live", enabled: true }] },
+      "audio"
+    ).healthy,
+    true
+  );
   assert.strictEqual(engine.isFullscreenActive({ webkitFullscreenElement: {} }), true);
   assert.strictEqual(engine.isFullscreenActive({}), false);
 
