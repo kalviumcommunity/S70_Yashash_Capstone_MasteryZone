@@ -7,6 +7,7 @@ import {
   clearMasteryZoneStorage,
   isJwtExpired,
   isSessionInactive,
+  isRestoredAfterClose,
   updateLastActivityTime,
 } from "../utils/sessionAuth.js";
 
@@ -15,6 +16,9 @@ const API_BASE = import.meta.env.VITE_API_URL || "";
 const ProtectedRoute = ({ children }) => {
   const [authState, setAuthState] = useState(() => {
     try {
+      if (isRestoredAfterClose()) {
+        return "loading";
+      }
       const isTabActive = sessionStorage.getItem("mz_session_active") === "true";
       const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const user = sessionStorage.getItem("user") || localStorage.getItem("user");

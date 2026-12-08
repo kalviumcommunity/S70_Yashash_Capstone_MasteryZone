@@ -265,15 +265,53 @@ const queryPeerSession = (timeoutMs = 100) => {
   });
 };
 
+let hasCheckedDocumentRestore = false;
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    try {
+      sessionStorage.setItem("mz_pagehide_at", String(Date.now()));
+    } catch {}
+  });
+}
+
+export const isRestoredAfterClose = () => {
+  if (typeof window === "undefined") return false;
+  try {
+    if (hasCheckedDocumentRestore) return false;
+    const isTabActive = sessionStorage.getItem("mz_session_active") === "true";
+    if (!isTabActive) return false;
+    const navEntry = window.performance?.getEntriesByType?.("navigation")?.[0];
+    const pagehideAt = Number(sessionStorage.getItem("mz_pagehide_at") || 0);
+    if (navEntry?.type !== "reload" && pagehideAt > 0 && Date.now() - pagehideAt > 5000) {
+      return true;
+    }
+  } catch {}
+  return false;
+};
+
 /**
  * Verifies if there is an active session in the current tab or currently running browser context.
  * Strict rules:
  * 1. If inactive for > 12 hours -> automatic logout with notice.
- * 2. If valid token exists in sessionStorage or localStorage and is not expired -> session is active.
- * 3. Synchronizes session across storages for consistent state across tabs and navigation.
+ * 2. If browser/tab was closed and restored on restart -> clear stored credentials and require fresh login.
+ * 3. If valid token exists in active tab/peer session and is not expired -> session is active.
  */
 export const verifyActiveSession = async (timeoutMs = 120) => {
   if (typeof window === "undefined") return false;
+
+  if (isRestoredAfterClose()) {
+    hasCheckedDocumentRestore = true;
+    clearMasteryZoneStorage();
+    try {
+      signOut(auth).catch(() => {});
+    } catch {}
+    return false;
+  }
+  hasCheckedDocumentRestore = true;
+  try {
+    sessionStorage.removeItem("mz_pagehide_at");
+  } catch {}
 
   // 1. Enforce 12-hour inactivity policy
   if (isSessionInactive()) {
