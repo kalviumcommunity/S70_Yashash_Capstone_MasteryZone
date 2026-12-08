@@ -603,7 +603,7 @@ export default function CertificationExamWorkspace({
 
   const ensureMediaStreams = async () => {
     try {
-      if (!cameraStream) {
+      if (!cameraStream || !inspectMediaTrackHealth(cameraStream, "video").live) {
         const cStream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
           audio: true,
@@ -612,18 +612,7 @@ export default function CertificationExamWorkspace({
         setMicStream(cStream);
       }
     } catch (e) {
-      console.warn("Camera re-connect note:", e.message);
-    }
-    try {
-      if (!screenStream && navigator.mediaDevices?.getDisplayMedia) {
-        const sStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { displaySurface: "monitor" },
-          audio: false,
-        });
-        setScreenStream(sStream);
-      }
-    } catch (e) {
-      console.warn("Screen re-connect note:", e.message);
+      console.warn("Camera/Mic re-connect note:", e.message);
     }
   };
 
@@ -1211,7 +1200,7 @@ export default function CertificationExamWorkspace({
     };
   }, [logProctoringAnomaly]);
 
-  // Re-verify ALL 4 mandatory proctoring conditions (Camera, Mic, Screen Share, Fullscreen) before resuming
+  // Verify telemetry & resume proctored assessment (matches Challenges page: no re-screen-share prompt; keeps active streams & fullscreen intact)
   const handleResumeAssessment = async () => {
     if (isTerminated || recoveryChancesRef.current <= 0) return;
     setIsReverifying(true);
@@ -1219,9 +1208,9 @@ export default function CertificationExamWorkspace({
     immunityUntilRef.current = Date.now() + 3500;
 
     try {
-      // 1. Camera & Mic Verification
-      let cStream = cameraStreamRef.current;
-      let mStream = micStreamRef.current;
+      // 1. Restore Camera & Mic silently if missing after a page reload (never stop existing live streams)
+      const cStream = cameraStreamRef.current;
+      const mStream = micStreamRef.current;
       const camHealthPre = inspectMediaTrackHealth(cStream, "video");
       const micHealthPre = inspectMediaTrackHealth(mStream, "audio");
 
@@ -1231,8 +1220,6 @@ export default function CertificationExamWorkspace({
             video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
             audio: true,
           });
-          cStream = freshAv;
-          mStream = freshAv;
           setCameraStream(freshAv);
           setMicStream(freshAv);
         } catch (e) {
@@ -1240,59 +1227,31 @@ export default function CertificationExamWorkspace({
         }
       }
 
-      // 2. Screen Share Verification
-      let sStream = screenStreamRef.current;
-      const screenHealthPre = inspectMediaTrackHealth(sStream, "video");
-      if (!screenHealthPre.live && navigator.mediaDevices?.getDisplayMedia) {
-        try {
-          sStream = await navigator.mediaDevices.getDisplayMedia({
-            video: { displaySurface: "monitor" },
-            audio: false,
-          });
-          setScreenStream(sStream);
-        } catch (e) {
-          console.warn("Screen re-acquisition note:", e);
-        }
-      }
-
-      // 3. Fullscreen Re-entry
+      // 2. Restore Fullscreen if exited
       try {
         if (!isFullscreenActive(document)) {
           if (document.documentElement.requestFullscreen) {
-            await document.documentElement.requestFullscreen();
+            await document.documentElement.requestFullscreen().catch(() => {});
           } else if (document.documentElement.webkitRequestFullscreen) {
-            await document.documentElement.webkitRequestFullscreen();
+            await document.documentElement.webkitRequestFullscreen().catch(() => {});
           }
         }
       } catch (fsErr) {
         console.warn("Fullscreen request error during resume:", fsErr);
       }
 
-      const missing = [];
-      if (!inspectMediaTrackHealth(cStream, "video").live) missing.push("Camera");
-      if (!inspectMediaTrackHealth(mStream, "audio").live) missing.push("Microphone");
-      if (!inspectMediaTrackHealth(sStream, "video").live) missing.push("Screen Share");
-      if (!isFullscreenActive(document)) missing.push("Fullscreen");
-
-      if (missing.length > 0) {
-        toast.error(`Restore all required proctoring permissions before resuming: ${missing.join(", ")}`, {
-          toastId: "cert_reverify_incomplete",
-        });
-        return;
-      }
-
-      // All 4 verified restored -> clear active incident locks so subsequent independent violations count properly
+      // Clear active incident locks so subsequent independent violations count cleanly
       incidentManagerRef.current.clearAll();
       setIsTimerRunning(true);
       setIsRecoveryModalOpen(false);
       isRecoveryModalOpenRef.current = false;
-      toast.success(`Assessment Resumed! Remaining chances: ${recoveryChancesRef.current}/5`, {
+      toast.success(`Telemetry Verified! Remaining chances: ${recoveryChancesRef.current}/5`, {
         toastId: "cert_resumed_toast",
         position: "bottom-right",
         autoClose: 2000,
       });
     } catch (err) {
-      toast.error("Re-verification failed: " + err.message);
+      toast.error("Telemetry verification failed: " + err.message);
     } finally {
       setIsReverifying(false);
       isReverifyingRef.current = false;
@@ -1757,11 +1716,11 @@ export default function CertificationExamWorkspace({
       const mTrack = micStreamRef.current?.getAudioTracks?.()[0];
       const inFs = isFullscreenActive(document);
 
-      if (!cTrack || cTrack.readyState === "ended") {
+      if (cTrack && cTrack.readyState === "ended") {
         onCamEnded();
-      } else if (!mTrack || mTrack.readyState === "ended") {
+      } else if (mTrack && mTrack.readyState === "ended") {
         onMicEnded();
-      } else if (!sTrack || sTrack.readyState === "ended") {
+      } else if (sTrack && sTrack.readyState === "ended") {
         onScreenEnded();
       } else if (!inFs) {
         logProctoringAnomaly(
@@ -4012,7 +3971,7 @@ export default function CertificationExamWorkspace({
                   >
                     {isReverifying
                       ? "Verifying Telemetry..."
-                      : "Re-Verify Hardware & Resume Assessment"}
+                      : "Verify Telemetry & Resume Exam"}
                   </button>
                   <button
                     type="button"
