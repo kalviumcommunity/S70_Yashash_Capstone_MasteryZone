@@ -161,7 +161,7 @@ function PersistentVideoTile({ stream, isLocal, isMuted, isScreenSharing, isVide
       autoPlay
       playsInline
       muted
-      className={`mzl-video-element ${isScreenSharing ? "screen-share" : "mzl-mirror"}`}
+      className={`mzl-video-element ${isScreenSharing ? "screen-share" : isLocal ? "mzl-mirror" : ""}`}
       style={{
         opacity: isVideoOff ? 0 : 1,
         position: isVideoOff ? "absolute" : "relative",
@@ -1215,8 +1215,8 @@ export default function MasteryZoneLiveMeeting({
       }
       if (kind === "video") {
         params.encodings[0].scaleResolutionDownBy = 1.0;
-        params.encodings[0].maxBitrate = isScreen ? 5000000 : 3000000;
-        params.encodings[0].maxFramerate = 30;
+        params.encodings[0].maxBitrate = isScreen ? 1800000 : 1500000;
+        params.encodings[0].maxFramerate = isScreen ? 20 : 24;
         if ("priority" in params.encodings[0]) {
           params.encodings[0].priority = "high";
         }
@@ -1224,7 +1224,7 @@ export default function MasteryZoneLiveMeeting({
           params.encodings[0].networkPriority = "high";
         }
         if ("degradationPreference" in params) {
-          params.degradationPreference = "maintain-resolution";
+          params.degradationPreference = "balanced";
         }
       } else if (kind === "audio") {
         params.encodings[0].maxBitrate = 96000;
@@ -1930,9 +1930,9 @@ export default function MasteryZoneLiveMeeting({
         try {
           stream = await navigator.mediaDevices.getDisplayMedia({
             video: {
-              frameRate: { ideal: 30, max: 30 },
-              width: { ideal: 1920 },
-              height: { ideal: 1080 },
+              frameRate: { ideal: 15, max: 20 },
+              width: { ideal: 1920, max: 1920 },
+              height: { ideal: 1080, max: 1080 },
               cursor: "always",
             },
             audio: false,
