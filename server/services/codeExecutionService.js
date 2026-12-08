@@ -1558,6 +1558,10 @@ async function executeViaWandbox(lang, code, stdin = "", timeoutMs = 5000, optio
   }
 
   const compilerErr = String(resp.compiler_error || "").trim();
+  const rawProgErr = String(resp.program_error || "").trim();
+  if (/OCI runtime error|Resource temporarily unavailable|crun:/i.test(`${compilerErr} ${rawProgErr}`)) {
+    throw new Error(`Wandbox transient sandbox error: ${rawProgErr || compilerErr}`);
+  }
   if (compilerErr && !resp.program_output && String(resp.status) !== "0") {
     return {
       output: "",
@@ -1751,13 +1755,17 @@ async function executeViaJudge0(lang, code, stdin = "", timeoutMs = 5000, option
     max_file_size: 1024,
   });
 
-  const requestTimeoutMs = Math.min(Math.max(timeoutMs + 1500, 4500), 6000);
+  const requestTimeoutMs = Math.min(Math.max(timeoutMs + 4500, 8500), 11000);
   let j0Result;
   try {
     j0Result = await judge0HttpRequest(submitUrl, "POST", headers, bodyData, requestTimeoutMs);
-  } catch (err) {
-    tripJudge0Circuit();
-    throw err;
+  } catch {
+    try {
+      j0Result = await judge0HttpRequest(submitUrl, "POST", headers, bodyData, requestTimeoutMs);
+    } catch (err) {
+      tripJudge0Circuit();
+      throw err;
+    }
   }
 
   // If Judge0 returned a queued/processing token (status 1 = In Queue, 2 = Processing, or token without status), poll until completion
@@ -2495,17 +2503,21 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
           j0Results[i] = { ...firstRes };
         }
       } else if (testCases.length > 1) {
-        // Run remaining test cases independently with bounded concurrency (max 4 concurrent requests)
-        const CONCURRENCY = 4;
+        // Run remaining test cases with bounded concurrency (max 2 concurrent requests) to avoid public Judge0 rate-limits
+        const CONCURRENCY = 2;
         for (let offset = 1; offset < testCases.length; offset += CONCURRENCY) {
           const slice = testCases.slice(offset, offset + CONCURRENCY);
           const batchRes = await Promise.all(
-            slice.map((tc) => executeViaJudge0(lang, safeCode, tc.input || "", 4000, options))
+            slice.map((tc) => executeViaJudge0(lang, safeCode, tc.input || "", 5000, options))
           );
           for (let j = 0; j < batchRes.length; j++) {
             j0Results[offset + j] = batchRes[j];
           }
         }
+      }
+
+      if (j0Results.some((r) => !r || r.isTimeout || r.isUnavailable)) {
+        throw new Error("Judge0 returned transient timeout/unavailable; switching to remote fallback");
       }
 
       if (j0Results.every((r) => r !== null)) {
@@ -2555,22 +2567,29 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
         }));
       }
 
-      // Fallback to remote Wandbox/Piston isolated sandbox for batch test evaluation when Judge0 is unavailable
+      // Fallback to remote Paiza/Wandbox/Piston isolated sandbox for batch test evaluation when Judge0 is unavailable
       try {
         const fallbackResults = new Array(testCases.length).fill(null);
-        const firstFallback = await executeViaRemoteFallback(lang, safeCode, testCases[0].input || "", 4000, options);
+        const runRemoteWithRetry = async (tc) => {
+          const inp = tc.input !== undefined ? tc.input : (tc.stdin ?? "");
+          let res = await executeViaRemoteFallback(lang, safeCode, inp, 6000, options).catch(() => null);
+          if (!res || res.isTimeout || res.isUnavailable) {
+            res = await executeViaRemoteFallback(lang, safeCode, inp, 7000, options).catch(() => null);
+          }
+          return res;
+        };
+
+        const firstFallback = await runRemoteWithRetry(testCases[0]);
         fallbackResults[0] = firstFallback;
         if (firstFallback && firstFallback.isCompileError) {
           for (let i = 1; i < testCases.length; i++) {
             fallbackResults[i] = { ...firstFallback };
           }
         } else if (firstFallback && testCases.length > 1) {
-          const CONCURRENCY = 5;
+          const CONCURRENCY = 3;
           for (let offset = 1; offset < testCases.length; offset += CONCURRENCY) {
             const slice = testCases.slice(offset, offset + CONCURRENCY);
-            const batchRes = await Promise.all(
-              slice.map((tc) => executeViaRemoteFallback(lang, safeCode, tc.input || "", 4000, options))
-            );
+            const batchRes = await Promise.all(slice.map((tc) => runRemoteWithRetry(tc)));
             for (let j = 0; j < batchRes.length; j++) {
               fallbackResults[offset + j] = batchRes[j];
             }
@@ -2602,7 +2621,8 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
               isRuntimeError: Boolean(res.isRuntimeError),
             };
           });
-          if (cacheKey && results.length > 0) {
+          const hasTransient = results.some((r) => r.isTimeout || r.isUnavailable);
+          if (cacheKey && results.length > 0 && !hasTransient) {
             batchEvaluationCache.set(cacheKey, results);
           }
           return results;

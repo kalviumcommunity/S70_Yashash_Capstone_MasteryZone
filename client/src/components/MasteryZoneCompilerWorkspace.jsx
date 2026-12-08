@@ -2786,7 +2786,9 @@ export default function MasteryZoneCompilerWorkspace({
       }
 
       const resultsArray = result?.results || result?.testResults || [];
-      let pCount = 0;
+      const pCount = resultsArray.filter(
+        (r) => r && (r.passed === true || r.passed === "true" || r.passed === 1 || r.status === "PASSED" || r.status === "ACCEPTED")
+      ).length;
 
       setAllTestCases((prev) => {
         const base = prev.length > 0
@@ -2805,7 +2807,6 @@ export default function MasteryZoneCompilerWorkspace({
           const r = resultsArray[i];
           if (r) {
             const isPassed = Boolean(r.passed === true || r.passed === "true" || r.passed === 1 || r.status === "PASSED" || r.status === "ACCEPTED");
-            if (isPassed) pCount++;
             updated[i] = {
               ...(updated[i] || {}),
               index: i + 1,
