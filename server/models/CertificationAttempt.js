@@ -39,9 +39,29 @@ const certificationAttemptSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["IN_PROGRESS", "SUBMITTED", "PASSED", "FAILED", "EVALUATED"],
+      enum: ["IN_PROGRESS", "FINALIZING", "SUBMITTED", "PASSED", "FAILED", "EVALUATED"],
       default: "IN_PROGRESS",
       index: true,
+    },
+    autoSubmissionReason: {
+      type: String,
+      default: "",
+    },
+    finalizationLock: {
+      type: Boolean,
+      default: false,
+    },
+    finalizingAt: {
+      type: Date,
+      default: null,
+    },
+    lastQuestionIndex: {
+      type: Number,
+      default: 0,
+    },
+    remainingSeconds: {
+      type: Number,
+      default: 5400,
     },
     percentage: {
       type: Number,
@@ -137,9 +157,11 @@ const certificationAttemptSchema = new mongoose.Schema(
       violationsCount: { type: Number, default: 0 },
       tabSwitches: { type: Number, default: 0 },
       fullscreenExits: { type: Number, default: 0 },
+      incidentIds: { type: [String], default: [] },
       events: [
         {
           type: { type: String }, // e.g. "TAB_SWITCH", "FULLSCREEN_EXIT", "FOCUS_LOST"
+          incidentId: { type: String, default: "" },
           timestamp: { type: Date, default: Date.now },
           sessionId: { type: String, default: "" },
           details: { type: String, default: "" },

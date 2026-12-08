@@ -548,3 +548,136 @@ export class ProctoringStreamRecorder {
     }
   }
 }
+
+/**
+ * Checks whether fullscreen is currently active across standard and vendor-prefixed browser APIs.
+ */
+export function isFullscreenActive(doc = typeof document !== "undefined" ? document : null) {
+  if (!doc) return false;
+  return Boolean(
+    doc.fullscreenElement ||
+      doc.webkitFullscreenElement ||
+      doc.mozFullScreenElement ||
+      doc.msFullscreenElement
+  );
+}
+
+/**
+ * Evaluates a MediaStream's health without conflating temporary audio/video mute with ended tracks.
+ */
+export function inspectMediaTrackHealth(stream, kind = "video") {
+  if (!stream) {
+    return { hasStream: false, hasTrack: false, live: false, enabled: false, muted: false, healthy: false };
+  }
+  const tracks =
+    kind === "audio"
+      ? stream.getAudioTracks?.() || []
+      : stream.getVideoTracks?.() || [];
+  if (tracks.length === 0) {
+    return { hasStream: true, hasTrack: false, live: false, enabled: false, muted: false, healthy: false };
+  }
+  const primary = tracks.find((t) => t.readyState === "live") || tracks[0];
+  const live = primary.readyState === "live" && stream.active !== false;
+  const enabled = primary.enabled !== false;
+  const muted = Boolean(primary.muted);
+  return {
+    hasStream: true,
+    hasTrack: true,
+    live,
+    enabled,
+    muted,
+    readyState: primary.readyState,
+    healthy: live && enabled,
+  };
+}
+
+/**
+ * Resolves a bounded unified question index in [0, Math.max(0, totalQuestions - 1)].
+ */
+export function resolveNextQuestionIndex(currentIndex, targetOrUpdater, totalQuestions) {
+  const safeTotal = Math.max(1, Number(totalQuestions) || 1);
+  const maxIndex = safeTotal - 1;
+  const cur = Math.max(0, Math.min(maxIndex, Number(currentIndex) || 0));
+  const nextRaw = typeof targetOrUpdater === "function" ? targetOrUpdater(cur, maxIndex) : targetOrUpdater;
+  const nextNum = Number.isFinite(Number(nextRaw)) ? Number(nextRaw) : cur;
+  return Math.max(0, Math.min(maxIndex, nextNum));
+}
+
+/**
+ * Returns the arrow navigation direction (-1 for Left, 1 for Right, or 0 if key should not navigate questions).
+ */
+export function getQuestionArrowDirection(event) {
+  if (!event) return 0;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return 0;
+
+  const key = event.key;
+  const code = event.code;
+  const keyCode = event.keyCode;
+  const isLeft = key === "ArrowLeft" || code === "ArrowLeft" || keyCode === 37;
+  const isRight = key === "ArrowRight" || code === "ArrowRight" || keyCode === 39;
+  if (!isLeft && !isRight) return 0;
+
+  const target = event.target;
+  const tag = target?.tagName?.toUpperCase?.() || "";
+  const inputType = String(target?.type || "").toLowerCase();
+  const isTextInput =
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    (tag === "INPUT" && !["radio", "checkbox", "button", "submit"].includes(inputType));
+
+  if (
+    isTextInput ||
+    target?.isContentEditable ||
+    target?.getAttribute?.("role") === "textbox" ||
+    (typeof target?.closest === "function" &&
+      (target.closest(".monaco-editor") || target.closest(".cm-editor") || target.closest('[role="textbox"]')))
+  ) {
+    return 0;
+  }
+
+  return isLeft ? -1 : 1;
+}
+
+/**
+ * Incident-based deduplication manager per proctoring monitoring channel.
+ * Ensures one continuous disruption emits one unique incidentId, while distinct resolved->rebroken incidents each consume one attempt.
+ */
+export function createProctoringIncidentManager() {
+  const activeByChannel = new Map();
+
+  const buildIncidentId = (channel) => {
+    const cleanChannel = String(channel || "GENERAL").toUpperCase().replace(/[^A-Z0-9_]/g, "");
+    const rand =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID().slice(0, 8)
+        : Math.random().toString(36).slice(2, 10);
+    return `inc_${cleanChannel}_${Date.now()}_${rand}`;
+  };
+
+  return {
+    beginIncident(channel, providedIncidentId = null) {
+      const key = String(channel || "GENERAL").toUpperCase();
+      if (activeByChannel.has(key)) {
+        return { incidentId: activeByChannel.get(key), isNew: false };
+      }
+      const incidentId =
+        typeof providedIncidentId === "string" && providedIncidentId.trim().length > 0
+          ? providedIncidentId.trim()
+          : buildIncidentId(key);
+      activeByChannel.set(key, incidentId);
+      return { incidentId, isNew: true };
+    },
+    isActive(channel) {
+      return activeByChannel.has(String(channel || "GENERAL").toUpperCase());
+    },
+    resolveIncident(channel) {
+      return activeByChannel.delete(String(channel || "GENERAL").toUpperCase());
+    },
+    clearAll() {
+      activeByChannel.clear();
+    },
+    getActiveChannels() {
+      return Array.from(activeByChannel.keys());
+    },
+  };
+}

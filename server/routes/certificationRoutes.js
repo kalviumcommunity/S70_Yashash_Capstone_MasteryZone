@@ -439,6 +439,17 @@ router.post("/attempt/start", authenticateToken, async (req, res) => {
             };
           });
 
+          const totalAllowedSecs = (activeAttempt.durationMinutes || 90) * 60;
+          const elapsedSecs = activeAttempt.startTime
+            ? Math.max(0, Math.floor((Date.now() - new Date(activeAttempt.startTime).getTime()) / 1000))
+            : 0;
+          const computedRemaining = Math.max(1, totalAllowedSecs - elapsedSecs);
+          const restoredRemaining =
+            activeAttempt.remainingSeconds > 0
+              ? Math.min(computedRemaining, activeAttempt.remainingSeconds)
+              : computedRemaining;
+          const vCount = activeAttempt.proctoring?.violationsCount || 0;
+
           return res.json({
             success: true,
             resumed: true,
@@ -450,6 +461,10 @@ router.post("/attempt/start", authenticateToken, async (req, res) => {
             status: activeAttempt.status,
             startTime: activeAttempt.startTime,
             durationMinutes: activeAttempt.durationMinutes,
+            remainingSeconds: restoredRemaining,
+            lastQuestionIndex: activeAttempt.lastQuestionIndex || 0,
+            chancesRemaining: Math.max(0, 5 - vCount),
+            autoSubmissionReason: activeAttempt.autoSubmissionReason || "",
             candidateName: activeAttempt.candidateName,
             selectedMcqs: sanitizedMcqs,
             mcqAnswers: Object.fromEntries(activeAttempt.mcqAnswers || new Map()),
@@ -779,6 +794,17 @@ router.get("/attempt/:attemptId", authenticateToken, async (req, res) => {
       };
     });
 
+    const totalAllowedSecs = (attempt.durationMinutes || 90) * 60;
+    const elapsedSecs = attempt.startTime
+      ? Math.max(0, Math.floor((Date.now() - new Date(attempt.startTime).getTime()) / 1000))
+      : 0;
+    const computedRemaining = Math.max(0, totalAllowedSecs - elapsedSecs);
+    const restoredRemaining =
+      attempt.remainingSeconds > 0
+        ? Math.min(computedRemaining, attempt.remainingSeconds)
+        : computedRemaining;
+    const vCount = attempt.proctoring?.violationsCount || 0;
+
     res.json({
       success: true,
       attemptId: attempt.attemptId,
@@ -789,6 +815,10 @@ router.get("/attempt/:attemptId", authenticateToken, async (req, res) => {
       startTime: attempt.startTime,
       submittedAt: attempt.submittedAt,
       durationMinutes: attempt.durationMinutes,
+      remainingSeconds: restoredRemaining,
+      lastQuestionIndex: attempt.lastQuestionIndex || 0,
+      chancesRemaining: Math.max(0, 5 - vCount),
+      autoSubmissionReason: attempt.autoSubmissionReason || "",
       candidateName: attempt.candidateName,
       selectedMcqs: sanitizedMcqs,
       mcqAnswers: Object.fromEntries(attempt.mcqAnswers || new Map()),
@@ -1084,148 +1114,216 @@ router.post("/attempt/:attemptId/heartbeat", authenticateToken, async (req, res)
     attempt.proctoring = attempt.proctoring || {};
     attempt.proctoring.activeSessionUpdatedAt = new Date();
     attempt.markModified("proctoring");
-    await attempt.save();
 
-    res.json({ success: true, active: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// -------------------------------------------------------------
-// 7. POST /api/certifications/attempt/:attemptId/proctoring-event
-// Records telemetry violations
-// -------------------------------------------------------------
-router.post("/attempt/:attemptId/proctoring-event", authenticateToken, async (req, res) => {
-  try {
-    const userId = await resolveSafeUserId(req.user);
-    const { type, details, timestamp, sessionId } = req.body;
-
-    const attempt = await CertificationAttempt.findOne({
-      attemptId: req.params.attemptId,
-      userId,
-      status: "IN_PROGRESS",
-    });
-
-    if (!attempt) {
-      return res.status(404).json({ error: "Active attempt not found" });
+    const { currentQuestionIndex, remainingSeconds, mcqAnswers, codingSubmissions } = req.body || {};
+    if (currentQuestionIndex !== undefined && Number.isFinite(Number(currentQuestionIndex))) {
+      attempt.lastQuestionIndex = Math.max(0, Number(currentQuestionIndex));
     }
-
-    if (!validateExamSessionToken(attempt, req)) {
-      return res.status(409).json({
-        code: "DUPLICATE_SESSION",
-        error: "This examination attempt is active in another tab or browser session.",
+    if (remainingSeconds !== undefined && Number.isFinite(Number(remainingSeconds))) {
+      attempt.remainingSeconds = Math.max(0, Number(remainingSeconds));
+    }
+    if (mcqAnswers && typeof mcqAnswers === "object") {
+      if (!attempt.mcqAnswers) attempt.mcqAnswers = new Map();
+      Object.entries(mcqAnswers).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== -1) {
+          if (typeof attempt.mcqAnswers.set === "function") {
+            attempt.mcqAnswers.set(String(k), Number(v));
+          } else {
+            attempt.mcqAnswers[String(k)] = Number(v);
+          }
+        }
       });
+      attempt.markModified("mcqAnswers");
     }
-
-    const parsedEventTime = timestamp ? new Date(timestamp) : new Date();
-    const now = Number.isNaN(parsedEventTime.getTime()) ? new Date() : parsedEventTime;
-    const events = attempt.proctoring.events || [];
-    const lastEvent = events.length > 0 ? events[events.length - 1] : null;
-
-    // Deduplicate repeat interruption events from browser within 5000ms
-    if (
-      lastEvent &&
-      lastEvent.timestamp &&
-      now.getTime() - new Date(lastEvent.timestamp).getTime() < 5000
-    ) {
-      return res.json({
-        success: true,
-        duplicateIgnored: true,
-        deduplicated: true,
-        violationsCount: attempt.proctoring.violationsCount || 0,
-        chancesRemaining: Math.max(0, 5 - (attempt.proctoring.violationsCount || 0)),
-        status: attempt.proctoring.status,
+    if (Array.isArray(codingSubmissions) && codingSubmissions.length > 0) {
+      codingSubmissions.forEach((sub, idx) => {
+        if (sub && sub.code !== undefined) {
+          if (!attempt.codingSubmissions[idx]) {
+            attempt.codingSubmissions[idx] = {
+              questionId: attempt.selectedCodingQuestions[idx]?.questionId || sub.questionId || `q_${idx}`,
+              code: sub.code,
+              language: sub.language || "python",
+              solved: false,
+              passedTests: 0,
+              totalTests: 10,
+              testResults: [],
+            };
+          } else {
+            attempt.codingSubmissions[idx].code = sub.code;
+            if (sub.language) attempt.codingSubmissions[idx].language = sub.language;
+          }
+        }
       });
-    }
-
-    attempt.proctoring.violationsCount = (attempt.proctoring.violationsCount || 0) + 1;
-    if (
-      type === "TAB_SWITCH" ||
-      type === "VISIBILITY_LOST" ||
-      type === "WINDOW_BLUR" ||
-      type === "PAGE_RELOAD" ||
-      type === "PAGE_RELOAD_ATTEMPT"
-    ) {
-      attempt.proctoring.tabSwitches = (attempt.proctoring.tabSwitches || 0) + 1;
-    } else if (type === "FULLSCREEN_EXIT") {
-      attempt.proctoring.fullscreenExits = (attempt.proctoring.fullscreenExits || 0) + 1;
-    }
-
-    attempt.proctoring.events.push({
-      type: type || "VIOLATION",
-      details: details || "Proctoring anomaly recorded",
-      timestamp: now,
-      sessionId: sessionId || attempt.attemptId,
-    });
-
-    // Flag attempt if violations exhaust all 5 chances
-    if (attempt.proctoring.violationsCount >= 5) {
-      attempt.proctoring.status = "FLAGGED";
-      pushAdminNotification({
-        title: "Proctoring Integrity Flagged — 5 Violations",
-        message: `${attempt.candidateName || "Candidate"} (${attempt.candidateEmail || "Student"}) exhausted all 5 recovery chances during ${attempt.certTitle || "Certification Exam"}. Assessment auto-locked.`,
-        type: "certification",
-        severity: "warning",
-        targetId: String(attempt._id),
-        actionUrl: "/admin/assessments",
-        io: req.app.get("io"),
-      }).catch(() => {});
-      logActivityAndBroadcast({
-        userId: attempt.userId,
-        userEmail: attempt.candidateEmail,
-        userName: attempt.candidateName,
-        type: "PROCTORING_VIOLATION",
-        title: "Proctoring Integrity Flagged — 5 Violations",
-        detail: `${attempt.candidateName || "Candidate"} exhausted all 5 recovery chances during ${attempt.certTitle || "Certification Exam"}. Assessment auto-locked.`,
-        category: "proctoring",
-        severity: "high",
-        metadata: { attemptId: String(attempt._id), violationsCount: attempt.proctoring.violationsCount },
-        io: req.app.get("io"),
-      }).catch(() => {});
+      attempt.markModified("codingSubmissions");
     }
 
     await attempt.save();
 
     res.json({
       success: true,
-      violationsCount: attempt.proctoring.violationsCount,
-      chancesRemaining: Math.max(0, 5 - attempt.proctoring.violationsCount),
-      status: attempt.proctoring.status,
+      active: true,
+      violationsCount: attempt.proctoring?.violationsCount || 0,
+      chancesRemaining: Math.max(0, 5 - (attempt.proctoring?.violationsCount || 0)),
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// -------------------------------------------------------------
-// 8. POST /api/certifications/attempt/:attemptId/finalize
-// Evaluates entire assessment, determines pass/fail, and issues certificate
-// -------------------------------------------------------------
-router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) => {
-  try {
-    const userId = await resolveSafeUserId(req.user);
-    invalidateEtag("certHistory", String(userId));
+const ALLOWED_PROCTORING_EVENT_TYPES = new Set([
+  "CAMERA_DISCONNECTED",
+  "MIC_DISCONNECTED",
+  "SCREEN_SHARE_STOPPED",
+  "FULLSCREEN_EXIT",
+  "TAB_SWITCH",
+  "VISIBILITY_LOST",
+  "WINDOW_BLUR",
+  "FOCUS_LOST",
+  "PAGE_RELOAD",
+  "PAGE_RELOAD_ATTEMPT",
+  "NAVIGATION_ATTEMPT",
+  "PERMISSION_REVOKED",
+  "DEVICE_DISCONNECTED",
+  "STREAM_INACTIVE",
+  "VIOLATION",
+]);
 
-    const attempt = await CertificationAttempt.findOne({
-      attemptId: req.params.attemptId,
-      userId,
-    });
+function getAlreadyFinalizedPayload(attempt, verdict, existingCert = null) {
+  return {
+    success: true,
+    alreadyFinalized: true,
+    attemptId: attempt.attemptId,
+    finalVerdict: attempt.status === "PASSED" ? "PASSED" : "FAILED",
+    autoSubmissionReason: attempt.autoSubmissionReason || "",
+    score: verdict.totalMarksObtained,
+    percentage: verdict.finalScorePercentage,
+    totalMarksObtained: verdict.totalMarksObtained,
+    totalMaxMarks: verdict.totalMaxMarks,
+    finalScorePercentage: verdict.finalScorePercentage,
+    mcqScore: verdict.mcqScore,
+    mcqPercentage: verdict.mcqPercentage,
+    mcqPassed: verdict.mcqPassed,
+    codingPassed: verdict.codingPassed,
+    proctoringPassed: verdict.proctoringPassed,
+    proctoringAudit: attempt.proctoring,
+    certificate: existingCert,
+  };
+}
 
-    if (!attempt) {
-      return res.status(404).json({ error: "Attempt not found" });
-    }
+async function finalizeCertificationAttempt({
+  attemptId,
+  userId,
+  req,
+  autoSubmissionReason = "",
+  mcqAnswers,
+  codingSubmissions,
+  skipTokenCheck = false,
+}) {
+  invalidateEtag("certHistory", String(userId));
 
-    if (attempt.status === "IN_PROGRESS" && !validateExamSessionToken(attempt, req)) {
-      return res.status(409).json({
+  const existing = await CertificationAttempt.findOne({ attemptId, userId });
+  if (!existing) {
+    return { httpStatus: 404, payload: { error: "Attempt not found" } };
+  }
+
+  if (!skipTokenCheck && existing.status === "IN_PROGRESS" && !validateExamSessionToken(existing, req)) {
+    return {
+      httpStatus: 409,
+      payload: {
         code: "DUPLICATE_SESSION",
         error: "This examination attempt is active in another tab or browser session.",
-      });
+      },
+    };
+  }
+
+  // Idempotency check if already finalized
+  if (existing.status === "PASSED" || existing.status === "FAILED") {
+    const existingVerdict = calculateCertificationVerdict(existing);
+    let existingCert = existing.certificateId
+      ? await IssuedCertificate.findOne({ certificateId: existing.certificateId })
+      : await IssuedCertificate.findOne({ attemptId: existing.attemptId });
+
+    let certPdfValid = false;
+    if (existingCert) {
+      const userScopedDir = existing.userId ? path.join(CERTIFICATES_DIR, String(existing.userId)) : null;
+      const userScopedPath = userScopedDir ? path.join(userScopedDir, `${existingCert.certificateId}.pdf`) : null;
+      const flatPath = path.join(CERTIFICATES_DIR, `${existingCert.certificateId}.pdf`);
+      certPdfValid = (userScopedPath && await isValidPdfFile(userScopedPath)) || (await isValidPdfFile(flatPath));
     }
 
+    if (existing.status === "FAILED" || (existing.finalVerdict === "FAILED" && !existingVerdict.passed)) {
+      return {
+        httpStatus: 200,
+        payload: getAlreadyFinalizedPayload(existing, existingVerdict, null),
+      };
+    }
+
+    if (existing.status === "PASSED" && existingCert && certPdfValid) {
+      return {
+        httpStatus: 200,
+        payload: getAlreadyFinalizedPayload(existing, existingVerdict, existingCert),
+      };
+    }
+    // Passed assessment without valid generated PDF remains retryable below
+  }
+
+  // Acquire atomic finalization lock so duplicate concurrent finalizations do not race
+  const staleLockCutoff = new Date(Date.now() - 60000);
+  const lockFilter =
+    existing.status === "PASSED"
+      ? { attemptId, userId, status: "PASSED" }
+      : {
+          attemptId,
+          userId,
+          status: { $in: ["IN_PROGRESS", "FINALIZING"] },
+          $or: [
+            { finalizationLock: { $ne: true } },
+            { finalizingAt: null },
+            { finalizingAt: { $lt: staleLockCutoff } },
+          ],
+        };
+
+  const attempt = await CertificationAttempt.findOneAndUpdate(
+    lockFilter,
+    {
+      $set: {
+        status: "FINALIZING",
+        finalizationLock: true,
+        finalizingAt: new Date(),
+        ...(autoSubmissionReason ? { autoSubmissionReason } : {}),
+      },
+    },
+    { new: true }
+  );
+
+  if (!attempt) {
+    const latest = await CertificationAttempt.findOne({ attemptId, userId });
+    if (latest && (latest.status === "PASSED" || latest.status === "FAILED")) {
+      const latestVerdict = calculateCertificationVerdict(latest);
+      const cert =
+        latest.status === "PASSED"
+          ? await IssuedCertificate.findOne(
+              latest.certificateId ? { certificateId: latest.certificateId } : { attemptId: latest.attemptId }
+            )
+          : null;
+      return { httpStatus: 200, payload: getAlreadyFinalizedPayload(latest, latestVerdict, cert) };
+    }
+    return {
+      httpStatus: 202,
+      payload: {
+        success: true,
+        finalizing: true,
+        attemptId,
+        status: "FINALIZING",
+        message: "Assessment evaluation and submission are already in progress.",
+      },
+    };
+  }
+
+  try {
     // Merge any latest client-side submitted MCQ answers if provided in payload
-    if (req.body.mcqAnswers && typeof req.body.mcqAnswers === "object") {
-      Object.entries(req.body.mcqAnswers).forEach(([k, v]) => {
+    if (mcqAnswers && typeof mcqAnswers === "object") {
+      Object.entries(mcqAnswers).forEach(([k, v]) => {
         if (v !== undefined && v !== null && v !== -1) {
           if (attempt.mcqAnswers && typeof attempt.mcqAnswers.set === "function") {
             attempt.mcqAnswers.set(String(k), Number(v));
@@ -1238,10 +1336,10 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
       attempt.markModified("mcqAnswers");
     }
 
-    // Merge any latest coding code/language updates, but strictly derive grading from server execution
-    if (Array.isArray(req.body.codingSubmissions) && req.body.codingSubmissions.length > 0) {
-      for (let idx = 0; idx < req.body.codingSubmissions.length; idx++) {
-        const sub = req.body.codingSubmissions[idx];
+    // Merge any latest coding code/language updates, strictly deriving grading from server execution
+    if (Array.isArray(codingSubmissions) && codingSubmissions.length > 0) {
+      for (let idx = 0; idx < codingSubmissions.length; idx++) {
+        const sub = codingSubmissions[idx];
         if (sub && sub.code) {
           if (!attempt.codingSubmissions[idx]) attempt.codingSubmissions[idx] = {};
           const prevCode = attempt.codingSubmissions[idx]?.code;
@@ -1254,7 +1352,6 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
           let passedTests = Number(attempt.codingSubmissions[idx]?.passedTests || 0);
           let testResults = attempt.codingSubmissions[idx]?.testResults || [];
 
-          // If code was replaced or never evaluated, re-evaluate authoritative test results on the server
           if (isCodeChanged || (!attempt.codingSubmissions[idx]?.submittedAt && allTests.length > 0)) {
             const evaluateTestCasesBatch = codingRoutes.evaluateTestCasesBatch;
             if (typeof evaluateTestCasesBatch === "function" && allTests.length > 0) {
@@ -1289,65 +1386,13 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
       attempt.markModified("codingSubmissions");
     }
 
-    // Merge violations count if provided in payload
-    if (req.body.violationsCount !== undefined && Number(req.body.violationsCount) > (attempt.proctoring.violationsCount || 0)) {
-      attempt.proctoring.violationsCount = Number(req.body.violationsCount);
-      if (attempt.proctoring.violationsCount >= 5) {
-        attempt.proctoring.status = "FLAGGED";
-      }
+    // Server-authoritative proctoring status check (never trust client-submitted violationsCount)
+    if ((attempt.proctoring?.violationsCount || 0) >= 5 || attempt.autoSubmissionReason === "MAX_INTERRUPTION_LIMIT_REACHED") {
+      if (!attempt.proctoring) attempt.proctoring = {};
+      attempt.proctoring.status = "FLAGGED";
     }
 
     const verdict = calculateCertificationVerdict(attempt);
-
-    // Idempotency: if already finalized with valid certificate and valid PDF on disk
-    if (attempt.status === "PASSED" || attempt.status === "FAILED") {
-      let existingCert = attempt.certificateId
-        ? await IssuedCertificate.findOne({ certificateId: attempt.certificateId })
-        : await IssuedCertificate.findOne({ attemptId: attempt.attemptId });
-
-      let certPdfValid = false;
-      if (existingCert) {
-        const userScopedDir = attempt.userId ? path.join(CERTIFICATES_DIR, String(attempt.userId)) : null;
-        const userScopedPath = userScopedDir ? path.join(userScopedDir, `${existingCert.certificateId}.pdf`) : null;
-        const flatPath = path.join(CERTIFICATES_DIR, `${existingCert.certificateId}.pdf`);
-        certPdfValid = (userScopedPath && await isValidPdfFile(userScopedPath)) || (await isValidPdfFile(flatPath));
-      }
-
-      if (attempt.status === "FAILED" || (attempt.finalVerdict === "FAILED" && !verdict.passed)) {
-        return res.json({
-          success: true,
-          alreadyFinalized: true,
-          attemptId: attempt.attemptId,
-          finalVerdict: "FAILED",
-          score: verdict.totalMarksObtained,
-          percentage: verdict.finalScorePercentage,
-          mcqScore: verdict.mcqScore,
-          mcqPassed: verdict.mcqPassed,
-          codingPassed: verdict.codingPassed,
-          proctoringPassed: verdict.proctoringPassed,
-          certificate: null,
-        });
-      }
-
-      if (attempt.status === "PASSED" && existingCert && certPdfValid) {
-        return res.json({
-          success: true,
-          alreadyFinalized: true,
-          attemptId: attempt.attemptId,
-          finalVerdict: "PASSED",
-          score: verdict.totalMarksObtained,
-          percentage: verdict.finalScorePercentage,
-          mcqScore: verdict.mcqScore,
-          mcqPassed: verdict.mcqPassed,
-          codingPassed: verdict.codingPassed,
-          proctoringPassed: verdict.proctoringPassed,
-          certificate: existingCert,
-        });
-      }
-      // Passed assessment without valid generated PDF is retryable!
-    }
-
-    // Authoritative grading using single standard calculation
     const mcqScore = verdict.mcqScore;
     const mcqPercentage = verdict.mcqPercentage;
     const passedCodingTests = verdict.passedCodingTests;
@@ -1362,6 +1407,8 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
 
     attempt.status = finalVerdict;
     attempt.finalVerdict = finalVerdict;
+    attempt.finalizationLock = false;
+    attempt.finalizingAt = null;
     attempt.mcqScore = mcqScore;
     attempt.mcqPassed = mcqPassed;
     attempt.codingPassed = codingPassed;
@@ -1375,7 +1422,6 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
     let issuedCert = null;
 
     if (passed) {
-      // 5. Issue Certificate (Idempotent: check if already exists for this attempt)
       let certificate = await IssuedCertificate.findOne({ attemptId: attempt.attemptId });
       let certificateId = certificate?.certificateId;
       if (!certificateId) {
@@ -1412,17 +1458,21 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
       }
 
       if (!fileWritten) {
-        // If PDF generation fails, do not mark completed or issue certificate; return recoverable error
         attempt.status = "IN_PROGRESS";
+        attempt.finalizationLock = false;
+        attempt.finalizingAt = null;
         await attempt.save();
-        return res.status(500).json({
-          success: false,
-          error: "Certificate PDF generation failed. Your assessment score has been saved; please retry finalization to issue your certificate.",
-          retryable: true,
-          finalVerdict,
-          score: totalMarksObtained,
-          percentage: finalScorePercentage,
-        });
+        return {
+          httpStatus: 500,
+          payload: {
+            success: false,
+            error: "Certificate PDF generation failed. Your assessment score has been saved; please retry finalization to issue your certificate.",
+            retryable: true,
+            finalVerdict,
+            score: totalMarksObtained,
+            percentage: finalScorePercentage,
+          },
+        };
       }
 
       if (!certificate) {
@@ -1451,7 +1501,6 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
       attempt.certificateId = certificate.certificateId;
       issuedCert = certificate;
 
-      // Update Certification model record
       await Certification.findOneAndUpdate(
         { userId, certId: attempt.certId },
         {
@@ -1465,7 +1514,6 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
         { upsert: true, new: true }
       );
 
-      // Log progress achievement
       try {
         await Progress.create({
           userId,
@@ -1482,7 +1530,6 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
         console.warn("Progress log note:", progErr.message);
       }
 
-      // Send real-time notification
       await pushNotification(req.app, {
         userId,
         title: "Official Certification Achieved!",
@@ -1494,14 +1541,10 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
         meta: { certificateId: certificate.certificateId },
       });
 
-      // Dispatch Official Certificate Email in background with attached PDF
       try {
         const userObj = await User.findById(userId).select("fullName username email role").lean();
         const recipientEmail = attempt.candidateEmail || userObj?.email || req.user?.email;
         const recipientName = attempt.candidateName || userObj?.fullName || userObj?.username || "Candidate";
-        const userScopedDir = attempt.userId ? path.join(CERTIFICATES_DIR, String(attempt.userId)) : null;
-        const userScopedPath = userScopedDir ? path.join(userScopedDir, `${certificate.certificateId}.pdf`) : null;
-        const flatPath = path.join(CERTIFICATES_DIR, `${certificate.certificateId}.pdf`);
         const targetPdf = (userScopedPath && await isValidPdfFile(userScopedPath)) ? userScopedPath : ((await isValidPdfFile(flatPath)) ? flatPath : null);
 
         if (recipientEmail && !isGuestAccount(recipientEmail)) {
@@ -1521,7 +1564,6 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
         console.warn("User lookup note for email:", userErr.message);
       }
     } else {
-      // Certification completed but score below passing threshold: dispatch evaluation result email
       try {
         const userObj = await User.findById(userId).select("fullName username email role").lean();
         const recipientEmail = attempt.candidateEmail || userObj?.email || req.user?.email;
@@ -1563,37 +1605,49 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
       app: req.app,
     }).catch(() => {});
 
-    // Notify Super Admin of examination completion
     pushAdminNotification({
-      title: passed ? "Certification Exam Passed" : "Certification Exam Completed",
+      title: passed
+        ? "Certification Exam Passed"
+        : attempt.autoSubmissionReason === "MAX_INTERRUPTION_LIMIT_REACHED"
+        ? "Certification Auto-Submitted (5 Interruptions)"
+        : "Certification Exam Completed",
       message: `${attempt.candidateName || "Candidate"} (${attempt.candidateEmail || "Student"}) completed ${attempt.certTitle} — Verdict: ${finalVerdict} (MCQ: ${mcqScore}/20, Coding: ${passedCodingTests}/20 tests).`,
       type: "certification",
       severity: passed ? "success" : "warning",
       targetId: String(attempt._id),
       actionUrl: "/admin/assessments",
-      io: req.app.get("io"),
+      io: req.app?.get("io"),
     }).catch(() => {});
+
     logActivityAndBroadcast({
       userId: attempt.userId,
       userEmail: attempt.candidateEmail,
       userName: attempt.candidateName,
       type: passed ? "CERTIFICATION_ISSUED" : "ASSESSMENT_COMPLETED",
-      title: passed ? "Certification Exam Passed" : "Certification Exam Completed",
+      title: passed
+        ? "Certification Exam Passed"
+        : attempt.autoSubmissionReason === "MAX_INTERRUPTION_LIMIT_REACHED"
+        ? "Certification Auto-Submitted (5 Interruptions)"
+        : "Certification Exam Completed",
       detail: `${attempt.candidateName || "Candidate"} completed ${attempt.certTitle} — Verdict: ${finalVerdict} (MCQ: ${mcqScore}/20, Coding: ${passedCodingTests}/20 tests).`,
       category: "assessment",
       severity: passed ? "low" : "medium",
-      metadata: { attemptId: String(attempt._id), passed, finalVerdict },
-      io: req.app.get("io"),
+      metadata: {
+        attemptId: String(attempt._id),
+        passed,
+        finalVerdict,
+        autoSubmissionReason: attempt.autoSubmissionReason || "",
+      },
+      io: req.app?.get("io"),
     }).catch(() => {});
 
-    // Broadcast to Admin Reports in real-time
-    // Real-time socket broadcast to Super Admin Centralized Reports
     try {
       const adminRouter = require("./adminRoutes");
       if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
     } catch {}
+
     try {
-      const io = req.app.get("io");
+      const io = req.app?.get("io");
       if (io) {
         const adminCertReport = {
           id: attempt._id,
@@ -1610,6 +1664,7 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
           verificationCode: attempt.certificateId || String(attempt.attemptId || attempt._id).slice(-8).toUpperCase(),
           date: new Date(),
           status: finalVerdict,
+          autoSubmissionReason: attempt.autoSubmissionReason || "",
           reportUrl: `/assessment-report/${attempt.attemptId}`,
         };
         io.emit("NEW_REPORT", adminCertReport);
@@ -1618,7 +1673,18 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
           attemptId: attempt.attemptId,
           userId: String(userId),
           passed,
+          autoSubmissionReason: attempt.autoSubmissionReason || "",
         });
+        if (attempt.autoSubmissionReason === "MAX_INTERRUPTION_LIMIT_REACHED") {
+          io.emit("CERTIFICATION_AUTO_SUBMITTED", {
+            attemptId: attempt.attemptId,
+            userId: String(userId),
+            finalVerdict,
+            score: totalMarksObtained,
+            percentage: finalScorePercentage,
+            autoSubmissionReason: attempt.autoSubmissionReason,
+          });
+        }
         if (issuedCert) {
           io.emit("NEW_CERTIFICATE", {
             certificateId: issuedCert.certificateId,
@@ -1630,42 +1696,290 @@ router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) 
       console.warn("Socket notification warning for certification:", socketErr.message);
     }
 
-    res.json({
-      success: true,
-      alreadyFinalized: false,
-      attemptId: attempt.attemptId,
-      finalVerdict,
-      score: totalMarksObtained,
-      percentage: finalScorePercentage,
-      totalMarksObtained,
-      totalMaxMarks,
-      finalScorePercentage,
-      mcqScore,
-      mcqPercentage,
-      mcqPassed,
-      codingPassed,
-      proctoringPassed,
-      scores: {
+    return {
+      httpStatus: 200,
+      payload: {
+        success: true,
+        alreadyFinalized: false,
+        attemptId: attempt.attemptId,
+        finalVerdict,
+        autoSubmissionReason: attempt.autoSubmissionReason || "",
+        score: totalMarksObtained,
+        percentage: finalScorePercentage,
+        totalMarksObtained,
+        totalMaxMarks,
+        finalScorePercentage,
         mcqScore,
-        mcqTotal: 20,
         mcqPercentage,
         mcqPassed,
-        codingSolvedCount: (attempt.codingSubmissions || []).filter((s) => s.solved).length,
         codingPassed,
-        passedAll: passed,
+        proctoringPassed,
+        scores: {
+          mcqScore,
+          mcqTotal: 20,
+          mcqPercentage,
+          mcqPassed,
+          codingSolvedCount: (attempt.codingSubmissions || []).filter((s) => s.solved).length,
+          codingPassed,
+          passedAll: passed,
+        },
+        proctoringAudit: attempt.proctoring,
+        codingSubmissions: (attempt.codingSubmissions || []).map((s) => ({
+          questionId: s.questionId,
+          solved: s.solved,
+          passedTests: s.passedTests,
+          totalTests: s.totalTests,
+        })),
+        certificate: issuedCert,
+        message: passed
+          ? `Congratulations ${attempt.candidateName}! You have successfully earned your official ${attempt.certTitle} credential.`
+          : attempt.autoSubmissionReason === "MAX_INTERRUPTION_LIMIT_REACHED"
+          ? `Examination automatically submitted due to reaching 5/5 proctoring interruptions. MCQ score: ${mcqScore}/20, Coding: ${(attempt.codingSubmissions || []).filter((s) => s.solved).length}/2 challenges.`
+          : `Assessment not passed. You scored ${mcqScore}/20 on MCQs (min 16 required) and solved ${(attempt.codingSubmissions || []).filter((s) => s.solved).length}/2 coding challenges. Review the syllabus and try again.`,
       },
-      proctoringAudit: attempt.proctoring,
-      codingSubmissions: (attempt.codingSubmissions || []).map((s) => ({
-        questionId: s.questionId,
-        solved: s.solved,
-        passedTests: s.passedTests,
-        totalTests: s.totalTests,
-      })),
-      certificate: issuedCert,
-      message: passed
-        ? `Congratulations ${attempt.candidateName}! You have successfully earned your official ${attempt.certTitle} credential.`
-        : `Assessment not passed. You scored ${mcqScore}/20 on MCQs (min 16 required) and solved ${(attempt.codingSubmissions || []).filter((s) => s.solved).length}/2 coding challenges. Review the syllabus and try again.`,
+    };
+  } catch (err) {
+    try {
+      await CertificationAttempt.updateOne(
+        { attemptId, userId, status: "FINALIZING" },
+        { $set: { status: "IN_PROGRESS", finalizationLock: false, finalizingAt: null } }
+      );
+    } catch {}
+    throw err;
+  }
+}
+
+// -------------------------------------------------------------
+// 7. POST /api/certifications/attempt/:attemptId/proctoring-event
+// Records telemetry violations atomically using incidentId deduplication
+// -------------------------------------------------------------
+router.post("/attempt/:attemptId/proctoring-event", authenticateToken, async (req, res) => {
+  try {
+    const userId = await resolveSafeUserId(req.user);
+    const {
+      type,
+      details,
+      timestamp,
+      sessionId,
+      incidentId,
+      mcqAnswers,
+      codingSubmissions,
+    } = req.body || {};
+
+    const normalizedType = ALLOWED_PROCTORING_EVENT_TYPES.has(String(type || "").toUpperCase())
+      ? String(type).toUpperCase()
+      : "VIOLATION";
+
+    const existing = await CertificationAttempt.findOne({
+      attemptId: req.params.attemptId,
+      userId,
     });
+
+    if (!existing) {
+      return res.status(404).json({ error: "Active attempt not found" });
+    }
+
+    if (
+      existing.status === "PASSED" ||
+      existing.status === "FAILED" ||
+      existing.status === "FINALIZING"
+    ) {
+      const vCount = existing.proctoring?.violationsCount || 5;
+      return res.json({
+        success: true,
+        autoSubmitted: true,
+        finalized: existing.status === "PASSED" || existing.status === "FAILED",
+        finalizing: existing.status === "FINALIZING",
+        attemptId: existing.attemptId,
+        status: existing.proctoring?.status || "FLAGGED",
+        attemptStatus: existing.status,
+        violationsCount: vCount,
+        chancesRemaining: Math.max(0, 5 - vCount),
+        autoSubmissionReason: existing.autoSubmissionReason || "MAX_INTERRUPTION_LIMIT_REACHED",
+      });
+    }
+
+    if (!validateExamSessionToken(existing, req)) {
+      return res.status(409).json({
+        code: "DUPLICATE_SESSION",
+        error: "This examination attempt is active in another tab or browser session.",
+      });
+    }
+
+    const parsedEventTime = timestamp ? new Date(timestamp) : new Date();
+    const now = Number.isNaN(parsedEventTime.getTime()) ? new Date() : parsedEventTime;
+    const safeIncidentId =
+      typeof incidentId === "string" && incidentId.trim().length > 0
+        ? incidentId.trim().slice(0, 128)
+        : `inc_${normalizedType}_${now.getTime()}_${crypto.randomBytes(4).toString("hex")}`;
+
+    const isTabFocusOrReload =
+      normalizedType === "TAB_SWITCH" ||
+      normalizedType === "VISIBILITY_LOST" ||
+      normalizedType === "WINDOW_BLUR" ||
+      normalizedType === "FOCUS_LOST" ||
+      normalizedType === "PAGE_RELOAD" ||
+      normalizedType === "PAGE_RELOAD_ATTEMPT" ||
+      normalizedType === "NAVIGATION_ATTEMPT";
+    const isFullscreenExit = normalizedType === "FULLSCREEN_EXIT";
+
+    const incFields = {
+      "proctoring.violationsCount": 1,
+      ...(isTabFocusOrReload ? { "proctoring.tabSwitches": 1 } : {}),
+      ...(isFullscreenExit ? { "proctoring.fullscreenExits": 1 } : {}),
+    };
+
+    const eventRecord = {
+      type: normalizedType,
+      details: details || "Proctoring anomaly recorded",
+      timestamp: now,
+      sessionId: sessionId || existing.attemptId,
+      incidentId: safeIncidentId,
+    };
+
+    const updatedAttempt = await CertificationAttempt.findOneAndUpdate(
+      {
+        attemptId: req.params.attemptId,
+        userId,
+        status: "IN_PROGRESS",
+        "proctoring.incidentIds": { $ne: safeIncidentId },
+      },
+      {
+        $inc: incFields,
+        $push: {
+          "proctoring.incidentIds": safeIncidentId,
+          "proctoring.events": eventRecord,
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedAttempt) {
+      const latestAttempt = await CertificationAttempt.findOne({
+        attemptId: req.params.attemptId,
+        userId,
+      });
+
+      if (!latestAttempt) {
+        return res.status(404).json({ error: "Active attempt not found" });
+      }
+
+      const vCount = latestAttempt.proctoring?.violationsCount || 0;
+      if (latestAttempt.status !== "IN_PROGRESS") {
+        return res.json({
+          success: true,
+          autoSubmitted: true,
+          finalized: latestAttempt.status === "PASSED" || latestAttempt.status === "FAILED",
+          finalizing: latestAttempt.status === "FINALIZING",
+          attemptId: latestAttempt.attemptId,
+          status: latestAttempt.proctoring?.status || "FLAGGED",
+          attemptStatus: latestAttempt.status,
+          violationsCount: vCount,
+          chancesRemaining: Math.max(0, 5 - vCount),
+          autoSubmissionReason: latestAttempt.autoSubmissionReason || "MAX_INTERRUPTION_LIMIT_REACHED",
+        });
+      }
+
+      return res.json({
+        success: true,
+        duplicateIgnored: true,
+        deduplicated: true,
+        incidentId: safeIncidentId,
+        violationsCount: vCount,
+        chancesRemaining: Math.max(0, 5 - vCount),
+        status: latestAttempt.proctoring?.status || "ACTIVE",
+        autoSubmitted: false,
+      });
+    }
+
+    const newViolationsCount = updatedAttempt.proctoring?.violationsCount || 0;
+    const chancesRemaining = Math.max(0, 5 - newViolationsCount);
+
+    if (newViolationsCount >= 5) {
+      await CertificationAttempt.updateOne(
+        { attemptId: updatedAttempt.attemptId, userId },
+        { $set: { "proctoring.status": "FLAGGED" } }
+      );
+
+      pushAdminNotification({
+        title: "Proctoring Integrity Flagged — 5 Violations",
+        message: `${updatedAttempt.candidateName || "Candidate"} (${updatedAttempt.candidateEmail || "Student"}) exhausted all 5 recovery chances during ${updatedAttempt.certTitle || "Certification Exam"}. Examination auto-submitted.`,
+        type: "certification",
+        severity: "warning",
+        targetId: String(updatedAttempt._id),
+        actionUrl: "/admin/assessments",
+        io: req.app.get("io"),
+      }).catch(() => {});
+
+      logActivityAndBroadcast({
+        userId: updatedAttempt.userId,
+        userEmail: updatedAttempt.candidateEmail,
+        userName: updatedAttempt.candidateName,
+        type: "PROCTORING_VIOLATION",
+        title: "Proctoring Integrity Flagged — 5 Violations",
+        detail: `${updatedAttempt.candidateName || "Candidate"} exhausted all 5 recovery chances during ${updatedAttempt.certTitle || "Certification Exam"}. Examination auto-submitted.`,
+        category: "proctoring",
+        severity: "high",
+        metadata: { attemptId: String(updatedAttempt._id), violationsCount: newViolationsCount },
+        io: req.app.get("io"),
+      }).catch(() => {});
+
+      const finalizeOutcome = await finalizeCertificationAttempt({
+        attemptId: updatedAttempt.attemptId,
+        userId,
+        req,
+        autoSubmissionReason: "MAX_INTERRUPTION_LIMIT_REACHED",
+        mcqAnswers,
+        codingSubmissions,
+        skipTokenCheck: true,
+      });
+
+      const finalPayload = finalizeOutcome?.payload || {};
+      return res.json({
+        success: true,
+        incidentId: safeIncidentId,
+        violationsCount: newViolationsCount,
+        chancesRemaining: 0,
+        status: "FLAGGED",
+        autoSubmitted: true,
+        autoSubmissionReason: "MAX_INTERRUPTION_LIMIT_REACHED",
+        finalized: finalizeOutcome.httpStatus === 200 && Boolean(finalPayload.finalVerdict),
+        finalResult: finalPayload,
+      });
+    }
+
+    return res.json({
+      success: true,
+      incidentId: safeIncidentId,
+      violationsCount: newViolationsCount,
+      chancesRemaining,
+      status: updatedAttempt.proctoring?.status || "ACTIVE",
+      autoSubmitted: false,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// -------------------------------------------------------------
+// 8. POST /api/certifications/attempt/:attemptId/finalize
+// Evaluates entire assessment, determines pass/fail, and issues certificate
+// -------------------------------------------------------------
+router.post("/attempt/:attemptId/finalize", authenticateToken, async (req, res) => {
+  try {
+    const userId = await resolveSafeUserId(req.user);
+    const { mcqAnswers, codingSubmissions, autoSubmissionReason } = req.body || {};
+    const outcome = await finalizeCertificationAttempt({
+      attemptId: req.params.attemptId,
+      userId,
+      req,
+      autoSubmissionReason:
+        typeof autoSubmissionReason === "string" ? autoSubmissionReason.trim().slice(0, 64) : "",
+      mcqAnswers,
+      codingSubmissions,
+      skipTokenCheck: false,
+    });
+    return res.status(outcome.httpStatus).json(outcome.payload);
   } catch (err) {
     console.error("Finalization error:", err);
     res.status(500).json({ error: err.message || "Failed to finalize certification attempt" });

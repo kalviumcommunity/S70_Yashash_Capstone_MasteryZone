@@ -8,7 +8,15 @@ import ThemeToggle from "./ThemeToggle.jsx";
 import logoIcon from "../assets/logo_icon_transparent.png";
 import useNavigationLock from "../hooks/useNavigationLock";
 import { deduplicatedFetch } from "../utils/apiClient";
-import { ProctoringStreamRecorder, captureVideoSnapshot } from "../utils/proctoringRecorder";
+import {
+  ProctoringStreamRecorder,
+  captureVideoSnapshot,
+  isFullscreenActive,
+  inspectMediaTrackHealth,
+  resolveNextQuestionIndex,
+  getQuestionArrowDirection,
+  createProctoringIncidentManager,
+} from "../utils/proctoringRecorder";
 import "./CertificationExamWorkspace.css";
 import {
   LuAward,
@@ -367,26 +375,26 @@ export default function CertificationExamWorkspace({
   const isResumingActive = Boolean(
     savedSession &&
       savedSession.attemptId &&
+      !/^cert_att_/i.test(String(savedSession.attemptId)) &&
       savedSession.status === "IN_PROGRESS" &&
       (savedSession.certId === certId || !certId)
   );
 
   // Workflow Stage: "gate" | "active"
   const [stage, setStage] = useState(() => (isResumingActive ? "active" : "gate"));
+  const [attemptStartError, setAttemptStartError] = useState(null);
+  const pendingGateDataRef = useRef(null);
   const [alreadyCertifiedInfo, setAlreadyCertifiedInfo] = useState(null);
-  const [attemptId, setAttemptId] = useState(() => savedSession?.attemptId || null);
+  const [attemptId, setAttemptId] = useState(() => (isResumingActive ? savedSession?.attemptId : null));
   const [attemptNumber, setAttemptNumber] = useState(1);
   const [candidateName, setCandidateName] = useState(() => currentUserName || "Candidate");
   const [secondsRemaining, setSecondsRemaining] = useState(() => savedSession?.secondsRemaining || 5394); // ~89m 54s default
   const [isTimerRunning, setIsTimerRunning] = useState(true);
 
-  // Unified Question Index (0..21 for Questions 1..22)
-  // Index 0..19: MCQs (Q1 to Q20)
-  // Index 20: Coding Question 1 (Q21)
-  // Index 21: Coding Question 2 (Q22)
+  // Unified Question Index (0 .. totalQuestions - 1)
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(() => {
     if (savedSession && typeof savedSession.currentQuestionIndex === "number") {
-      return Math.max(0, Math.min(21, savedSession.currentQuestionIndex));
+      return Math.max(0, savedSession.currentQuestionIndex);
     }
     return 0;
   });
@@ -416,6 +424,26 @@ export default function CertificationExamWorkspace({
     },
   ]);
 
+  // Dynamic Question Boundaries & Unified Navigation Helper
+  const mcqCount = Array.isArray(selectedMcqs) && selectedMcqs.length > 0 ? selectedMcqs.length : 20;
+  const codingCount =
+    Array.isArray(selectedCodingQuestions) && selectedCodingQuestions.length > 0
+      ? selectedCodingQuestions.length
+      : 2;
+  const totalQuestionsCount = mcqCount + codingCount;
+  const maxQuestionIndex = Math.max(0, totalQuestionsCount - 1);
+  const totalQuestionsCountRef = useRef(totalQuestionsCount);
+  useEffect(() => {
+    totalQuestionsCountRef.current = totalQuestionsCount;
+    setCurrentQuestionIndex((prev) => resolveNextQuestionIndex(prev, prev, totalQuestionsCount));
+  }, [totalQuestionsCount]);
+
+  const navigateQuestion = useCallback((targetOrUpdater) => {
+    setCurrentQuestionIndex((prev) =>
+      resolveNextQuestionIndex(prev, targetOrUpdater, totalQuestionsCountRef.current)
+    );
+  }, []);
+
   // -----------------------------------------------------------------
   // 5 Life Chances & Interruption System
   // -----------------------------------------------------------------
@@ -425,11 +453,14 @@ export default function CertificationExamWorkspace({
     recoveryChancesRef.current = recoveryChancesRemaining;
   }, [recoveryChancesRemaining]);
   const [violationsCount, setViolationsCount] = useState(0);
+  const [violationsLog, setViolationsLog] = useState([]);
   const [isRecoveryModalOpen, setIsRecoveryModalOpen] = useState(false);
   const [recoveryReason, setRecoveryReason] = useState("");
   const [recoveryTimestamp, setRecoveryTimestamp] = useState(null);
   const [isReverifying, setIsReverifying] = useState(false);
   const [isTerminated, setIsTerminated] = useState(false);
+  const [autoSubmissionReason, setAutoSubmissionReason] = useState("");
+  const incidentManagerRef = useRef(createProctoringIncidentManager());
 
   // Live Proctoring Media Streams (Continuous across MCQs & Coding)
   const [cameraStream, setCameraStream] = useState(null);
@@ -499,7 +530,6 @@ export default function CertificationExamWorkspace({
   const isSubmittedRef = useRef(false);
   const isFinalizingRef = useRef(false);
   const showConfirmModalRef = useRef(false);
-  const violationCooldownRef = useRef(false);
   const immunityUntilRef = useRef(Date.now() + 1500);
   const secondsRemainingRef = useRef(secondsRemaining);
   const currentQuestionIndexRef = useRef(currentQuestionIndex);
@@ -687,39 +717,49 @@ export default function CertificationExamWorkspace({
     }
   }, [screenStream, proctoringViewMode, stage, currentQuestionIndex]);
 
+  const applyFinalizedResultRef = useRef(null);
+
   // -------------------------------------------------------------
   // 1. Start or Resume Proctored Attempt with Gate Data
   // -------------------------------------------------------------
   const startOrResumeAttempt = async (securityGateData, isResumeTrigger = false) => {
     setIsLoading(true);
+    setAttemptStartError(null);
+    if (securityGateData) {
+      pendingGateDataRef.current = securityGateData;
+    }
+
     try {
-      if (securityGateData?.cameraStream) {
-        setCameraStream(securityGateData.cameraStream);
+      const effectiveGateData = securityGateData || pendingGateDataRef.current;
+      if (effectiveGateData?.cameraStream) {
+        setCameraStream(effectiveGateData.cameraStream);
       }
-      if (securityGateData?.screenStream) {
-        setScreenStream(securityGateData.screenStream);
+      if (effectiveGateData?.screenStream) {
+        setScreenStream(effectiveGateData.screenStream);
       }
-      if (securityGateData?.micStream) {
-        setMicStream(securityGateData.micStream);
+      if (effectiveGateData?.micStream) {
+        setMicStream(effectiveGateData.micStream);
       }
-      if (securityGateData?.batteryInfo) {
-        setBatteryInfo(securityGateData.batteryInfo);
+      if (effectiveGateData?.batteryInfo) {
+        setBatteryInfo(effectiveGateData.batteryInfo);
       }
 
-      if (isResumeTrigger && !securityGateData?.cameraStream) {
+      if (isResumeTrigger && !effectiveGateData?.cameraStream) {
         ensureMediaStreams();
       }
       const token = localStorage.getItem("token") || sessionStorage.getItem("token");
       const isStartingFresh = !isResumeTrigger;
 
       let data = null;
+      let lastErrorMessage = "Unable to connect to the certification examination server. Please retry.";
+
       try {
         let res;
         const startBody = JSON.stringify({
           certId,
           certTitle,
           forceNew: isStartingFresh,
-          candidatePhoto: securityGateData?.candidatePhoto || null,
+          candidatePhoto: effectiveGateData?.candidatePhoto || null,
           clientSessionToken: tabSessionTokenRef.current,
         });
         const startHeaders = {
@@ -768,12 +808,13 @@ export default function CertificationExamWorkspace({
             toast.info("You have already passed this certification! Retaking is not allowed.", {
               toastId: "cert_already_certified",
             });
+            setIsLoading(false);
             return;
           }
-          console.warn("Attempt start API returned non-OK status:", res.status, err);
+          lastErrorMessage = err.error || `Certification server returned HTTP ${res.status}. Your drafts are preserved—please retry.`;
         }
       } catch (fetchErr) {
-        console.warn("Attempt start network issue, falling back to local attempt session:", fetchErr.message);
+        lastErrorMessage = fetchErr?.message || lastErrorMessage;
       }
 
       if (data && (data.alreadyCertified || data.isPassed)) {
@@ -782,40 +823,16 @@ export default function CertificationExamWorkspace({
         return;
       }
 
-      // If server could not be reached or returned an error, fallback to client-side session so user is never stuck
-      if (!data) {
-        const fallbackAttemptId = `cert_att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        data = {
-          attemptId: fallbackAttemptId,
-          certId,
-          certTitle,
-          attemptNumber: attemptNumber || 1,
-          candidateName: securityGateData?.candidateDetails?.fullName || candidateName || currentUserName || "Candidate",
-          selectedMcqs: DEFAULT_CERT_MCQS,
-          mcqAnswers: {},
-          selectedCodingQuestions: DEFAULT_CERT_CODING_QUESTIONS,
-          codingSubmissions: DEFAULT_CERT_CODING_QUESTIONS.map((q) => ({
-            questionId: q.questionId || q.id,
-            code: q.starterCode?.python || "# Enter your solution below\n",
-            language: "python",
-            solved: false,
-            passedTests: 0,
-            totalTests: Array.isArray(q.testCases) ? q.testCases.length : 0,
-            testResults: [],
-          })),
-          durationMinutes: 90,
-          proctoring: {
-            status: "COMPLIANT",
-            violationsCount: 0,
-          },
-        };
+      if (!data || !data.attemptId) {
+        setAttemptStartError(lastErrorMessage);
+        toast.error(lastErrorMessage, { toastId: "cert_start_error" });
+        return;
       }
 
       // If candidate is starting a fresh valid attempt, clear stale drafts and submitted flags
       if (currentUserId && isStartingFresh) {
         localStorage.removeItem(`mz_${currentUserId}_cert_${certId}_submitted`);
         localStorage.removeItem(`mz_${currentUserId}_cert_${certId}_report_url`);
-        // Remove stale draft code from previous attempts
         try {
           Object.keys(localStorage).forEach((key) => {
             if (key.startsWith(`mz_${currentUserId}_draft_`) || key.startsWith(`mz_${currentUserId}_lang_`)) {
@@ -825,20 +842,51 @@ export default function CertificationExamWorkspace({
         } catch {}
       }
 
+      const nextMcqs = Array.isArray(data.selectedMcqs) && data.selectedMcqs.length > 0 ? data.selectedMcqs : DEFAULT_CERT_MCQS;
+      const nextCoding =
+        Array.isArray(data.selectedCodingQuestions) && data.selectedCodingQuestions.length > 0
+          ? data.selectedCodingQuestions
+          : DEFAULT_CERT_CODING_QUESTIONS;
+      const nextTotalQuestions = nextMcqs.length + nextCoding.length;
+
       setAttemptId(data.attemptId);
       setAttemptNumber(data.attemptNumber || 1);
       setCandidateName(data.candidateName || "Candidate");
-      setSelectedMcqs(data.selectedMcqs || DEFAULT_CERT_MCQS);
-      // Guarantee fresh attempt starts with 0 answers and question index 0
+      setSelectedMcqs(nextMcqs);
+      setSelectedCodingQuestions(nextCoding);
       setMcqAnswers(isStartingFresh ? {} : (data.mcqAnswers || {}));
-      setFlaggedMcqs(new Set());
-      setCurrentQuestionIndex(0);
-      setSelectedCodingQuestions(data.selectedCodingQuestions || DEFAULT_CERT_CODING_QUESTIONS);
+      if (isStartingFresh) {
+        setFlaggedMcqs(new Set());
+      }
+
+      const restoredIndex =
+        isResumeTrigger || data.resumed
+          ? resolveNextQuestionIndex(
+              0,
+              data.lastQuestionIndex ?? savedSession?.currentQuestionIndex ?? 0,
+              nextTotalQuestions
+            )
+          : 0;
+      setCurrentQuestionIndex(restoredIndex);
+
+      const defaultSeconds = data.durationMinutes ? data.durationMinutes * 60 : 5400;
+      const restoredSeconds =
+        isResumeTrigger || data.resumed
+          ? Math.max(
+              1,
+              Number(
+                data.remainingSeconds ??
+                  savedSession?.secondsRemaining ??
+                  defaultSeconds
+              )
+            )
+          : defaultSeconds;
+      setSecondsRemaining(restoredSeconds);
 
       if (Array.isArray(data.codingSubmissions) && data.codingSubmissions.length > 0 && !isStartingFresh) {
         setCodingSubmissions(
           data.codingSubmissions.map((sub, idx) => ({
-            code: sub.code || data.selectedCodingQuestions[idx]?.starterCode?.python || "# Enter your code below\n",
+            code: sub.code || nextCoding[idx]?.starterCode?.python || "# Enter your code below\n",
             language: sub.language || "python",
             solved: Boolean(sub.solved),
             passedTests: sub.passedTests || 0,
@@ -846,10 +894,9 @@ export default function CertificationExamWorkspace({
             testResults: sub.testResults || [],
           }))
         );
-      } else if (Array.isArray(data.selectedCodingQuestions)) {
-        // Pristine starter code for brand new attempt
+      } else {
         setCodingSubmissions(
-          data.selectedCodingQuestions.map((q) => ({
+          nextCoding.map((q) => ({
             code: q.starterCode?.python || "# Enter your code below\n",
             language: "python",
             solved: false,
@@ -860,28 +907,39 @@ export default function CertificationExamWorkspace({
         );
       }
 
+      incidentManagerRef.current.clearAll();
       if (data.proctoring && !isStartingFresh) {
         const viols = data.proctoring.violationsCount || 0;
         const rem = Math.max(0, 5 - viols);
         setViolationsCount(viols);
+        setViolationsLog(Array.isArray(data.proctoring.events) ? data.proctoring.events : []);
         recoveryChancesRef.current = rem;
         setRecoveryChancesRemaining(rem);
+        if (viols >= 5 || data.autoSubmissionReason === "MAX_INTERRUPTION_LIMIT_REACHED") {
+          setIsTerminated(true);
+          setAutoSubmissionReason("MAX_INTERRUPTION_LIMIT_REACHED");
+          setIsRecoveryModalOpen(true);
+          isRecoveryModalOpenRef.current = true;
+        }
       } else {
         setViolationsCount(0);
+        setViolationsLog([]);
         recoveryChancesRef.current = 5;
         setRecoveryChancesRemaining(5);
+        setIsTerminated(false);
+        setAutoSubmissionReason("");
       }
 
-      // Save active session to localStorage and sessionStorage so reload won't exit the test
+      // Save active session to localStorage and sessionStorage so reload restores exact exam position
       const sessionObj = JSON.stringify({
         userId: currentUserId,
         attemptId: data.attemptId,
         certId,
         certTitle,
-        currentQuestionIndex: currentQuestionIndexRef.current || 0,
-        secondsRemaining: data.durationMinutes ? data.durationMinutes * 60 : 5400,
+        currentQuestionIndex: restoredIndex,
+        secondsRemaining: restoredSeconds,
         status: "IN_PROGRESS",
-        startedAt: Date.now(),
+        startedAt: savedSession?.startedAt || Date.now(),
         updatedAt: Date.now(),
       });
       if (currentUserId) {
@@ -893,7 +951,7 @@ export default function CertificationExamWorkspace({
 
       // Enter fullscreen if permitted
       try {
-        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        if (!isFullscreenActive(document) && document.documentElement.requestFullscreen) {
           document.documentElement.requestFullscreen().catch(() => {});
         }
       } catch {}
@@ -916,26 +974,9 @@ export default function CertificationExamWorkspace({
       }
     } catch (err) {
       console.error("Critical error in startOrResumeAttempt:", err);
-      const fallbackAttemptId = `cert_att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      setAttemptId(fallbackAttemptId);
-      setSelectedMcqs(DEFAULT_CERT_MCQS);
-      setSelectedCodingQuestions(DEFAULT_CERT_CODING_QUESTIONS);
-      setCodingSubmissions(
-        DEFAULT_CERT_CODING_QUESTIONS.map((q) => ({
-          code: q.starterCode?.python || "# Enter your code below\n",
-          language: "python",
-          solved: false,
-          passedTests: 0,
-          totalTests: 10,
-          testResults: [],
-        }))
-      );
-      setStage("active");
-      toast.success("Proctored examination active!", {
-        toastId: "cert_gate_toast_fallback",
-        position: "bottom-right",
-        autoClose: 1500,
-      });
+      const errMsg = err?.message || "Failed to initialize certification attempt on server. Please retry.";
+      setAttemptStartError(errMsg);
+      toast.error(errMsg, { toastId: "cert_start_critical_err" });
     } finally {
       setIsLoading(false);
     }
@@ -986,10 +1027,10 @@ export default function CertificationExamWorkspace({
   }, []);
 
   // -------------------------------------------------------------
-  // 2. Interruption Logger: Five Life Chances System (5/5)
+  // 2. Centralized Proctoring Interruption Manager (5/5 Chances)
   // -------------------------------------------------------------
   const logProctoringAnomaly = useCallback(
-    async (type, message) => {
+    async (type, message, channelOverride = null, providedIncidentId = null) => {
       if (
         isSubmittedRef.current ||
         isTerminated ||
@@ -997,18 +1038,36 @@ export default function CertificationExamWorkspace({
         isFinalizingRef.current ||
         showConfirmModal ||
         showConfirmModalRef.current ||
-        violationCooldownRef.current ||
-        isRecoveryModalOpenRef.current ||
         isReverifyingRef.current ||
         Date.now() < immunityUntilRef.current
       ) {
         return;
       }
 
-      violationCooldownRef.current = true;
-      setTimeout(() => {
-        violationCooldownRef.current = false;
-      }, 2000);
+      const channelMap = {
+        CAMERA_DISCONNECTED: "CAMERA",
+        MIC_DISCONNECTED: "MIC",
+        SCREEN_SHARE_STOPPED: "SCREEN",
+        FULLSCREEN_EXIT: "FULLSCREEN",
+        TAB_SWITCH: "TAB_FOCUS",
+        VISIBILITY_LOST: "TAB_FOCUS",
+        WINDOW_BLUR: "TAB_FOCUS",
+        FOCUS_LOST: "TAB_FOCUS",
+        PAGE_RELOAD: "RELOAD",
+        PAGE_RELOAD_ATTEMPT: "RELOAD",
+        NAVIGATION_ATTEMPT: "RELOAD",
+      };
+      const resolvedChannel =
+        channelOverride || channelMap[String(type || "").toUpperCase()] || "GENERAL";
+
+      // Incident-based deduplication: one continuous un-restored interruption reuses one incidentId.
+      const { incidentId, isNew } = incidentManagerRef.current.beginIncident(
+        resolvedChannel,
+        providedIncidentId
+      );
+      if (!isNew) {
+        return;
+      }
 
       isRecoveryModalOpenRef.current = true;
       const now = new Date();
@@ -1016,28 +1075,33 @@ export default function CertificationExamWorkspace({
       setRecoveryTimestamp(now);
       setIsTimerRunning(false);
 
-      // Immediate deterministic deduction of 1 chance (synchronous, safe in React 18 batching)
+      // Immediate UI warning feedback while waiting on authoritative server response
       const nextRem = Math.max(0, recoveryChancesRef.current - 1);
       recoveryChancesRef.current = nextRem;
       setRecoveryChancesRemaining(nextRem);
       setViolationsCount((p) => p + 1);
+      setViolationsLog((prev) => [
+        ...prev,
+        {
+          type: type || "VIOLATION",
+          details: message,
+          timestamp: now.toISOString(),
+          incidentId,
+        },
+      ]);
       setIsRecoveryModalOpen(true);
 
       if (nextRem <= 0) {
         setIsTerminated(true);
+        setAutoSubmissionReason("MAX_INTERRUPTION_LIMIT_REACHED");
         stopAllProctoringMedia();
-        toast.error("All 5 recovery chances exhausted! Submitting and grading exam now...", {
+        toast.error("All 5 recovery chances exhausted! Automatically submitting and grading exam...", {
           toastId: "cert_auto_submit_toast",
-          autoClose: 2000,
+          autoClose: 2500,
         });
-        setTimeout(() => {
-          if (handleFinalSubmitRef.current) {
-            handleFinalSubmitRef.current();
-          }
-        }, 600);
       }
 
-      // Post interruption telemetry event to backend (with genuine snapshot if available)
+      // Post interruption telemetry event to backend (server-authoritative counter + incidentId dedup)
       try {
         const token = localStorage.getItem("token") || sessionStorage.getItem("token");
         if (attemptId && token) {
@@ -1047,27 +1111,56 @@ export default function CertificationExamWorkspace({
             procCameraVideoRef.current,
             cameraStreamRef.current
           ).catch(() => ({ captured: false }));
-          const res = await fetch(`${API_BASE}/api/certifications/attempt/${attemptId}/proctoring-event`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-exam-session-token": tabSessionTokenRef.current,
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              type,
-              details: message,
-              timestamp: now.toISOString(),
-              sessionId: attemptId,
-              sessionToken: tabSessionTokenRef.current,
-              screenshotBase64: snapshot?.captured ? snapshot.imageBase64 : undefined,
-            }),
-          });
+
+          const eventPayload = {
+            type,
+            channel: resolvedChannel,
+            incidentId,
+            details: message,
+            timestamp: now.toISOString(),
+            sessionId: attemptId,
+            sessionToken: tabSessionTokenRef.current,
+            screenshotBase64: snapshot?.captured ? snapshot.imageBase64 : undefined,
+            ...(nextRem <= 0
+              ? {
+                  mcqAnswers: mcqAnswersRef.current,
+                  codingSubmissions: codingSubmissionsRef.current,
+                }
+              : {}),
+          };
+
+          let res;
+          const headers = {
+            "Content-Type": "application/json",
+            "x-exam-session-token": tabSessionTokenRef.current,
+            Authorization: `Bearer ${token}`,
+          };
+          try {
+            res = await fetch(`${API_BASE}/api/certifications/attempt/${attemptId}/proctoring-event`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify(eventPayload),
+            });
+          } catch (netErr) {
+            if (API_BASE) {
+              res = await fetch(`/api/certifications/attempt/${attemptId}/proctoring-event`, {
+                method: "POST",
+                headers,
+                body: JSON.stringify(eventPayload),
+              });
+            } else {
+              throw netErr;
+            }
+          }
+
           if (res.status === 409) {
             const dup = await res.json().catch(() => ({}));
-            setDuplicateSessionError(dup.error || "This examination attempt is active in another tab or browser session.");
+            setDuplicateSessionError(
+              dup.error || "This examination attempt is active in another tab or browser session."
+            );
             return;
           }
+
           if (res.ok) {
             const data = await res.json();
             if (data.violationsCount !== undefined) {
@@ -1076,14 +1169,23 @@ export default function CertificationExamWorkspace({
             if (data.chancesRemaining !== undefined) {
               recoveryChancesRef.current = data.chancesRemaining;
               setRecoveryChancesRemaining(data.chancesRemaining);
-              if (data.chancesRemaining <= 0) {
-                setIsTerminated(true);
-                stopAllProctoringMedia();
+            }
+            if (data.autoSubmitted || (data.chancesRemaining !== undefined && data.chancesRemaining <= 0)) {
+              setIsTerminated(true);
+              setAutoSubmissionReason(data.autoSubmissionReason || "MAX_INTERRUPTION_LIMIT_REACHED");
+              stopAllProctoringMedia();
+              try {
+                sessionStorage.removeItem("mz_cert_pending_refresh_violation");
+              } catch {}
+
+              if (data.finalized && data.finalResult && applyFinalizedResultRef.current) {
+                applyFinalizedResultRef.current(data.finalResult);
+              } else if (handleFinalSubmitRef.current) {
                 setTimeout(() => {
-                  if (handleFinalSubmitRef.current) {
-                    handleFinalSubmitRef.current();
+                  if (!isFinalizingRef.current && handleFinalSubmitRef.current) {
+                    handleFinalSubmitRef.current("MAX_INTERRUPTION_LIMIT_REACHED");
                   }
-                }, 600);
+                }, 400);
               }
             }
           }
@@ -1092,13 +1194,13 @@ export default function CertificationExamWorkspace({
         console.warn("Proctoring interruption telemetry error:", err);
       }
     },
-    [attemptId, isFinalizing, isTerminated]
+    [attemptId, isFinalizing, isTerminated, showConfirmModal]
   );
 
   useEffect(() => {
     window.__mz_trigger_interruption = (type, message) => {
       immunityUntilRef.current = 0;
-      violationCooldownRef.current = false;
+      incidentManagerRef.current.clearAll();
       logProctoringAnomaly(
         type || "TAB_SWITCH",
         message || "Assessment window lost focus or switched tabs. Navigating away from the proctored examination is prohibited."
@@ -1109,34 +1211,39 @@ export default function CertificationExamWorkspace({
     };
   }, [logProctoringAnomaly]);
 
-  // Re-verify hardware & resume proctored assessment
+  // Re-verify ALL 4 mandatory proctoring conditions (Camera, Mic, Screen Share, Fullscreen) before resuming
   const handleResumeAssessment = async () => {
+    if (isTerminated || recoveryChancesRef.current <= 0) return;
     setIsReverifying(true);
     isReverifyingRef.current = true;
-    violationCooldownRef.current = true;
     immunityUntilRef.current = Date.now() + 3500;
 
     try {
-      // 1. Camera & Mic Check
-      let cStream = cameraStream;
-      const isCamLive = cStream && cStream.getVideoTracks && cStream.getVideoTracks().some((t) => t.readyState === "live");
-      if (!isCamLive) {
+      // 1. Camera & Mic Verification
+      let cStream = cameraStreamRef.current;
+      let mStream = micStreamRef.current;
+      const camHealthPre = inspectMediaTrackHealth(cStream, "video");
+      const micHealthPre = inspectMediaTrackHealth(mStream, "audio");
+
+      if (!camHealthPre.live || !micHealthPre.live) {
         try {
-          cStream = await navigator.mediaDevices.getUserMedia({
+          const freshAv = await navigator.mediaDevices.getUserMedia({
             video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
             audio: true,
           });
-          setCameraStream(cStream);
-          setMicStream(cStream);
+          cStream = freshAv;
+          mStream = freshAv;
+          setCameraStream(freshAv);
+          setMicStream(freshAv);
         } catch (e) {
-          console.warn("Camera re-acquisition note:", e);
+          console.warn("Camera/Microphone re-acquisition note:", e);
         }
       }
 
-      // 2. Screen Share Check
-      let sStream = screenStream;
-      const isScreenLive = sStream && sStream.getVideoTracks && sStream.getVideoTracks().some((t) => t.readyState === "live");
-      if (!isScreenLive && navigator.mediaDevices?.getDisplayMedia) {
+      // 2. Screen Share Verification
+      let sStream = screenStreamRef.current;
+      const screenHealthPre = inspectMediaTrackHealth(sStream, "video");
+      if (!screenHealthPre.live && navigator.mediaDevices?.getDisplayMedia) {
         try {
           sStream = await navigator.mediaDevices.getDisplayMedia({
             video: { displaySurface: "monitor" },
@@ -1150,7 +1257,7 @@ export default function CertificationExamWorkspace({
 
       // 3. Fullscreen Re-entry
       try {
-        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        if (!isFullscreenActive(document)) {
           if (document.documentElement.requestFullscreen) {
             await document.documentElement.requestFullscreen();
           } else if (document.documentElement.webkitRequestFullscreen) {
@@ -1161,10 +1268,25 @@ export default function CertificationExamWorkspace({
         console.warn("Fullscreen request error during resume:", fsErr);
       }
 
+      const missing = [];
+      if (!inspectMediaTrackHealth(cStream, "video").live) missing.push("Camera");
+      if (!inspectMediaTrackHealth(mStream, "audio").live) missing.push("Microphone");
+      if (!inspectMediaTrackHealth(sStream, "video").live) missing.push("Screen Share");
+      if (!isFullscreenActive(document)) missing.push("Fullscreen");
+
+      if (missing.length > 0) {
+        toast.error(`Restore all required proctoring permissions before resuming: ${missing.join(", ")}`, {
+          toastId: "cert_reverify_incomplete",
+        });
+        return;
+      }
+
+      // All 4 verified restored -> clear active incident locks so subsequent independent violations count properly
+      incidentManagerRef.current.clearAll();
       setIsTimerRunning(true);
       setIsRecoveryModalOpen(false);
       isRecoveryModalOpenRef.current = false;
-      toast.success(`Assessment Resumed! Remaining chances: ${recoveryChancesRemaining}/5`, {
+      toast.success(`Assessment Resumed! Remaining chances: ${recoveryChancesRef.current}/5`, {
         toastId: "cert_resumed_toast",
         position: "bottom-right",
         autoClose: 2000,
@@ -1178,14 +1300,14 @@ export default function CertificationExamWorkspace({
   };
 
   // -------------------------------------------------------------
-  // 3. Telemetry Listeners: Tab Switch, Fullscreen Exit, Reload
+  // 3. Centralized Telemetry & Hardware/Fullscreen/Focus Monitors
   // -------------------------------------------------------------
   useEffect(() => {
     if (stage !== "active" || isTerminated || isFinalizing) return;
 
-    // 1. Tab switch / browser window blur / minimized window with coordination & debouncing
     let blurCheckTimer = null;
 
+    // A. Tab Switch & Window Focus Loss
     const triggerTabSwitchViolation = () => {
       if (
         isSubmittedRef.current ||
@@ -1194,7 +1316,6 @@ export default function CertificationExamWorkspace({
         isFinalizingRef.current ||
         showConfirmModal ||
         showConfirmModalRef.current ||
-        violationCooldownRef.current ||
         isRecoveryModalOpenRef.current ||
         isReverifyingRef.current ||
         Date.now() < immunityUntilRef.current
@@ -1204,7 +1325,8 @@ export default function CertificationExamWorkspace({
 
       logProctoringAnomaly(
         "TAB_SWITCH",
-        "The examination has been paused because you switched away from the active assessment tab. Navigating to other browser tabs or applications during a proctored examination is strictly prohibited."
+        "The examination has been paused because you switched tabs or moved focus away from the active assessment window.",
+        "TAB_FOCUS"
       );
     };
 
@@ -1225,6 +1347,8 @@ export default function CertificationExamWorkspace({
           blurCheckTimer = null;
         }
         triggerTabSwitchViolation();
+      } else if (document.hasFocus() && !isRecoveryModalOpenRef.current) {
+        incidentManagerRef.current.resolveIncident("TAB_FOCUS");
       }
     };
 
@@ -1255,11 +1379,23 @@ export default function CertificationExamWorkspace({
         if (document.hidden || !document.hasFocus()) {
           triggerTabSwitchViolation();
         }
-      }, 40);
+      }, 60);
     };
 
-    // 2. Continuous Fullscreen Enforcement
+    const handleWindowFocus = () => {
+      if (!document.hidden && !isRecoveryModalOpenRef.current) {
+        incidentManagerRef.current.resolveIncident("TAB_FOCUS");
+      }
+    };
+
+    // B. Continuous Fullscreen Enforcement
     const handleFsChange = () => {
+      const inFs = isFullscreenActive(document);
+      if (inFs && !isRecoveryModalOpenRef.current) {
+        incidentManagerRef.current.resolveIncident("FULLSCREEN");
+        return;
+      }
+
       if (
         isSubmittedRef.current ||
         isTerminated ||
@@ -1274,21 +1410,16 @@ export default function CertificationExamWorkspace({
         return;
       }
 
-      const inFs = !!(
-        document.fullscreenElement ||
-        document.webkitFullscreenElement ||
-        document.mozFullScreenElement ||
-        document.msFullscreenElement
-      );
       if (!inFs) {
         logProctoringAnomaly(
           "FULLSCREEN_EXIT",
-          "Continuous fullscreen mode is strictly required. Exiting fullscreen is an integrity violation."
+          "Continuous fullscreen mode is strictly required. Exiting fullscreen consumes 1 recovery chance.",
+          "FULLSCREEN"
         );
       }
     };
 
-    // 3. Intercept reload shortcut keys (F5, Ctrl+R, Cmd+R) and support ArrowLeft / ArrowRight navigation
+    // C. Intercept Reload Shortcuts & Cross-OS ArrowLeft / ArrowRight Navigation
     const handleKeyDown = (e) => {
       if (isSubmittedRef.current || isTerminated) return;
       if (
@@ -1299,50 +1430,37 @@ export default function CertificationExamWorkspace({
         e.stopPropagation();
         logProctoringAnomaly(
           "PAGE_RELOAD_ATTEMPT",
-          "Screen switch or window blur detected. Navigating away from the proctored test environment is prohibited."
+          "Page reload shortcut detected. Reloading or refreshing during a proctored examination is prohibited.",
+          "RELOAD"
         );
         return;
       }
 
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isFinalizingRef.current || showConfirmModalRef.current || isRecoveryModalOpenRef.current || isReverifyingRef.current) {
-        return;
-      }
-
-      const target = e.target;
-      const tag = target?.tagName?.toUpperCase();
-      const isTextInput =
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        (tag === "INPUT" && !["radio", "checkbox", "button"].includes(String(target?.type || "").toLowerCase()));
       if (
-        isTextInput ||
-        target?.isContentEditable ||
-        (typeof target?.closest === "function" && target.closest(".monaco-editor"))
+        isFinalizingRef.current ||
+        showConfirmModalRef.current ||
+        isRecoveryModalOpenRef.current ||
+        isReverifyingRef.current
       ) {
         return;
       }
 
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isRecoveryModalOpenRef.current || showConfirmModalRef.current || isSubmittedReadOnly || isTerminated) return;
-
-      const key = e.key || e.code;
-      if (key === "ArrowLeft" || e.code === "ArrowLeft" || e.keyCode === 37) {
+      const direction = getQuestionArrowDirection(e);
+      if (direction !== 0) {
         e.preventDefault();
         e.stopPropagation();
-        setCurrentQuestionIndex((prev) => Math.max(0, prev - 1));
-      } else if (key === "ArrowRight" || e.code === "ArrowRight" || e.keyCode === 39) {
-        e.preventDefault();
-        e.stopPropagation();
-        setCurrentQuestionIndex((prev) => Math.min(21, prev + 1));
+        navigateQuestion((prev) => prev + direction);
       }
     };
 
-    // 4. Beforeunload listener to detect page reload and persist state
-    const handleBeforeUnload = (e) => {
-      if (isSubmittedRef.current || isTerminated) return;
+    // D. Reload & BFCache Navigation Detection + Draft/Position Sync
+    const persistSessionBeforeUnload = () => {
       try {
-        sessionStorage.setItem("mz_cert_pending_refresh_violation", "true");
+        const reloadIncidentId = `inc_RELOAD_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        sessionStorage.setItem(
+          "mz_cert_pending_refresh_violation",
+          JSON.stringify({ attemptId, incidentId: reloadIncidentId, timestamp: Date.now() })
+        );
         const sessionPayload = JSON.stringify({
           userId: currentUserId,
           attemptId,
@@ -1360,64 +1478,120 @@ export default function CertificationExamWorkspace({
         }
         localStorage.setItem("mz_active_cert_session", sessionPayload);
         sessionStorage.setItem("mz_active_cert_session", sessionPayload);
+
+        const authToken = localStorage.getItem("token") || sessionStorage.getItem("token");
+        if (attemptId && authToken) {
+          fetch(`${API_BASE}/api/certifications/attempt/${attemptId}/heartbeat`, {
+            method: "POST",
+            keepalive: true,
+            headers: {
+              "Content-Type": "application/json",
+              "x-exam-session-token": tabSessionTokenRef.current,
+              Authorization: `Bearer ${authToken}`,
+            },
+            body: JSON.stringify({
+              sessionToken: tabSessionTokenRef.current,
+              currentQuestionIndex: currentQuestionIndexRef.current,
+              remainingSeconds: secondsRemainingRef.current,
+              mcqAnswers: mcqAnswersRef.current,
+              codingSubmissions: codingSubmissionsRef.current,
+            }),
+          }).catch(() => {});
+        }
       } catch {}
+    };
+
+    const handleBeforeUnload = (e) => {
+      if (isSubmittedRef.current || isTerminated) return;
+      persistSessionBeforeUnload();
       e.preventDefault();
-      e.returnValue = "Are you sure you want to reload? An integrity violation will be logged and 1 recovery chance deducted.";
+      e.returnValue =
+        "Are you sure you want to reload? An integrity violation will be logged and 1 recovery chance deducted.";
+    };
+
+    const handlePageHide = () => {
+      if (isSubmittedRef.current || isTerminated) return;
+      persistSessionBeforeUnload();
+    };
+
+    const handlePageShow = (e) => {
+      if (e.persisted && !isSubmittedRef.current && !isTerminated) {
+        immunityUntilRef.current = 0;
+        logProctoringAnomaly(
+          "NAVIGATION_ATTEMPT",
+          "Browser back/forward navigation detected during active proctored exam.",
+          "RELOAD"
+        );
+      }
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("blur", handleWindowBlur);
+    window.addEventListener("focus", handleWindowFocus);
     document.addEventListener("fullscreenchange", handleFsChange);
     document.addEventListener("webkitfullscreenchange", handleFsChange);
     document.addEventListener("mozfullscreenchange", handleFsChange);
     document.addEventListener("MSFullscreenChange", handleFsChange);
     window.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("beforeunload", handleBeforeUnload);
-    window.addEventListener("pagehide", handleBeforeUnload);
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("pageshow", handlePageShow);
 
     return () => {
       if (blurCheckTimer) clearTimeout(blurCheckTimer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("blur", handleWindowBlur);
+      window.removeEventListener("focus", handleWindowFocus);
       document.removeEventListener("fullscreenchange", handleFsChange);
       document.removeEventListener("webkitfullscreenchange", handleFsChange);
       document.removeEventListener("mozfullscreenchange", handleFsChange);
       document.removeEventListener("MSFullscreenChange", handleFsChange);
       window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("beforeunload", handleBeforeUnload);
-      window.removeEventListener("pagehide", handleBeforeUnload);
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("pageshow", handlePageShow);
     };
   }, [
     stage,
     isTerminated,
     isFinalizing,
     logProctoringAnomaly,
+    navigateQuestion,
     attemptId,
     certId,
     certTitle,
     currentUserId,
+    showConfirmModal,
   ]);
 
-  // Check for reload violation on stage mount
+  // Check for pending reload violation on stage mount
   useEffect(() => {
     if (stage === "active") {
       try {
-        if (sessionStorage.getItem("mz_cert_pending_refresh_violation") === "true") {
+        const raw = sessionStorage.getItem("mz_cert_pending_refresh_violation");
+        if (raw) {
           sessionStorage.removeItem("mz_cert_pending_refresh_violation");
+          let pendingIncidentId = null;
+          try {
+            const parsed = JSON.parse(raw);
+            pendingIncidentId = parsed?.incidentId || null;
+          } catch {}
           setTimeout(() => {
             immunityUntilRef.current = 0;
-            violationCooldownRef.current = false;
+            incidentManagerRef.current.resolveIncident("RELOAD");
             logProctoringAnomaly(
               "PAGE_RELOAD",
-              "Page reload detected during active certification exam. Reloading or navigating away deducts 1 chance."
+              "Page reload detected during active certification exam. Reloading or navigating away deducts 1 chance.",
+              "RELOAD",
+              pendingIncidentId
             );
-          }, 400);
+          }, 350);
         }
       } catch {}
     }
   }, [stage, logProctoringAnomaly]);
 
-  // 3b. Continuous Hardware & Track Disconnection Monitoring
+  // 3b. Continuous Hardware, Track, DeviceChange, and Permission Monitoring
   useEffect(() => {
     if (stage !== "active" || isTerminated || isFinalizing) return;
 
@@ -1429,7 +1603,8 @@ export default function CertificationExamWorkspace({
       if (isSubmittedRef.current || isTerminated || isFinalizing || isFinalizingRef.current || showConfirmModalRef.current) return;
       logProctoringAnomaly(
         "CAMERA_DISCONNECTED",
-        "Webcam video connection was lost or disconnected. Reconnecting camera is required."
+        "Webcam video connection was lost, disconnected, or permission revoked. Reconnecting camera is required.",
+        "CAMERA"
       );
     };
 
@@ -1437,7 +1612,8 @@ export default function CertificationExamWorkspace({
       if (isSubmittedRef.current || isTerminated || isFinalizing || isFinalizingRef.current || showConfirmModalRef.current) return;
       logProctoringAnomaly(
         "SCREEN_SHARE_STOPPED",
-        "Entire screen sharing was stopped. Continuous entire screen sharing is required throughout the examination."
+        "Screen sharing was stopped or interrupted. Continuous entire screen sharing is required throughout the examination.",
+        "SCREEN"
       );
     };
 
@@ -1445,37 +1621,122 @@ export default function CertificationExamWorkspace({
       if (isSubmittedRef.current || isTerminated || isFinalizing || isFinalizingRef.current || showConfirmModalRef.current) return;
       logProctoringAnomaly(
         "MIC_DISCONNECTED",
-        "Microphone audio connection was lost. Reconnecting microphone is required."
+        "Microphone audio connection was lost, disconnected, or permission revoked. Reconnecting microphone is required.",
+        "MIC"
       );
     };
 
     let camMuteTimer = null;
     let micMuteTimer = null;
+    let screenMuteTimer = null;
+
+    // Distinguish temporary track mute from persistent OS/hardware failure
     const onCamMuted = () => {
       if (camMuteTimer) clearTimeout(camMuteTimer);
       camMuteTimer = setTimeout(() => {
-        if (camTrack?.muted || camTrack?.readyState === "ended") {
+        if (camTrack && (camTrack.readyState === "ended" || (camTrack.muted && camTrack.enabled))) {
           onCamEnded();
         }
-      }, 600);
+      }, 1200);
     };
+    const onCamUnmuted = () => {
+      if (camMuteTimer) clearTimeout(camMuteTimer);
+      if (camTrack?.readyState === "live" && !isRecoveryModalOpenRef.current) {
+        incidentManagerRef.current.resolveIncident("CAMERA");
+      }
+    };
+
     const onMicMuted = () => {
       if (micMuteTimer) clearTimeout(micMuteTimer);
       micMuteTimer = setTimeout(() => {
-        if (micTrack?.muted || micTrack?.readyState === "ended") {
+        if (micTrack && (micTrack.readyState === "ended" || (micTrack.muted && micTrack.enabled))) {
           onMicEnded();
         }
-      }, 600);
+      }, 1200);
+    };
+    const onMicUnmuted = () => {
+      if (micMuteTimer) clearTimeout(micMuteTimer);
+      if (micTrack?.readyState === "live" && !isRecoveryModalOpenRef.current) {
+        incidentManagerRef.current.resolveIncident("MIC");
+      }
+    };
+
+    const onScreenMuted = () => {
+      if (screenMuteTimer) clearTimeout(screenMuteTimer);
+      screenMuteTimer = setTimeout(() => {
+        if (screenTrack && screenTrack.readyState === "ended") {
+          onScreenEnded();
+        }
+      }, 800);
     };
 
     if (camTrack) {
       camTrack.addEventListener("ended", onCamEnded);
       camTrack.addEventListener("mute", onCamMuted);
+      camTrack.addEventListener("unmute", onCamUnmuted);
     }
-    if (screenTrack) screenTrack.addEventListener("ended", onScreenEnded);
+    if (screenTrack) {
+      screenTrack.addEventListener("ended", onScreenEnded);
+      screenTrack.addEventListener("mute", onScreenMuted);
+    }
     if (micTrack) {
       micTrack.addEventListener("ended", onMicEnded);
       micTrack.addEventListener("mute", onMicMuted);
+      micTrack.addEventListener("unmute", onMicUnmuted);
+    }
+
+    // Monitor physical device disconnection / unplugging via devicechange
+    const handleDeviceChange = async () => {
+      if (
+        isSubmittedRef.current ||
+        isTerminated ||
+        isFinalizing ||
+        isFinalizingRef.current ||
+        isReverifyingRef.current
+      ) {
+        return;
+      }
+      try {
+        const devices = await navigator.mediaDevices?.enumerateDevices?.();
+        if (Array.isArray(devices)) {
+          const hasCamDevice = devices.some((d) => d.kind === "videoinput");
+          const hasMicDevice = devices.some((d) => d.kind === "audioinput");
+          if (!hasCamDevice || !inspectMediaTrackHealth(cameraStreamRef.current, "video").live) {
+            onCamEnded();
+            return;
+          }
+          if (!hasMicDevice || !inspectMediaTrackHealth(micStreamRef.current, "audio").live) {
+            onMicEnded();
+          }
+        }
+      } catch {}
+    };
+    navigator.mediaDevices?.addEventListener?.("devicechange", handleDeviceChange);
+
+    // Monitor Permissions API revocations when browser supports camera/microphone permission status
+    let camPermStatus = null;
+    let micPermStatus = null;
+    const onCamPermChange = () => {
+      if (camPermStatus?.state === "denied") onCamEnded();
+    };
+    const onMicPermChange = () => {
+      if (micPermStatus?.state === "denied") onMicEnded();
+    };
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "camera" })
+        .then((status) => {
+          camPermStatus = status;
+          status.addEventListener("change", onCamPermChange);
+        })
+        .catch(() => {});
+      navigator.permissions
+        .query({ name: "microphone" })
+        .then((status) => {
+          micPermStatus = status;
+          status.addEventListener("change", onMicPermChange);
+        })
+        .catch(() => {});
     }
 
     const hardwarePoll = setInterval(() => {
@@ -1494,44 +1755,51 @@ export default function CertificationExamWorkspace({
       const cTrack = cameraStreamRef.current?.getVideoTracks?.()[0];
       const sTrack = screenStreamRef.current?.getVideoTracks?.()[0];
       const mTrack = micStreamRef.current?.getAudioTracks?.()[0];
-      const inFs = !!(
-        document.fullscreenElement ||
-        document.webkitFullscreenElement ||
-        document.mozFullScreenElement ||
-        document.msFullscreenElement
-      );
-      if (cTrack && (cTrack.readyState === "ended" || !cTrack.enabled)) {
+      const inFs = isFullscreenActive(document);
+
+      if (!cTrack || cTrack.readyState === "ended") {
         onCamEnded();
-      } else if (mTrack && (mTrack.readyState === "ended" || !mTrack.enabled)) {
+      } else if (!mTrack || mTrack.readyState === "ended") {
         onMicEnded();
-      } else if (sTrack && (sTrack.readyState === "ended" || !sTrack.enabled)) {
+      } else if (!sTrack || sTrack.readyState === "ended") {
         onScreenEnded();
       } else if (!inFs) {
         logProctoringAnomaly(
           "FULLSCREEN_EXIT",
-          "Continuous fullscreen mode is strictly required. Exiting fullscreen is an integrity violation."
+          "Continuous fullscreen mode is strictly required. Exiting fullscreen is an integrity violation.",
+          "FULLSCREEN"
         );
       } else if (document.hidden || !document.hasFocus()) {
         logProctoringAnomaly(
           "TAB_SWITCH",
-          "The examination has been paused because you switched away from the active assessment tab."
+          "The examination has been paused because you switched away from the active assessment tab.",
+          "TAB_FOCUS"
         );
       }
-    }, 500);
+    }, 700);
 
     return () => {
       clearInterval(hardwarePoll);
       if (camMuteTimer) clearTimeout(camMuteTimer);
       if (micMuteTimer) clearTimeout(micMuteTimer);
+      if (screenMuteTimer) clearTimeout(screenMuteTimer);
       if (camTrack) {
         camTrack.removeEventListener("ended", onCamEnded);
         camTrack.removeEventListener("mute", onCamMuted);
+        camTrack.removeEventListener("unmute", onCamUnmuted);
       }
-      if (screenTrack) screenTrack.removeEventListener("ended", onScreenEnded);
+      if (screenTrack) {
+        screenTrack.removeEventListener("ended", onScreenEnded);
+        screenTrack.removeEventListener("mute", onScreenMuted);
+      }
       if (micTrack) {
         micTrack.removeEventListener("ended", onMicEnded);
         micTrack.removeEventListener("mute", onMicMuted);
+        micTrack.removeEventListener("unmute", onMicUnmuted);
       }
+      navigator.mediaDevices?.removeEventListener?.("devicechange", handleDeviceChange);
+      if (camPermStatus) camPermStatus.removeEventListener("change", onCamPermChange);
+      if (micPermStatus) micPermStatus.removeEventListener("change", onMicPermChange);
     };
   }, [stage, isTerminated, isFinalizing, logProctoringAnomaly, cameraStream, screenStream, micStream]);
 
@@ -1614,7 +1882,7 @@ export default function CertificationExamWorkspace({
   // -------------------------------------------------------------
   // 6. Coding Execution Handlers (10 Test Cases, 3 Public, 7 Hidden)
   // -------------------------------------------------------------
-  const codingIndex = currentQuestionIndex >= 20 ? currentQuestionIndex - 20 : 0;
+  const codingIndex = currentQuestionIndex >= mcqCount ? currentQuestionIndex - mcqCount : 0;
   const currentCodingQ = (selectedCodingQuestions && selectedCodingQuestions[codingIndex]?.title)
     ? selectedCodingQuestions[codingIndex]
     : DEFAULT_CERT_CODING_QUESTIONS[codingIndex] || DEFAULT_CERT_CODING_QUESTIONS[0];
@@ -1640,8 +1908,8 @@ export default function CertificationExamWorkspace({
     // Persist code per coding question index to prevent cross-question contamination
     try {
       if (currentUserId) {
-        localStorage.setItem(`mz_${currentUserId}_draft_${attemptId}_q${21 + codingIndex}`, newCode);
-        localStorage.setItem(`mz_${currentUserId}_lang_${attemptId}_q${21 + codingIndex}`, lang || "python");
+        localStorage.setItem(`mz_${currentUserId}_draft_${attemptId}_q${mcqCount + 1 + codingIndex}`, newCode);
+        localStorage.setItem(`mz_${currentUserId}_lang_${attemptId}_q${mcqCount + 1 + codingIndex}`, lang || "python");
       }
     } catch {}
   };
@@ -1765,10 +2033,10 @@ export default function CertificationExamWorkspace({
       });
 
       if (isSolved) {
-        toast.success(`🎉 Problem ${codingIndex + 1} (Q${21 + codingIndex}) Solved! 10/10 test cases passed.`);
+        toast.success(`🎉 Problem ${codingIndex + 1} (Q${mcqCount + 1 + codingIndex}) Solved! 10/10 test cases passed.`);
       } else {
         toast.info(
-          `Evaluated Question ${21 + codingIndex}: ${passedCount} / ${totalCount} test cases passed.`
+          `Evaluated Question ${mcqCount + 1 + codingIndex}: ${passedCount} / ${totalCount} test cases passed.`
         );
       }
 
@@ -1949,11 +2217,33 @@ export default function CertificationExamWorkspace({
               "x-exam-session-token": myToken,
               Authorization: `Bearer ${authToken}`,
             },
-            body: JSON.stringify({ sessionToken: myToken }),
+            body: JSON.stringify({
+              sessionToken: myToken,
+              currentQuestionIndex: currentQuestionIndexRef.current,
+              remainingSeconds: secondsRemainingRef.current,
+              mcqAnswers: mcqAnswersRef.current,
+              codingSubmissions: codingSubmissionsRef.current,
+            }),
           });
           if (hbRes.status === 409) {
             const dup = await hbRes.json().catch(() => ({}));
             setDuplicateSessionError(dup.error || "This examination attempt is active in another tab or browser session.");
+          } else if (hbRes.ok) {
+            const hbData = await hbRes.json().catch(() => ({}));
+            if (hbData.autoSubmitted || hbData.status === "PASSED" || hbData.status === "FAILED" || hbData.status === "FINALIZING") {
+              setIsTerminated(true);
+              setIsRecoveryModalOpen(true);
+              setAutoSubmissionReason(hbData.autoSubmissionReason || "MAX_INTERRUPTION_LIMIT_REACHED");
+              if (hbData.status === "PASSED" || hbData.status === "FAILED") {
+                if (applyFinalizedResultRef.current) {
+                  applyFinalizedResultRef.current({
+                    attemptId,
+                    finalVerdict: hbData.status,
+                    autoSubmissionReason: hbData.autoSubmissionReason || "MAX_INTERRUPTION_LIMIT_REACHED",
+                  });
+                }
+              }
+            }
           }
         } catch {}
       }
@@ -1993,11 +2283,264 @@ export default function CertificationExamWorkspace({
     }
   }, [stage, attemptId, cameraStream, screenStream, micStream, duplicateSessionError]);
 
+  const applyFinalizedResult = useCallback(
+    (data) => {
+      if (!data) return;
+      isSubmittedRef.current = true;
+      isFinalizingRef.current = false;
+      setIsFinalizing(false);
+      setShowConfirmModal(false);
+      showConfirmModalRef.current = false;
+      setIsRecoveryModalOpen(false);
+      isRecoveryModalOpenRef.current = false;
+      stopAllProctoringMedia();
+
+      const resolvedAttemptId = data.attemptId || attemptId;
+      const uKey = currentUserId && currentUserId !== "guest" ? currentUserId : "guest";
+      const currentMcqs = mcqAnswersRef.current || {};
+      const currentCoding = codingSubmissionsRef.current || [];
+      const currentViols = violationsCountRef.current !== undefined ? violationsCountRef.current : violationsCount;
+      const answeredCount = Object.keys(currentMcqs).length;
+      const totalPassedCoding = currentCoding.reduce((acc, s) => acc + (s.passedTests || 0), 0);
+
+      localStorage.setItem(`mz_${uKey}_cert_${certId}_submitted`, "true");
+      if (resolvedAttemptId) {
+        localStorage.setItem(`mz_${uKey}_cert_${resolvedAttemptId}_submitted`, "true");
+        try {
+          localStorage.removeItem(`mz_cert_lock_${resolvedAttemptId}`);
+        } catch {}
+      }
+      const targetReportUrl = `/assessment-report/${resolvedAttemptId}`;
+      localStorage.setItem(`mz_${uKey}_cert_${certId}_report_url`, targetReportUrl);
+      purgeActiveCertSession();
+      sessionStorage.removeItem("mz_cert_pending_refresh_violation");
+
+      toast.dismiss();
+      if (data.autoSubmissionReason === "MAX_INTERRUPTION_LIMIT_REACHED") {
+        toast.warning(
+          "Maximum interruption limit reached (5/5). Your examination was automatically submitted and graded.",
+          { toastId: "mz-cert-submit-toast", position: "top-right", autoClose: 3500 }
+        );
+      } else {
+        toast.success(
+          data.finalVerdict === "PASSED"
+            ? "🎉 Assessment Submitted! You cleared the 80% cutoff and earned your Official Certificate!"
+            : "Assessment submitted and permanently recorded. View your official evaluation report below.",
+          { toastId: "mz-cert-submit-toast", position: "top-right", autoClose: 2000 }
+        );
+      }
+
+      const finalScore =
+        data.totalScore !== undefined
+          ? data.totalScore
+          : data.score !== undefined
+          ? data.score
+          : data.totalMarksObtained !== undefined
+          ? data.totalMarksObtained
+          : answeredCount + totalPassedCoding;
+      const finalPct =
+        data.percentage !== undefined
+          ? data.percentage
+          : data.finalScorePercentage !== undefined
+          ? data.finalScorePercentage
+          : Math.round((finalScore / 40) * 100);
+      const isPassed = data.finalVerdict === "PASSED" && Boolean(data.certificate);
+
+      if (isPassed) {
+        try {
+          localStorage.setItem(`mz_${uKey}_cert_passed_${certId}`, "true");
+          localStorage.setItem(`mz_cert_passed_${certId}`, "true");
+          window.dispatchEvent(
+            new CustomEvent("mz_certificate_awarded", { detail: { certId, attemptId: resolvedAttemptId } })
+          );
+        } catch {}
+      }
+
+      try {
+        localStorage.removeItem("mz_assessment_reports");
+        const existing =
+          uKey !== "guest"
+            ? JSON.parse(localStorage.getItem(`mz_${uKey}_assessment_reports`) || "[]")
+            : JSON.parse(sessionStorage.getItem("mz_guest_assessment_reports") || "[]");
+        const fullscreenExitCount = (violationsLog || []).filter((e) => e.type === "FULLSCREEN_EXIT").length;
+        const tabSwitchCount = (violationsLog || []).filter((e) => e.type !== "FULLSCREEN_EXIT").length;
+        const localReportEntry = data.report
+          ? {
+              ...data.report,
+              sessionId: resolvedAttemptId,
+              attemptId: resolvedAttemptId,
+              id: resolvedAttemptId,
+            }
+          : {
+              sessionId: resolvedAttemptId,
+              attemptId: resolvedAttemptId,
+              id: resolvedAttemptId,
+              certId,
+              assessmentTitle: `${certTitle || "Data Structures & Algorithms"} — Proctored Credential Examination`,
+              certTitle: certTitle || "Data Structures & Algorithms",
+              autoSubmissionReason: data.autoSubmissionReason || autoSubmissionReason || "",
+              candidateDetails: {
+                fullName: candidateName || currentUserName || "Verified Candidate",
+                email: currentUserEmail || "candidate@masteryzone.com",
+                candidateId: `CAND-${(currentUserId || resolvedAttemptId).slice(-6).toUpperCase()}`,
+                organization: "Mastery Zone Academic Accreditation",
+              },
+              startTime: new Date(Date.now() - (90 * 60 - secondsRemainingRef.current) * 1000).toISOString(),
+              submissionTime: new Date().toISOString(),
+              submittedAt: new Date().toISOString(),
+              durationSeconds: Math.max(1, 90 * 60 - secondsRemainingRef.current),
+              timeLimitMinutes: 90,
+              status: isPassed ? "passed" : "failed",
+              finalVerdict: data.finalVerdict || (isPassed ? "PASSED" : "FAILED"),
+              scorecard: {
+                totalQuestions: totalQuestionsCountRef.current,
+                questionsAttempted:
+                  Object.keys(currentMcqs).length +
+                  currentCoding.filter((s) => s.solved || s.passedTests > 0).length,
+                questionsUnanswered: Math.max(
+                  0,
+                  totalQuestionsCountRef.current -
+                    (Object.keys(currentMcqs).length +
+                      currentCoding.filter((s) => s.solved || s.passedTests > 0).length)
+                ),
+                totalMarks: 40,
+                marksObtained: finalScore,
+                overallPercentage: finalPct,
+                totalTestCases: 20,
+                totalPassedTests: totalPassedCoding,
+                passed: isPassed,
+                grade: finalPct >= 90 ? "A+" : finalPct >= 80 ? "A" : finalPct >= 70 ? "B" : finalPct >= 60 ? "C" : "F",
+              },
+              performance: {
+                score: finalPct,
+                passed: isPassed,
+                passedTests: totalPassedCoding,
+                totalTests: 20,
+                marksObtained: finalScore,
+                totalMarks: 40,
+                mcqScore: data.mcqScore !== undefined ? data.mcqScore : Object.keys(currentMcqs).length,
+                mcqTotal: mcqCount,
+                codingSolvedCount: currentCoding.filter((s) => s.solved).length,
+                passingThreshold: 80,
+              },
+              proctoring: {
+                status: currentViols === 0 ? "Compliant" : "Audit Flagged",
+                violationsCount: currentViols,
+                tabSwitches: tabSwitchCount,
+                fullscreenExits: fullscreenExitCount,
+                deviceVerified: true,
+                integrityRating: Math.max(50, 100 - currentViols * 10),
+                events: violationsLog || [],
+              },
+              reviewBreakdown: (selectedMcqs || []).map((m) => {
+                const userAns = currentMcqs[m.id];
+                const isCorrect = userAns !== undefined && Number(userAns) === Number(m.correctAnswer);
+                return {
+                  questionId: m.id,
+                  question: m.question,
+                  options: m.options,
+                  userSelected: userAns !== undefined ? Number(userAns) : null,
+                  correctIndex: Number(m.correctAnswer),
+                  isCorrect,
+                  marksAwarded: isCorrect ? 1 : 0,
+                  maxMarks: 1,
+                  explanation: m.explanation || "Algorithm analysis and complexity.",
+                };
+              }),
+              questions: (selectedCodingQuestions || []).map((q, idx) => {
+                const sub = currentCoding[idx] || {};
+                return {
+                  questionId: q.questionId,
+                  title: q.title,
+                  difficulty: q.difficulty || "Medium",
+                  category: q.category || "Algorithms",
+                  submittedCode: sub.code || "",
+                  language: sub.language || "python",
+                  status: sub.solved ? "passed" : "failed",
+                  score: Math.round(((sub.passedTests || 0) / 10) * 100),
+                  marksObtained: sub.passedTests || 0,
+                  totalMarks: 10,
+                  passedTests: sub.passedTests || 0,
+                  totalTests: 10,
+                  testResults: sub.testResults || [],
+                };
+              }),
+              certificate: data.certificate || null,
+            };
+
+        const updated = [
+          localReportEntry,
+          ...existing.filter((r) => r.sessionId !== resolvedAttemptId && r.attemptId !== resolvedAttemptId),
+        ];
+        if (uKey !== "guest") {
+          localStorage.setItem(`mz_${uKey}_assessment_reports`, JSON.stringify(updated.slice(0, 30)));
+        } else {
+          sessionStorage.setItem("mz_guest_assessment_reports", JSON.stringify(updated.slice(0, 30)));
+        }
+      } catch (cacheErr) {
+        console.warn("Local report sync note:", cacheErr);
+      }
+
+      setSubmissionSuccessData({
+        attemptId: resolvedAttemptId,
+        score: finalScore,
+        totalMarks: data.maxScore || 40,
+        percentage: finalPct,
+        passed: isPassed,
+        mcqScore: data.mcqScore !== undefined ? data.mcqScore : answeredCount,
+        codingScore: data.codingScore !== undefined ? data.codingScore : totalPassedCoding,
+        reportUrl: targetReportUrl,
+      });
+
+      if (onCompleted) {
+        onCompleted(data);
+      }
+
+      let cachedReportForNav = null;
+      try {
+        const arr = JSON.parse(
+          (uKey !== "guest"
+            ? localStorage.getItem(`mz_${uKey}_assessment_reports`)
+            : sessionStorage.getItem("mz_guest_assessment_reports")) || "[]"
+        );
+        cachedReportForNav =
+          arr.find((r) => r.sessionId === resolvedAttemptId || r.attemptId === resolvedAttemptId) || null;
+      } catch {}
+      navigate(targetReportUrl, {
+        replace: true,
+        state: { report: data.report || cachedReportForNav },
+      });
+    },
+    [
+      attemptId,
+      certId,
+      certTitle,
+      candidateName,
+      currentUserEmail,
+      currentUserId,
+      currentUserName,
+      mcqCount,
+      navigate,
+      onCompleted,
+      selectedCodingQuestions,
+      selectedMcqs,
+      violationsCount,
+      violationsLog,
+      autoSubmissionReason,
+    ]
+  );
+
+  useEffect(() => {
+    applyFinalizedResultRef.current = applyFinalizedResult;
+  }, [applyFinalizedResult]);
+
   // -------------------------------------------------------------
   // 7. Final Combined Assessment Submission (MCQs + Coding >= 80%)
   // -------------------------------------------------------------
-  const handleFinalSubmit = async () => {
+  const handleFinalSubmit = async (reasonOverride = "") => {
     if (isFinalizingRef.current) return;
+    const effectiveReason =
+      typeof reasonOverride === "string" && reasonOverride.trim() ? reasonOverride.trim() : autoSubmissionReason;
     isSubmittedRef.current = true;
     isFinalizingRef.current = true;
     setIsFinalizing(true);
@@ -2007,7 +2550,6 @@ export default function CertificationExamWorkspace({
     isRecoveryModalOpenRef.current = false;
     immunityUntilRef.current = Date.now() + 60000;
     try {
-      // Stop recordings immediately and upload in the background so report finalization is never delayed
       if (recorderRef.current && recorderRef.current.isRecording) {
         void recorderRef.current.stopAndUpload().catch((recErr) => {
           console.warn("Recording upload warning during submit:", recErr);
@@ -2023,13 +2565,12 @@ export default function CertificationExamWorkspace({
       const token = localStorage.getItem("token") || sessionStorage.getItem("token");
       const currentMcqs = mcqAnswersRef.current || mcqAnswers;
       const currentCoding = codingSubmissionsRef.current || codingSubmissions;
-      const currentViols = violationsCountRef.current !== undefined ? violationsCountRef.current : violationsCount;
 
       let res;
       const finalizePayload = JSON.stringify({
         mcqAnswers: currentMcqs,
         codingSubmissions: currentCoding,
-        violationsCount: currentViols,
+        ...(effectiveReason ? { autoSubmissionReason: effectiveReason } : {}),
         sessionToken: tabSessionTokenRef.current,
       });
       const finalizeHeaders = {
@@ -2044,8 +2585,7 @@ export default function CertificationExamWorkspace({
           headers: finalizeHeaders,
           body: finalizePayload,
         });
-      } catch (directErr) {
-        // Fallback to relative endpoint if API_BASE threw TypeError / Failed to fetch (e.g. CORS preflight)
+      } catch {
         if (API_BASE) {
           try {
             res = await fetch(`/api/certifications/attempt/${attemptId}/finalize`, {
@@ -2053,7 +2593,7 @@ export default function CertificationExamWorkspace({
               headers: finalizeHeaders,
               body: finalizePayload,
             });
-          } catch (fallbackErr) {
+          } catch {
             throw new Error("Assessment server connection interrupted. Your answers are saved—please retry submission.");
           }
         } else {
@@ -2067,207 +2607,8 @@ export default function CertificationExamWorkspace({
       }
 
       const data = await res.json();
-      setShowConfirmModal(false);
-      setIsRecoveryModalOpen(false);
-
-      // Record submitted status in localStorage strictly isolated to current authenticated user
-      const uKey = currentUserId && currentUserId !== "guest" ? currentUserId : "guest";
-      localStorage.setItem(`mz_${uKey}_cert_${certId}_submitted`, "true");
-      if (attemptId) {
-        localStorage.setItem(`mz_${uKey}_cert_${attemptId}_submitted`, "true");
-        try { localStorage.removeItem(`mz_cert_lock_${attemptId}`); } catch {}
-      }
-      const targetReportUrl = `/assessment-report/${attemptId}`;
-      localStorage.setItem(`mz_${uKey}_cert_${certId}_report_url`, targetReportUrl);
-      // Clear active cert session from both local and session storage
-      purgeActiveCertSession();
-      sessionStorage.removeItem("mz_cert_pending_refresh_violation");
-
-      // Stop ALL proctoring tracks (camera, microphone, screen) and exit fullscreen automatically upon submission
-      stopAllProctoringMedia();
-
-      toast.dismiss();
-      toast.success(
-        data.finalVerdict === "PASSED"
-          ? "🎉 Assessment Submitted! You cleared the 80% cutoff and earned your Official Certificate!"
-          : "Assessment submitted and permanently recorded. View your official evaluation report below.",
-        {
-          toastId: "mz-cert-submit-toast",
-          position: "top-right",
-          autoClose: 2000,
-        }
-      );
-
-      const finalScore =
-        data.totalScore !== undefined
-          ? data.totalScore
-          : data.score !== undefined
-          ? data.score
-          : data.totalMarksObtained !== undefined
-          ? data.totalMarksObtained
-          : answeredMcqCount + totalPassedCodingTests;
-      const finalPct =
-        data.percentage !== undefined
-          ? data.percentage
-          : data.finalScorePercentage !== undefined
-          ? data.finalScorePercentage
-          : Math.round((finalScore / 40) * 100);
-      const isPassed = data.finalVerdict === "PASSED" && Boolean(data.certificate);
-      const totalPassedCoding = currentCoding.reduce((acc, s) => acc + (s.passedTests || 0), 0);
-
-      if (isPassed) {
-        try {
-          localStorage.setItem(`mz_${uKey}_cert_passed_${certId}`, "true");
-          localStorage.setItem(`mz_cert_passed_${certId}`, "true");
-          window.dispatchEvent(new CustomEvent("mz_certificate_awarded", { detail: { certId, attemptId } }));
-        } catch {}
-      }
-
-      // Cache comprehensive report locally for instant zero-latency report page rendering
-      try {
-        localStorage.removeItem("mz_assessment_reports");
-        let existing = [];
-        if (uKey !== "guest") {
-          existing = JSON.parse(localStorage.getItem(`mz_${uKey}_assessment_reports`) || "[]");
-        } else {
-          existing = JSON.parse(sessionStorage.getItem("mz_guest_assessment_reports") || "[]");
-        }
-        const fullscreenExitCount = (violationsLog || []).filter((e) => e.type === "FULLSCREEN_EXIT").length;
-        const tabSwitchCount = (violationsLog || []).filter((e) => e.type !== "FULLSCREEN_EXIT").length;
-        const localReportEntry = data.report
-          ? {
-              ...data.report,
-              sessionId: attemptId,
-              attemptId,
-              id: attemptId,
-            }
-          : {
-          sessionId: attemptId,
-          attemptId,
-          id: attemptId,
-          certId,
-          assessmentTitle: `${certTitle || "Data Structures & Algorithms"} — Proctored Credential Examination`,
-          certTitle: certTitle || "Data Structures & Algorithms",
-          candidateDetails: {
-            fullName: candidateName || currentUserName || "Verified Candidate",
-            email: currentUserEmail || "candidate@masteryzone.com",
-            candidateId: `CAND-${(currentUserId || attemptId).slice(-6).toUpperCase()}`,
-            organization: "Mastery Zone Academic Accreditation",
-          },
-          startTime: new Date(Date.now() - (90 * 60 - secondsRemaining) * 1000).toISOString(),
-          submissionTime: new Date().toISOString(),
-          submittedAt: new Date().toISOString(),
-          durationSeconds: Math.max(1, 90 * 60 - secondsRemaining),
-          timeLimitMinutes: 90,
-          status: isPassed ? "passed" : "failed",
-          finalVerdict: data.finalVerdict || (isPassed ? "PASSED" : "FAILED"),
-          scorecard: {
-            totalQuestions: (selectedMcqs?.length || 20) + (selectedCodingQuestions?.length || 2),
-            questionsAttempted: Object.keys(currentMcqs).length + currentCoding.filter((s) => s.solved || s.passedTests > 0).length,
-            questionsUnanswered: Math.max(0, 22 - (Object.keys(currentMcqs).length + currentCoding.filter((s) => s.solved || s.passedTests > 0).length)),
-            totalMarks: 40,
-            marksObtained: finalScore,
-            overallPercentage: finalPct,
-            totalTestCases: 20,
-            totalPassedTests: totalPassedCoding,
-            passed: isPassed,
-            grade: finalPct >= 90 ? "A+" : finalPct >= 80 ? "A" : finalPct >= 70 ? "B" : finalPct >= 60 ? "C" : "F",
-          },
-          performance: {
-            score: finalPct,
-            passed: isPassed,
-            passedTests: totalPassedCoding,
-            totalTests: 20,
-            marksObtained: finalScore,
-            totalMarks: 40,
-            mcqScore: data.mcqScore !== undefined ? data.mcqScore : Object.keys(currentMcqs).length,
-            mcqTotal: 20,
-            codingSolvedCount: currentCoding.filter((s) => s.solved).length,
-            passingThreshold: 80,
-          },
-          proctoring: {
-            status: currentViols === 0 ? "Compliant" : "Audit Flagged",
-            violationsCount: currentViols,
-            tabSwitches: tabSwitchCount,
-            fullscreenExits: fullscreenExitCount,
-            deviceVerified: true,
-            integrityRating: Math.max(50, 100 - currentViols * 10),
-            events: violationsLog || [],
-          },
-          reviewBreakdown: (selectedMcqs || []).map((m) => {
-            const userAns = currentMcqs[m.id];
-            const isCorrect = userAns !== undefined && Number(userAns) === Number(m.correctAnswer);
-            return {
-              questionId: m.id,
-              question: m.question,
-              options: m.options,
-              userSelected: userAns !== undefined ? Number(userAns) : null,
-              correctIndex: Number(m.correctAnswer),
-              isCorrect,
-              marksAwarded: isCorrect ? 1 : 0,
-              maxMarks: 1,
-              explanation: m.explanation || "Algorithm analysis and complexity.",
-            };
-          }),
-          questions: (selectedCodingQuestions || []).map((q, idx) => {
-            const sub = currentCoding[idx] || {};
-            return {
-              questionId: q.questionId,
-              title: q.title,
-              difficulty: q.difficulty || "Medium",
-              category: q.category || "Algorithms",
-              submittedCode: sub.code || "",
-              language: sub.language || "python",
-              status: sub.solved ? "passed" : "failed",
-              score: Math.round(((sub.passedTests || 0) / 10) * 100),
-              marksObtained: sub.passedTests || 0,
-              totalMarks: 10,
-              passedTests: sub.passedTests || 0,
-              totalTests: 10,
-              testResults: sub.testResults || [],
-            };
-          }),
-          certificate: data.certificate || null,
-        };
-
-        const updated = [localReportEntry, ...existing.filter((r) => r.sessionId !== attemptId && r.attemptId !== attemptId)];
-        if (uKey !== "guest") {
-          localStorage.setItem(`mz_${uKey}_assessment_reports`, JSON.stringify(updated.slice(0, 30)));
-        } else {
-          sessionStorage.setItem("mz_guest_assessment_reports", JSON.stringify(updated.slice(0, 30)));
-        }
-      } catch (cacheErr) {
-        console.warn("Local report sync note:", cacheErr);
-      }
-
-      setSubmissionSuccessData({
-        attemptId,
-        score: finalScore,
-        totalMarks: data.maxScore || 40,
-        percentage: finalPct,
-        passed: isPassed,
-        mcqScore: data.mcqScore !== undefined ? data.mcqScore : answeredMcqCount,
-        codingScore: data.codingScore !== undefined ? data.codingScore : totalPassedCodingTests,
-        reportUrl: targetReportUrl,
-      });
-
-      if (onCompleted) {
-        onCompleted(data);
-      }
-
-      // Navigate immediately to the generated examination report with cached payload for 0ms render
-      let cachedReportForNav = null;
-      try {
-        const uKey = currentUserId && currentUserId !== "guest" ? currentUserId : "guest";
-        const arr = JSON.parse((uKey !== "guest" ? localStorage.getItem(`mz_${uKey}_assessment_reports`) : sessionStorage.getItem("mz_guest_assessment_reports")) || "[]");
-        cachedReportForNav = arr.find((r) => r.sessionId === attemptId || r.attemptId === attemptId) || null;
-      } catch {}
-      navigate(targetReportUrl, {
-        replace: true,
-        state: { report: data.report || cachedReportForNav },
-      });
+      applyFinalizedResult(data);
     } catch (err) {
-      // Preserve saved work and allow the candidate to retry submission
       isSubmittedRef.current = false;
       isFinalizingRef.current = false;
       toast.error(err.message || "Submission failed. Your answers are preserved—please try again.");
@@ -2542,6 +2883,81 @@ export default function CertificationExamWorkspace({
   }
 
   // -------------------------------------------------------------
+  // STAGE 0.5: RETRYABLE SERVER CONNECTION ERROR (NO FAKE LOCAL SESSION)
+  // -------------------------------------------------------------
+  if (attemptStartError && stage !== "active") {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "var(--mz-bg-canvas, #0f172a)",
+          padding: 24,
+        }}
+      >
+        <div
+          style={{
+            maxWidth: 480,
+            width: "100%",
+            background: "var(--mz-surface, #1e293b)",
+            border: "1px solid rgba(239, 68, 68, 0.35)",
+            borderRadius: 16,
+            padding: 28,
+            textAlign: "center",
+            boxShadow: "0 16px 40px rgba(0,0,0,0.35)",
+          }}
+        >
+          <LuShieldAlert size={36} color="#ef4444" style={{ marginBottom: 12 }} />
+          <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem", fontWeight: 700, color: "var(--mz-text-primary, #f8fafc)" }}>
+            Unable to Start Examination Session
+          </h2>
+          <p style={{ margin: "0 0 20px", fontSize: "0.92rem", color: "var(--mz-text-secondary, #cbd5e1)", lineHeight: 1.5 }}>
+            {attemptStartError}
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <button
+              type="button"
+              onClick={() => startOrResumeAttempt(pendingGateDataRef.current, isResumingActive)}
+              disabled={isLoading}
+              style={{
+                padding: "11px 18px",
+                borderRadius: 10,
+                border: "none",
+                background: "linear-gradient(135deg, #6366f1, #4f46e5)",
+                color: "#ffffff",
+                fontWeight: 700,
+                cursor: isLoading ? "wait" : "pointer",
+              }}
+            >
+              {isLoading ? "Connecting..." : "Retry Starting Examination"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAttemptStartError(null);
+                setStage("gate");
+              }}
+              style={{
+                padding: "10px 16px",
+                borderRadius: 10,
+                border: "1px solid var(--mz-border, rgba(148,163,184,0.3))",
+                background: "transparent",
+                color: "var(--mz-text-secondary, #cbd5e1)",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Return to Security Gate
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
   // STAGE 1: ASSESSMENT SECURITY GATE
   // -------------------------------------------------------------
   if (stage === "gate") {
@@ -2618,7 +3034,7 @@ export default function CertificationExamWorkspace({
   // STAGE 2: ACTIVE PROCTORED EXAMINATION WORKSPACE (22 QUESTIONS)
   // EXACT MATCH TO REFERENCE IMAGE (NO TOP PLATFORM NAVBAR)
   // -------------------------------------------------------------
-  const isMcqMode = currentQuestionIndex < 20;
+  const isMcqMode = currentQuestionIndex < mcqCount;
   const currentMcq = isMcqMode ? selectedMcqs[currentQuestionIndex] : null;
 
   return (
@@ -2685,7 +3101,7 @@ export default function CertificationExamWorkspace({
           <div className="mz-palette-left-section">
             <button
               type="button"
-              onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
+              onClick={() => navigateQuestion((prev) => prev - 1)}
               disabled={currentQuestionIndex === 0}
               title="Previous Question (Left Arrow)"
               aria-label="Previous Question"
@@ -2706,9 +3122,9 @@ export default function CertificationExamWorkspace({
             >
               <LuChevronLeft size={16} />
             </button>
-            <span className="mz-palette-section-label">MCQs (1-20)</span>
+            <span className="mz-palette-section-label">MCQs (1-{mcqCount})</span>
             <div className="mz-palette-mcq-circles">
-              {Array.from({ length: 20 }).map((_, idx) => {
+              {Array.from({ length: mcqCount }).map((_, idx) => {
                 const q = selectedMcqs[idx];
                 const isAnswered = q && mcqAnswers[q.id] !== undefined;
                 const isFlagged = flaggedMcqs.has(idx);
@@ -2724,7 +3140,7 @@ export default function CertificationExamWorkspace({
                     key={idx}
                     type="button"
                     className={cls}
-                    onClick={() => setCurrentQuestionIndex(idx)}
+                    onClick={() => navigateQuestion(idx)}
                     title={`Question ${idx + 1}`}
                   >
                     {idx + 1}
@@ -2735,32 +3151,35 @@ export default function CertificationExamWorkspace({
 
             <div className="mz-palette-strip-divider" />
 
-            <span className="mz-palette-section-label">CODING (21-22)</span>
+            <span className="mz-palette-section-label">
+              CODING ({mcqCount + 1}-{mcqCount + codingCount})
+            </span>
             <div className="mz-palette-coding-pills">
-              <button
-                type="button"
-                className={`mz-palette-coding-pill ${currentQuestionIndex === 20 ? "active" : ""}`}
-                onClick={() => setCurrentQuestionIndex(20)}
-                title="Coding Question 21"
-              >
-                <span className="mz-coding-pill-icon">&lt;/&gt;</span>
-                <span>Q21</span>
-              </button>
-
-              <button
-                type="button"
-                className={`mz-palette-coding-pill ${currentQuestionIndex === 21 ? "active" : ""}`}
-                onClick={() => setCurrentQuestionIndex(21)}
-                title="Coding Question 22"
-              >
-                <LuFileCode size={13} style={{ marginRight: 3 }} />
-                <span>Q22</span>
-              </button>
+              {Array.from({ length: codingCount }).map((_, cIdx) => {
+                const targetIdx = mcqCount + cIdx;
+                const qLabel = `Q${targetIdx + 1}`;
+                return (
+                  <button
+                    key={qLabel}
+                    type="button"
+                    className={`mz-palette-coding-pill ${currentQuestionIndex === targetIdx ? "active" : ""}`}
+                    onClick={() => navigateQuestion(targetIdx)}
+                    title={`Coding Question ${targetIdx + 1}`}
+                  >
+                    {cIdx === 0 ? (
+                      <span className="mz-coding-pill-icon">&lt;/&gt;</span>
+                    ) : (
+                      <LuFileCode size={13} style={{ marginRight: 3 }} />
+                    )}
+                    <span>{qLabel}</span>
+                  </button>
+                );
+              })}
             </div>
             <button
               type="button"
-              onClick={() => setCurrentQuestionIndex((prev) => Math.min(21, prev + 1))}
-              disabled={currentQuestionIndex >= 21}
+              onClick={() => navigateQuestion((prev) => prev + 1)}
+              disabled={currentQuestionIndex >= maxQuestionIndex}
               title="Next Question (Right Arrow)"
               aria-label="Next Question"
               style={{
@@ -2769,12 +3188,12 @@ export default function CertificationExamWorkspace({
                 borderRadius: 8,
                 border: "1px solid var(--mz-border)",
                 background: "var(--mz-surface-subtle)",
-                color: currentQuestionIndex >= 21 ? "var(--mz-text-subtle)" : "var(--mz-text-primary)",
+                color: currentQuestionIndex >= maxQuestionIndex ? "var(--mz-text-subtle)" : "var(--mz-text-primary)",
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
-                cursor: currentQuestionIndex >= 21 ? "not-allowed" : "pointer",
-                opacity: currentQuestionIndex >= 21 ? 0.45 : 1,
+                cursor: currentQuestionIndex >= maxQuestionIndex ? "not-allowed" : "pointer",
+                opacity: currentQuestionIndex >= maxQuestionIndex ? 0.45 : 1,
                 flexShrink: 0,
               }}
             >
@@ -2787,7 +3206,7 @@ export default function CertificationExamWorkspace({
             <div className="mz-stat-item">
               <span className="mz-dot-indicator green">●</span>
               <span className="mz-stat-label">
-                MCQs: <strong>{answeredMcqCount}/20</strong>
+                MCQs: <strong>{answeredMcqCount}/{mcqCount}</strong>
               </span>
             </div>
 
@@ -2809,7 +3228,7 @@ export default function CertificationExamWorkspace({
           <div className="mz-coding-nav-left">
             <button
               type="button"
-              onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
+              onClick={() => navigateQuestion((prev) => prev - 1)}
               disabled={currentQuestionIndex === 0}
               title="Previous Question (Left Arrow)"
               aria-label="Previous Question"
@@ -2819,11 +3238,12 @@ export default function CertificationExamWorkspace({
                 borderRadius: 8,
                 border: "1px solid var(--mz-border)",
                 background: "var(--mz-surface-subtle)",
-                color: "var(--mz-text-primary)",
+                color: currentQuestionIndex === 0 ? "var(--mz-text-subtle)" : "var(--mz-text-primary)",
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
-                cursor: "pointer",
+                cursor: currentQuestionIndex === 0 ? "not-allowed" : "pointer",
+                opacity: currentQuestionIndex === 0 ? 0.45 : 1,
                 flexShrink: 0,
               }}
             >
@@ -2832,16 +3252,16 @@ export default function CertificationExamWorkspace({
             <button
               type="button"
               className="mz-coding-back-to-mcq-btn"
-              onClick={() => setCurrentQuestionIndex(19)}
+              onClick={() => navigateQuestion(Math.max(0, mcqCount - 1))}
               title="Return to MCQ Section"
             >
               <LuChevronLeft size={16} />
-              <span>Back to MCQs ({answeredMcqCount}/20 Answered)</span>
+              <span>Back to MCQs ({answeredMcqCount}/{mcqCount} Answered)</span>
             </button>
             <button
               type="button"
-              onClick={() => setCurrentQuestionIndex((prev) => Math.min(21, prev + 1))}
-              disabled={currentQuestionIndex >= 21}
+              onClick={() => navigateQuestion((prev) => prev + 1)}
+              disabled={currentQuestionIndex >= maxQuestionIndex}
               title="Next Question (Right Arrow)"
               aria-label="Next Question"
               style={{
@@ -2850,12 +3270,12 @@ export default function CertificationExamWorkspace({
                 borderRadius: 8,
                 border: "1px solid var(--mz-border)",
                 background: "var(--mz-surface-subtle)",
-                color: currentQuestionIndex >= 21 ? "var(--mz-text-subtle)" : "var(--mz-text-primary)",
+                color: currentQuestionIndex >= maxQuestionIndex ? "var(--mz-text-subtle)" : "var(--mz-text-primary)",
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
-                cursor: currentQuestionIndex >= 21 ? "not-allowed" : "pointer",
-                opacity: currentQuestionIndex >= 21 ? 0.45 : 1,
+                cursor: currentQuestionIndex >= maxQuestionIndex ? "not-allowed" : "pointer",
+                opacity: currentQuestionIndex >= maxQuestionIndex ? 0.45 : 1,
                 flexShrink: 0,
               }}
             >
@@ -2865,39 +3285,28 @@ export default function CertificationExamWorkspace({
             <div className="mz-palette-strip-divider" />
 
             <div className="mz-coding-nav-tabs">
-              <button
-                type="button"
-                className={`mz-coding-tab-pill ${currentQuestionIndex === 20 ? "active" : ""}`}
-                onClick={() => setCurrentQuestionIndex(20)}
-                title={selectedCodingQuestions[0]?.title || "Problem 1"}
-              >
-                <span className="mz-coding-tab-num">Q21</span>
-                <span className="mz-coding-tab-title">
-                  {selectedCodingQuestions[0]?.title || "Problem 1"}
-                </span>
-                <span className="mz-coding-tab-status">
-                  {codingSubmissions[0]?.passedTests !== undefined
-                    ? `${codingSubmissions[0].passedTests}/10 Tests`
-                    : "10 Marks"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className={`mz-coding-tab-pill ${currentQuestionIndex === 21 ? "active" : ""}`}
-                onClick={() => setCurrentQuestionIndex(21)}
-                title={selectedCodingQuestions[1]?.title || "Problem 2"}
-              >
-                <span className="mz-coding-tab-num">Q22</span>
-                <span className="mz-coding-tab-title">
-                  {selectedCodingQuestions[1]?.title || "Problem 2"}
-                </span>
-                <span className="mz-coding-tab-status">
-                  {codingSubmissions[1]?.passedTests !== undefined
-                    ? `${codingSubmissions[1].passedTests}/10 Tests`
-                    : "10 Marks"}
-                </span>
-              </button>
+              {Array.from({ length: codingCount }).map((_, cIdx) => {
+                const targetIdx = mcqCount + cIdx;
+                const cq = selectedCodingQuestions[cIdx];
+                const sub = codingSubmissions[cIdx];
+                return (
+                  <button
+                    key={targetIdx}
+                    type="button"
+                    className={`mz-coding-tab-pill ${currentQuestionIndex === targetIdx ? "active" : ""}`}
+                    onClick={() => navigateQuestion(targetIdx)}
+                    title={cq?.title || `Problem ${cIdx + 1}`}
+                  >
+                    <span className="mz-coding-tab-num">Q{targetIdx + 1}</span>
+                    <span className="mz-coding-tab-title">
+                      {cq?.title || `Problem ${cIdx + 1}`}
+                    </span>
+                    <span className="mz-coding-tab-status">
+                      {sub?.passedTests !== undefined ? `${sub.passedTests}/10 Tests` : "10 Marks"}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -2905,7 +3314,7 @@ export default function CertificationExamWorkspace({
             <div className="mz-stat-item">
               <span className="mz-dot-indicator green">●</span>
               <span className="mz-stat-label">
-                MCQs: <strong>{answeredMcqCount}/20</strong>
+                MCQs: <strong>{answeredMcqCount}/{mcqCount}</strong>
               </span>
             </div>
             <div className="mz-stat-item">
@@ -3126,8 +3535,8 @@ export default function CertificationExamWorkspace({
 
             {/* 5-Column Grid */}
             <div className="mz-sidebar-palette-grid">
-              {/* Questions 1 to 20: MCQs */}
-              {Array.from({ length: 20 }).map((_, idx) => {
+              {/* Questions 1 to mcqCount: MCQs */}
+              {Array.from({ length: mcqCount }).map((_, idx) => {
                 const q = selectedMcqs[idx];
                 const isAnswered = q && mcqAnswers[q.id] !== undefined;
                 const isFlagged = flaggedMcqs.has(idx);
@@ -3143,16 +3552,17 @@ export default function CertificationExamWorkspace({
                     key={idx}
                     type="button"
                     className={cls}
-                    onClick={() => setCurrentQuestionIndex(idx)}
+                    onClick={() => navigateQuestion(idx)}
                   >
                     {idx + 1}
                   </button>
                 );
               })}
 
-              {/* Questions 21 and 22: Coding Challenges */}
-              {[21, 22].map((qNum, cIdx) => {
-                const paletteIdx = 20 + cIdx;
+              {/* Coding Challenges */}
+              {Array.from({ length: codingCount }).map((_, cIdx) => {
+                const qNum = mcqCount + 1 + cIdx;
+                const paletteIdx = mcqCount + cIdx;
                 const sub = codingSubmissions[cIdx];
                 const isSolved = Boolean(sub?.solved || sub?.passedTests === 10);
                 const isCurrent = currentQuestionIndex === paletteIdx;
@@ -3166,7 +3576,7 @@ export default function CertificationExamWorkspace({
                     key={qNum}
                     type="button"
                     className={cls}
-                    onClick={() => setCurrentQuestionIndex(paletteIdx)}
+                    onClick={() => navigateQuestion(paletteIdx)}
                   >
                     {qNum}
                   </button>
@@ -3174,12 +3584,14 @@ export default function CertificationExamWorkspace({
               })}
             </div>
 
-            {/* Question Challenges (Q21 & Q22) Action Cards */}
+            {/* Question Challenges Action Cards */}
             <div className="mz-sidebar-challenges-section">
-              <div className="mz-sidebar-challenges-title">Question Challenges (Q21 & Q22)</div>
-              {[0, 1].map((cIdx) => {
-                const qNum = 21 + cIdx;
-                const paletteIdx = 20 + cIdx;
+              <div className="mz-sidebar-challenges-title">
+                Question Challenges (Q{mcqCount + 1} & Q{mcqCount + codingCount})
+              </div>
+              {Array.from({ length: codingCount }).map((_, cIdx) => {
+                const qNum = mcqCount + 1 + cIdx;
+                const paletteIdx = mcqCount + cIdx;
                 const cq = selectedCodingQuestions[cIdx] || {};
                 const sub = codingSubmissions[cIdx];
                 const isCurrent = currentQuestionIndex === paletteIdx;
@@ -3194,7 +3606,7 @@ export default function CertificationExamWorkspace({
                     key={qNum}
                     type="button"
                     className={`mz-sidebar-challenge-card ${isCurrent ? "active" : ""}`}
-                    onClick={() => setCurrentQuestionIndex(paletteIdx)}
+                    onClick={() => navigateQuestion(paletteIdx)}
                   >
                     <div className="mz-sidebar-challenge-left">
                       <span className="mz-sidebar-code-symbol">&lt;/&gt;</span>
@@ -3268,7 +3680,7 @@ export default function CertificationExamWorkspace({
                 <div className="mz-mcq-card-header">
                   <div className="mz-mcq-header-left">
                     <span className="mz-mcq-qnumber-pill">
-                      Question {currentQuestionIndex + 1} of 20
+                      Question {currentQuestionIndex + 1} of {mcqCount}
                     </span>
                     <span className="mz-mcq-topic-pill">
                       <LuFolderTree size={14} color="#475569" style={{ marginRight: 6 }} />
@@ -3348,7 +3760,7 @@ export default function CertificationExamWorkspace({
                     type="button"
                     className="mz-btn-prev-question"
                     disabled={currentQuestionIndex === 0}
-                    onClick={() => setCurrentQuestionIndex((i) => Math.max(0, i - 1))}
+                    onClick={() => navigateQuestion((i) => i - 1)}
                   >
                     <LuChevronLeft size={16} />
                     <span>Previous Question</span>
@@ -3358,11 +3770,11 @@ export default function CertificationExamWorkspace({
                     <div className="mz-nav-progress-line-track">
                       <div
                         className="mz-nav-progress-line-fill"
-                        style={{ width: `${((currentQuestionIndex + 1) / 20) * 100}%` }}
+                        style={{ width: `${((currentQuestionIndex + 1) / mcqCount) * 100}%` }}
                       />
                     </div>
                     <span className="mz-nav-progress-title">
-                      Question {currentQuestionIndex + 1} of 20
+                      Question {currentQuestionIndex + 1} of {mcqCount}
                     </span>
                     <span className="mz-nav-progress-sub">
                       {mcqAnswers[currentMcq.id] !== undefined
@@ -3371,11 +3783,11 @@ export default function CertificationExamWorkspace({
                     </span>
                   </div>
 
-                  {currentQuestionIndex < 19 ? (
+                  {currentQuestionIndex < mcqCount - 1 ? (
                     <button
                       type="button"
                       className="mz-btn-next-question"
-                      onClick={() => setCurrentQuestionIndex((i) => i + 1)}
+                      onClick={() => navigateQuestion((i) => i + 1)}
                     >
                       <span>Next Question</span>
                       <LuChevronRight size={16} />
@@ -3384,9 +3796,9 @@ export default function CertificationExamWorkspace({
                     <button
                       type="button"
                       className="mz-btn-next-question mz-btn-next-to-coding"
-                      onClick={() => setCurrentQuestionIndex(20)}
+                      onClick={() => navigateQuestion(mcqCount)}
                     >
-                      <span>Proceed to Coding (Q21)</span>
+                      <span>Proceed to Coding (Q{mcqCount + 1})</span>
                       <LuChevronRight size={16} />
                     </button>
                   )}
@@ -3407,7 +3819,7 @@ export default function CertificationExamWorkspace({
                 key={`${attemptId}_coding_${codingIndex}_${currentCodingQ.questionId || currentCodingQ.id || codingIndex}`}
                 title={`Question ${currentQuestionIndex + 1}: ${currentCodingQ.title || (codingIndex === 0 ? "Find Peak Element Index" : "Longest Substring Without Repeating Characters")}`}
                 questionId={currentCodingQ.questionId || currentCodingQ.id || (codingIndex === 0 ? "ch_find_peak_element" : "ch_longest_substr_no_repeat")}
-                sessionId={`${attemptId}_q${21 + codingIndex}`}
+                sessionId={`${attemptId}_q${mcqCount + 1 + codingIndex}`}
                 initialProctoringStage="active"
                 isProctored={true}
                 isEmbedded={true}
@@ -3437,10 +3849,10 @@ export default function CertificationExamWorkspace({
                     : DEFAULT_CERT_CODING_QUESTIONS
                 }
                 currentQuestionIndex={codingIndex}
-                onSelectQuestion={(q, idx) => setCurrentQuestionIndex(20 + idx)}
+                onSelectQuestion={(q, idx) => navigateQuestion(mcqCount + idx)}
                 onSaveDraft={async (code, lang) => {
                   handleUpdateCode(code, lang);
-                  toast.success(`Question ${21 + codingIndex} draft saved.`);
+                  toast.success(`Question ${mcqCount + 1 + codingIndex} draft saved.`);
                 }}
                 initialDraft={
                   codingSubmissions[codingIndex]?.code ||
@@ -3484,14 +3896,14 @@ export default function CertificationExamWorkspace({
               }}
             >
               {isTerminated
-                ? "Assessment Terminated: Limits Exceeded"
-                : "Examination Interrupted: Tab Switch Detected"}
+                ? "MAXIMUM INTERRUPTION LIMIT REACHED (5 / 5)"
+                : `Interruption Warning (${violationsCount} / 5 Used)`}
             </h3>
             <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--mz-text-secondary)", lineHeight: "1.5" }}>
               {isTerminated
-                ? "You have exhausted all 5 recovery chances. Your assessment workspace is locked and your answers have been permanently submitted for final grading."
+                ? "You have reached 5 out of 5 proctoring interruptions. Your examination has been locked and automatically submitted for grading across all MCQ responses and coding test cases."
                 : recoveryReason ||
-                  "The examination has been paused because you switched away from the active assessment tab. Navigating to other browser tabs or applications during a proctored examination is strictly prohibited. You must re-verify your environment to resume."}
+                  "The examination has been paused due to a proctoring interruption. Restore your required monitoring permissions and focus to resume."}
             </p>
 
             {recoveryTimestamp && (
