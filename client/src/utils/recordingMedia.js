@@ -7,7 +7,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
  * authenticated streaming endpoint `/api/recordings/stream/<file>` so playback behaves the
  * same for users and admins, on every OS / browser, and after re-login.
  */
-const API_BASE = import.meta.env.VITE_API_URL || "";
+const getApiBase = () => {
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  if (typeof window !== "undefined" && window.location.hostname.includes("vercel.app")) {
+    return "https://mastery-zone-api.onrender.com";
+  }
+  return "";
+};
+
+const API_BASE = getApiBase();
 
 const SAFE_NAME = /^[^/\\?#]+$/;
 
@@ -37,7 +45,7 @@ export function getRecordingFilename(recOrUrl) {
 
 function getAuthToken() {
   try {
-    const t = localStorage.getItem("token");
+    const t = sessionStorage.getItem("token") || localStorage.getItem("token");
     return t && t !== "null" && t !== "undefined" ? t : "";
   } catch {
     return "";

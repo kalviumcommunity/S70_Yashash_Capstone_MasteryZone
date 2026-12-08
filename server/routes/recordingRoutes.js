@@ -997,17 +997,15 @@ router.post(
       fs.renameSync(tempFilePath, filePath);
       createdFilePath = filePath;
 
-      // Persist in MongoDB Atlas GridFS asynchronously so upload completes immediately for long-format videos
+      // Persist in MongoDB Atlas GridFS before returning so recordings survive Render redeploys/restarts
       try {
         const { saveFileToGridFS } = require("../config/recordingStorage");
-        void saveFileToGridFS(fileName, filePath, {
+        await saveFileToGridFS(fileName, filePath, {
           recordingId,
           proctoringSessionId: sessionId,
           hostUserId: ownerId || reqUserId,
           mimeType: effectiveMimeType,
           durationSeconds: parsedDuration,
-        }).catch((gridErr) => {
-          console.warn("[Proctoring Recording] GridFS backup warning:", gridErr.message);
         });
       } catch (gridErr) {
         console.warn("[Proctoring Recording] GridFS backup warning:", gridErr.message);
