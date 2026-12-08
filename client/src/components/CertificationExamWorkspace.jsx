@@ -1200,17 +1200,17 @@ export default function CertificationExamWorkspace({
     };
   }, [logProctoringAnomaly]);
 
-  // Verify telemetry & resume proctored assessment (matches Challenges page: no re-screen-share prompt; keeps active streams & fullscreen intact)
+  // Verify Terminal & resume proctored assessment (keeps active streams intact on tab switch; restores all 4 checks on reload/stop)
   const handleResumeAssessment = async () => {
     if (isTerminated || recoveryChancesRef.current <= 0) return;
     setIsReverifying(true);
     isReverifyingRef.current = true;
-    immunityUntilRef.current = Date.now() + 3500;
+    immunityUntilRef.current = Date.now() + 4500;
 
     try {
-      // 1. Restore Camera & Mic silently if missing after a page reload (never stop existing live streams)
-      const cStream = cameraStreamRef.current;
-      const mStream = micStreamRef.current;
+      // 1. Camera & Microphone: Only re-request if not live (never stop active streams on tab switch)
+      let cStream = cameraStreamRef.current;
+      let mStream = micStreamRef.current;
       const camHealthPre = inspectMediaTrackHealth(cStream, "video");
       const micHealthPre = inspectMediaTrackHealth(mStream, "audio");
 
@@ -1220,6 +1220,10 @@ export default function CertificationExamWorkspace({
             video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
             audio: true,
           });
+          cStream = freshAv;
+          mStream = freshAv;
+          cameraStreamRef.current = freshAv;
+          micStreamRef.current = freshAv;
           setCameraStream(freshAv);
           setMicStream(freshAv);
         } catch (e) {
@@ -1227,7 +1231,24 @@ export default function CertificationExamWorkspace({
         }
       }
 
-      // 2. Restore Fullscreen if exited
+      // 2. Screen Share: Only re-request if not live (e.g. after reload or user-initiated stop; never during tab switch)
+      let sStream = screenStreamRef.current;
+      const screenHealthPre = inspectMediaTrackHealth(sStream, "video");
+      if (!screenHealthPre.live) {
+        try {
+          const freshScreen = await navigator.mediaDevices.getDisplayMedia({
+            video: { displaySurface: "monitor" },
+            audio: false,
+          });
+          sStream = freshScreen;
+          screenStreamRef.current = freshScreen;
+          setScreenStream(freshScreen);
+        } catch (e) {
+          console.warn("Screen share re-acquisition note:", e);
+        }
+      }
+
+      // 3. Fullscreen: Request if not active
       try {
         if (!isFullscreenActive(document)) {
           if (document.documentElement.requestFullscreen) {
@@ -1240,18 +1261,37 @@ export default function CertificationExamWorkspace({
         console.warn("Fullscreen request error during resume:", fsErr);
       }
 
+      // 4. Strictly require all four mandatory proctoring checks to pass
+      const camOk = inspectMediaTrackHealth(cameraStreamRef.current, "video").live;
+      const micOk = inspectMediaTrackHealth(micStreamRef.current, "audio").live;
+      const screenOk = inspectMediaTrackHealth(screenStreamRef.current, "video").live;
+      const fsOk = isFullscreenActive(document);
+
+      if (!camOk || !micOk || !screenOk || !fsOk) {
+        const missing = [];
+        if (!camOk) missing.push("Camera");
+        if (!micOk) missing.push("Microphone");
+        if (!screenOk) missing.push("Screen Sharing");
+        if (!fsOk) missing.push("Fullscreen");
+        toast.error(
+          `All 4 proctoring checks must be active to resume. Missing: ${missing.join(", ")}.`,
+          { toastId: "cert_verify_terminal_missing", autoClose: 3500 }
+        );
+        return;
+      }
+
       // Clear active incident locks so subsequent independent violations count cleanly
       incidentManagerRef.current.clearAll();
       setIsTimerRunning(true);
       setIsRecoveryModalOpen(false);
       isRecoveryModalOpenRef.current = false;
-      toast.success(`Telemetry Verified! Remaining chances: ${recoveryChancesRef.current}/5`, {
+      toast.success(`Terminal Verified! Remaining chances: ${recoveryChancesRef.current}/5`, {
         toastId: "cert_resumed_toast",
         position: "bottom-right",
         autoClose: 2000,
       });
     } catch (err) {
-      toast.error("Telemetry verification failed: " + err.message);
+      toast.error("Terminal verification failed: " + err.message);
     } finally {
       setIsReverifying(false);
       isReverifyingRef.current = false;
@@ -1523,7 +1563,7 @@ export default function CertificationExamWorkspace({
     showConfirmModal,
   ]);
 
-  // Check for pending reload violation on stage mount
+  // Check for pending reload violation on stage mount (trigger immediately to avoid race with hardwarePoll)
   useEffect(() => {
     if (stage === "active") {
       try {
@@ -1535,16 +1575,14 @@ export default function CertificationExamWorkspace({
             const parsed = JSON.parse(raw);
             pendingIncidentId = parsed?.incidentId || null;
           } catch {}
-          setTimeout(() => {
-            immunityUntilRef.current = 0;
-            incidentManagerRef.current.resolveIncident("RELOAD");
-            logProctoringAnomaly(
-              "PAGE_RELOAD",
-              "Page reload detected during active certification exam. Reloading or navigating away deducts 1 chance.",
-              "RELOAD",
-              pendingIncidentId
-            );
-          }, 350);
+          immunityUntilRef.current = 0;
+          incidentManagerRef.current.resolveIncident("RELOAD");
+          logProctoringAnomaly(
+            "PAGE_RELOAD",
+            "Page reload detected during active certification exam. Reloading or navigating away deducts 1 chance.",
+            "RELOAD",
+            pendingIncidentId
+          );
         }
       } catch {}
     }
@@ -1711,16 +1749,16 @@ export default function CertificationExamWorkspace({
       ) {
         return;
       }
-      const cTrack = cameraStreamRef.current?.getVideoTracks?.()[0];
-      const sTrack = screenStreamRef.current?.getVideoTracks?.()[0];
-      const mTrack = micStreamRef.current?.getAudioTracks?.()[0];
+      const camHealth = inspectMediaTrackHealth(cameraStreamRef.current, "video");
+      const micHealth = inspectMediaTrackHealth(micStreamRef.current, "audio");
+      const screenHealth = inspectMediaTrackHealth(screenStreamRef.current, "video");
       const inFs = isFullscreenActive(document);
 
-      if (cTrack && cTrack.readyState === "ended") {
+      if (!camHealth.live) {
         onCamEnded();
-      } else if (mTrack && mTrack.readyState === "ended") {
+      } else if (!micHealth.live) {
         onMicEnded();
-      } else if (sTrack && sTrack.readyState === "ended") {
+      } else if (!screenHealth.live) {
         onScreenEnded();
       } else if (!inFs) {
         logProctoringAnomaly(
@@ -3901,55 +3939,46 @@ export default function CertificationExamWorkspace({
 
             {!isTerminated ? (
               <>
-                {/* Verification Checklist */}
+                {/* Verification Checklist (All 4 Mandatory Checks) */}
                 <div className="mz-proc-recheck-grid">
                   <div
                     className={`mz-proc-recheck-item ${
-                      cameraStream?.active ||
-                      (cameraStream && cameraStream.getVideoTracks().some((t) => t.readyState === "live"))
-                        ? "ok"
-                        : "missing"
+                      inspectMediaTrackHealth(cameraStream, "video").live ? "ok" : "missing"
                     }`}
                   >
                     <LuCamera size={16} />
                     <span>
-                      Camera{" "}
-                      {cameraStream?.active ||
-                      (cameraStream && cameraStream.getVideoTracks().some((t) => t.readyState === "live"))
-                        ? "Active"
-                        : "Required"}
+                      Camera {inspectMediaTrackHealth(cameraStream, "video").live ? "Active" : "Required"}
                     </span>
                   </div>
                   <div
                     className={`mz-proc-recheck-item ${
-                      screenStream?.active ||
-                      (screenStream && screenStream.getVideoTracks().some((t) => t.readyState === "live"))
-                        ? "ok"
-                        : "missing"
+                      inspectMediaTrackHealth(micStream, "audio").live ? "ok" : "missing"
+                    }`}
+                  >
+                    <LuMic size={16} />
+                    <span>
+                      Mic {inspectMediaTrackHealth(micStream, "audio").live ? "Active" : "Required"}
+                    </span>
+                  </div>
+                  <div
+                    className={`mz-proc-recheck-item ${
+                      inspectMediaTrackHealth(screenStream, "video").live ? "ok" : "missing"
                     }`}
                   >
                     <LuMonitor size={16} />
                     <span>
-                      Screen{" "}
-                      {screenStream?.active ||
-                      (screenStream && screenStream.getVideoTracks().some((t) => t.readyState === "live"))
-                        ? "Active"
-                        : "Required"}
+                      Screen {inspectMediaTrackHealth(screenStream, "video").live ? "Active" : "Required"}
                     </span>
                   </div>
                   <div
                     className={`mz-proc-recheck-item ${
-                      document.fullscreenElement || document.webkitFullscreenElement
-                        ? "ok"
-                        : "missing"
+                      isFullscreenActive(document) ? "ok" : "missing"
                     }`}
                   >
                     <LuMaximize size={16} />
                     <span>
-                      Fullscreen{" "}
-                      {document.fullscreenElement || document.webkitFullscreenElement
-                        ? "Active"
-                        : "Required"}
+                      Fullscreen {isFullscreenActive(document) ? "Active" : "Required"}
                     </span>
                   </div>
                 </div>
@@ -3970,8 +3999,8 @@ export default function CertificationExamWorkspace({
                     disabled={isReverifying}
                   >
                     {isReverifying
-                      ? "Verifying Telemetry..."
-                      : "Verify Telemetry & Resume Exam"}
+                      ? "Verifying Terminal..."
+                      : "Verify Terminal"}
                   </button>
                   <button
                     type="button"
