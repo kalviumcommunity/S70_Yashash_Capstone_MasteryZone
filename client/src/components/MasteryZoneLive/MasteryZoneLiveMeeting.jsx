@@ -3357,24 +3357,6 @@ export default function MasteryZoneLiveMeeting({
                   Cancel
                 </button>
               </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "10px 12px",
-                  borderRadius: 10,
-                  background: "#f8fafc",
-                  border: "1px solid #e2e8f0",
-                  fontSize: 12,
-                  color: "#64748b",
-                  lineHeight: 1.4,
-                }}
-              >
-                <LuShieldCheck size={16} color="#16a34a" style={{ flexShrink: 0 }} />
-                <span>Encrypted WebRTC audio & video • Host approval & hardware privacy controls active</span>
-              </div>
             </div>
           </div>
         </div>
