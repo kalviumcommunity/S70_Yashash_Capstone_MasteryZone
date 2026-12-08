@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
+import { invalidateCachePattern } from "../../utils/apiClient";
 import {
   LuX,
   LuUser,
@@ -275,6 +276,7 @@ const AdminUserDetailModal = ({
 
       const json = await res.json();
       if (res.ok && json.success) {
+        invalidateCachePattern("/api/admin");
         toast.success("Marks updated successfully! Notifications sent and report synchronized.");
 
         // Update active report state immediately with backend telemetry

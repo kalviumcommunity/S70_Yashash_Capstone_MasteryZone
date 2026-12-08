@@ -413,10 +413,6 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
             setStatusToast({ type: "success", text: "Workspace saved." });
           }
           if (onProjectStateUpdated) onProjectStateUpdated();
-      try {
-        window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: { sessionId: sub.sessionId, report: reportEntry } }));
-        window.dispatchEvent(new CustomEvent("mz_submission_updated", { detail: { sessionId: sub.sessionId, type: "project" } }));
-      } catch {}
         }
       } catch (err) {
         if (!silent) {
@@ -582,10 +578,6 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
       setLastSavedAt(Date.now());
       setSecondsSinceSave(1);
       if (onProjectStateUpdated) onProjectStateUpdated();
-      try {
-        window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: { sessionId: sub.sessionId, report: reportEntry } }));
-        window.dispatchEvent(new CustomEvent("mz_submission_updated", { detail: { sessionId: sub.sessionId, type: "project" } }));
-      } catch {}
     } catch (err) {
       setStatusToast({ type: "error", text: `Execution failed: ${err.message}` });
     } finally {
@@ -649,10 +641,6 @@ export function ProjectWorkspaceModal({ project: initialProject, onClose, onProj
       setLastSavedAt(Date.now());
       setSecondsSinceSave(1);
       if (onProjectStateUpdated) onProjectStateUpdated();
-      try {
-        window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: { sessionId: sub.sessionId, report: reportEntry } }));
-        window.dispatchEvent(new CustomEvent("mz_submission_updated", { detail: { sessionId: sub.sessionId, type: "project" } }));
-      } catch {}
     } catch (err) {
       setStatusToast({ type: "error", text: `Test execution error: ${err.message}` });
     } finally {
@@ -2621,35 +2609,6 @@ export function ProjectsHubSection({ projects = [], onOpenProjectWorkspace }) {
           );
         })}
       </div>
-      {/* =====================================================================
-          5. PARTY BLASTER CELEBRATION OVERLAY (When All Test Cases Pass)
-          ===================================================================== */}
-      {showPartyBlaster && (
-        <div className="mz-pw-party-overlay" aria-hidden="true" data-testid="pw-party-blaster">
-          <div className="mz-pw-party-banner">
-            <span>🎉 All Test Cases Passed! Outstanding Work!</span>
-          </div>
-          {Array.from({ length: 36 }).map((_, i) => {
-            const isLeft = i % 2 === 0;
-            const colors = ["#6366f1", "#10b981", "#f59e0b", "#ec4899", "#3b82f6", "#ef4444", "#a855f7"];
-            const tx = (isLeft ? 1 : -1) * (140 + ((i * 73) % 520));
-            const ty = -(240 + ((i * 97) % 420));
-            const delay = `${((i % 7) * 0.045).toFixed(2)}s`;
-            return (
-              <span
-                key={i}
-                className={`mz-pw-confetti-piece ${isLeft ? "from-left" : "from-right"}`}
-                style={{
-                  background: colors[i % colors.length],
-                  animationDelay: delay,
-                  "--tx": `${tx}px`,
-                  "--ty": `${ty}px`,
-                }}
-              />
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }

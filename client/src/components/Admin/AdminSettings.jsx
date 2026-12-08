@@ -127,12 +127,13 @@ const AdminSettings = () => {
   };
 
   // Fetch Settings & Audit Logs
-  const fetchSettingsAndAudit = async () => {
+  const fetchSettingsAndAudit = async (bypassCache = false) => {
     try {
       const token = localStorage.getItem("token");
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/settings`, {
         headers: { Authorization: `Bearer ${token}` },
-      }, { ttlMs: 10000 });
+        cacheTtlMs: bypassCache ? 0 : 2000,
+      });
       if (res.ok) {
         const json = await res.json();
         if (json.success) {
@@ -148,13 +149,14 @@ const AdminSettings = () => {
   };
 
   // Fetch Administrators List
-  const fetchAdmins = async () => {
+  const fetchAdmins = async (bypassCache = false) => {
     setLoadingAdmins(true);
     try {
       const token = localStorage.getItem("token");
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/admins`, {
         headers: { Authorization: `Bearer ${token}` },
-      }, { ttlMs: 10000 });
+        cacheTtlMs: bypassCache ? 0 : 2000,
+      });
       if (res.ok) {
         const json = await res.json();
         if (json.success) {
@@ -191,9 +193,9 @@ const AdminSettings = () => {
 
       const json = await res.json();
       if (res.ok && json.success) {
-        invalidateCachePattern("/api/admin/settings");
+        invalidateCachePattern("/api/admin");
         toast.success("Platform settings updated successfully!");
-        fetchSettingsAndAudit();
+        fetchSettingsAndAudit(true);
       } else {
         toast.error(json.message || "Failed to update settings");
       }

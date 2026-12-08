@@ -7,13 +7,22 @@
   position: fixed;
   inset: 0;
   z-index: 999999;
-  background: var(--mz-bg-primary);
+  background-color: #070b1a;
+  background-image:
+    radial-gradient(ellipse 75% 55% at 15% 10%, rgba(59, 130, 246, 0.16), transparent 65%),
+    radial-gradient(ellipse 65% 50% at 85% 20%, rgba(124, 58, 237, 0.18), transparent 65%),
+    radial-gradient(ellipse 70% 50% at 50% 95%, rgba(49, 46, 129, 0.28), transparent 70%),
+    linear-gradient(rgba(96, 165, 250, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(96, 165, 250, 0.035) 1px, transparent 1px),
+    linear-gradient(145deg, #060919 0%, #0d1433 42%, #1a1446 76%, #0b193d 100%);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px, 100% 100%;
   color: var(--mz-text-primary);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  user-select: none;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* =========================================================================

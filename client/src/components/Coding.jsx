@@ -2456,6 +2456,7 @@ export default function Coding() {
         <div className="mz-c-nav-right">
           <button
             className="mz-c-live-room-btn"
+            style={{ whiteSpace: "nowrap", flexShrink: 0 }}
             onClick={handleStartInstantMeeting}
             title="Launch Instant Collaborative Live Room"
           >

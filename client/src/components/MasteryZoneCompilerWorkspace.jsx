@@ -303,6 +303,7 @@ export default function MasteryZoneCompilerWorkspace({
   currentQuestionIndex = 0,
   onSelectQuestion,
   onSaveDraft,
+  onCodeChange,
   onRun,
   onRunTests,
   onSubmit,
@@ -670,6 +671,9 @@ export default function MasteryZoneCompilerWorkspace({
     if (activeEditorFile === "solution") {
       setCode(newVal || "");
       codeRef.current = newVal || "";
+      if (typeof onCodeChange === "function") {
+        onCodeChange(newVal || "", selectedLang);
+      }
       if (hasEvaluated) {
         setIsCodeModifiedAfterEval(true);
       }
@@ -2536,8 +2540,13 @@ export default function MasteryZoneCompilerWorkspace({
     setSelectedLang(langKey);
     setIsLangMenuOpen(false);
     const trimmed = (code || "").trim();
+    let nextCode = code;
     if (!trimmed || trimmed === "# Enter your code below" || trimmed === "// Enter your code below") {
-      setCode(getStarterPlaceholder(langKey));
+      nextCode = getStarterPlaceholder(langKey);
+      setCode(nextCode);
+    }
+    if (typeof onCodeChange === "function") {
+      onCodeChange(nextCode || "", langKey);
     }
     setHasEvaluated(false);
     setIsCodeModifiedAfterEval(false);
@@ -2548,7 +2557,11 @@ export default function MasteryZoneCompilerWorkspace({
   };
 
   const confirmResetCode = () => {
-    setCode(getStarterPlaceholder(selectedLang));
+    const resetCode = getStarterPlaceholder(selectedLang);
+    setCode(resetCode);
+    if (typeof onCodeChange === "function") {
+      onCodeChange(resetCode, selectedLang);
+    }
     try {
       if (currentUserId && currentUserId !== "guest") {
         localStorage.removeItem(`mz_${currentUserId}_draft_${questionId}_${selectedLang}`);
@@ -5374,22 +5387,24 @@ export default function MasteryZoneCompilerWorkspace({
           )}
         </div>
 
-        {/* Center Progress Pill */}
-        <div className="mz-footer-status-pill">
-          {isAllPassed ? (
-            <span style={{ color: "#166534", fontWeight: 700 }}>
-              ✓ All {allTestCases.length} Tests Passed (100% Score)
-            </span>
-          ) : hasEvaluated && !isCodeModifiedAfterEval ? (
-            <span style={{ color: passedCount >= 8 ? "#166534" : "#991b1b", fontWeight: 600 }}>
-              {passedCount}/{allTestCases.length} Tests Passed ({Math.round((passedCount / (allTestCases.length || 1)) * 100)}%)
-            </span>
-          ) : (
-            <span style={{ color: "#475569" }}>Suite: {allTestCases.length} Tests (80% Required to Pass)</span>
-          )}
-        </div>
+        {/* Center Progress Pill (hidden when embedded in Certification Exam) */}
+        {!isEmbedded && (
+          <div className="mz-footer-status-pill">
+            {isAllPassed ? (
+              <span style={{ color: "#166534", fontWeight: 700 }}>
+                ✓ All {allTestCases.length} Tests Passed (100% Score)
+              </span>
+            ) : hasEvaluated && !isCodeModifiedAfterEval ? (
+              <span style={{ color: passedCount >= 8 ? "#166534" : "#991b1b", fontWeight: 600 }}>
+                {passedCount}/{allTestCases.length} Tests Passed ({Math.round((passedCount / (allTestCases.length || 1)) * 100)}%)
+              </span>
+            ) : (
+              <span style={{ color: "#475569" }}>Suite: {allTestCases.length} Tests (80% Required to Pass)</span>
+            )}
+          </div>
+        )}
 
-        {isSubmittedReadOnly ? (
+        {!isEmbedded && (isSubmittedReadOnly ? (
           <button
             type="button"
             className="mz-compiler-btn-submit btn-view-report"
@@ -5436,7 +5451,7 @@ export default function MasteryZoneCompilerWorkspace({
               </>
             )}
           </button>
-        )}
+        ))}
       </footer>
 
       {/* =========================================================================

@@ -610,6 +610,159 @@ async function runBackendProctoringIntegrationTests() {
       "Abandoned attempt must reject proctoring events"
     );
 
+    // 9. Certification report must sync marks, overall percentage, and attempted counts with real-time attempt data
+    const reportAttemptId = `cert_att_report_sync_${Date.now()}`;
+    createdAttemptIds.push(reportAttemptId);
+    const reportMcqs = Array.from({ length: 20 }, (_, i) => ({
+      id: `q_${i + 1}`,
+      question: `Question ${i + 1}`,
+      options: ["A", "B", "C", "D"],
+      correctAnswer: 0,
+    }));
+    const reportMcqAnswers = {};
+    reportMcqs.forEach((m, i) => {
+      reportMcqAnswers[m.id] = i < 19 ? 0 : 1; // 19 correct, 1 wrong
+    });
+    await CertificationAttempt.create({
+      attemptId: reportAttemptId,
+      userId: testUser._id,
+      certId: "python_cert",
+      certTitle: "Python Certified Professional",
+      candidateName: "Test Candidate",
+      candidateEmail: testEmail,
+      attemptNumber: 1,
+      status: "FAILED",
+      finalVerdict: "FAILED",
+      selectedMcqs: reportMcqs,
+      mcqAnswers: reportMcqAnswers,
+      mcqScore: 19,
+      selectedCodingQuestions: [
+        { questionId: "cq_1", title: "Coding 1", difficulty: "Easy" },
+        { questionId: "cq_2", title: "Coding 2", difficulty: "Medium" },
+      ],
+      codingSubmissions: [
+        { questionId: "cq_1", code: "", passedTests: 0, totalTests: 10, solved: false, submittedAt: new Date() },
+        { questionId: "cq_2", code: "", passedTests: 0, totalTests: 10, solved: false, submittedAt: new Date() },
+      ],
+      score: 19,
+      percentage: 48,
+      totalMarksObtained: 0,
+      finalScorePercentage: 48,
+      submittedAt: new Date(),
+    });
+
+    const reportRes = await requestJson(
+      baseUrl,
+      "GET",
+      `/api/certifications/attempt/${reportAttemptId}/report`,
+      token
+    );
+    assert.strictEqual(reportRes.status, 200);
+    const rep = reportRes.data.report;
+    assert.strictEqual(rep.scorecard.marksObtained, 19, "Marks obtained must be 19/40, never 8/40");
+    assert.strictEqual(rep.scorecard.totalMarks, 40, "Total marks must be 40");
+    assert.strictEqual(rep.scorecard.overallPercentage, 48, "Overall percentage must be 48%");
+    assert.strictEqual(rep.scorecard.questionsAttempted, 20, "Unanswered coding questions must not inflate attempted count");
+    assert.strictEqual(rep.scorecard.questionsUnanswered, 2, "2 unanswered coding questions must be counted as unanswered");
+    assert.strictEqual(rep.questions[0].status, "unanswered");
+    assert.strictEqual(rep.questions[1].status, "unanswered");
+    assert.strictEqual(rep.performance.marksObtained, 19);
+    assert.strictEqual(rep.performance.mcqScore, 19);
+
+    // 10. Combined MCQ + Coding marks clearing 80% cutoff (32/40) must pass & issue certificate
+    const passAttemptId = `cert_att_pass_cutoff_${Date.now()}`;
+    createdAttemptIds.push(passAttemptId);
+    const passMcqs = Array.from({ length: 20 }, (_, i) => ({
+      id: `pm_${i + 1}`,
+      question: `Pass Question ${i + 1}`,
+      options: ["A", "B", "C", "D"],
+      correctAnswer: 0,
+    }));
+    const passMcqAnswers = {};
+    passMcqs.forEach((m, i) => {
+      passMcqAnswers[m.id] = i < 19 ? 0 : 1; // 19/20 MCQ
+    });
+    const echoTests = Array.from({ length: 10 }, (_, i) => ({
+      input: String(i + 1),
+      expectedOutput: String(i + 1),
+      isHidden: i >= 3,
+    }));
+    const partialTests = Array.from({ length: 10 }, (_, i) => ({
+      input: String(i + 1),
+      expectedOutput: i < 3 ? String(i + 1) : String(i + 100),
+      isHidden: i >= 3,
+    }));
+    await CertificationAttempt.create({
+      attemptId: passAttemptId,
+      userId: testUser._id,
+      certId: "python_cert",
+      certTitle: "Python Certified Professional",
+      candidateName: "Test Candidate",
+      candidateEmail: testEmail,
+      attemptNumber: 2,
+      status: "IN_PROGRESS",
+      selectedMcqs: passMcqs,
+      mcqAnswers: passMcqAnswers,
+      selectedCodingQuestions: [
+        { questionId: "pcq_1", title: "Echo 1", difficulty: "Easy", publicTests: echoTests.slice(0, 3), hiddenTests: echoTests.slice(3) },
+        { questionId: "pcq_2", title: "Echo 2", difficulty: "Medium", publicTests: partialTests.slice(0, 3), hiddenTests: partialTests.slice(3) },
+      ],
+      codingSubmissions: [
+        { questionId: "pcq_1", code: "", language: "python", passedTests: 0, totalTests: 10, solved: false },
+        { questionId: "pcq_2", code: "", language: "python", passedTests: 0, totalTests: 10, solved: false },
+      ],
+      activeSessionToken: "pass_tok_1",
+      startTime: new Date(),
+    });
+
+    const passFinalizeRes = await requestJson(
+      baseUrl,
+      "POST",
+      `/api/certifications/attempt/${passAttemptId}/finalize`,
+      token,
+      {
+        mcqAnswers: passMcqAnswers,
+        codingSubmissions: [
+          { questionId: "pcq_1", code: "print(input().strip())", language: "python" },
+          { questionId: "pcq_2", code: "print(input().strip())", language: "python" },
+        ],
+        sessionToken: "pass_tok_1",
+      },
+      { "x-exam-session-token": "pass_tok_1" }
+    );
+    assert.strictEqual(passFinalizeRes.status, 200);
+    assert.strictEqual(
+      passFinalizeRes.data.finalVerdict,
+      "PASSED",
+      `32/40 (80%) combined must pass (got: ${JSON.stringify({
+        finalVerdict: passFinalizeRes.data.finalVerdict,
+        score: passFinalizeRes.data.score,
+        percentage: passFinalizeRes.data.percentage,
+        mcqScore: passFinalizeRes.data.mcqScore,
+        passedCodingTests: passFinalizeRes.data.passedCodingTests,
+        proctoringPassed: passFinalizeRes.data.proctoringPassed,
+      })})`
+    );
+    assert.strictEqual(passFinalizeRes.data.score, 32, "Combined score must include coding tests (19+13=32)");
+    assert.strictEqual(passFinalizeRes.data.percentage, 80);
+    assert.ok(passFinalizeRes.data.certificate && passFinalizeRes.data.certificate.certificateId, "Certificate must be generated on 80% cutoff");
+
+    const passReportRes = await requestJson(
+      baseUrl,
+      "GET",
+      `/api/certifications/attempt/${passAttemptId}/report`,
+      token
+    );
+    assert.strictEqual(passReportRes.status, 200);
+    const passRep = passReportRes.data.report;
+    assert.strictEqual(passRep.scorecard.marksObtained, 32);
+    assert.strictEqual(passRep.scorecard.overallPercentage, 80);
+    assert.strictEqual(passRep.scorecard.totalPassedTests, 13);
+    assert.strictEqual(passRep.questions[0].status, "passed");
+    assert.strictEqual(passRep.questions[0].passedTests, 10);
+    assert.strictEqual(passRep.questions[1].status, "partial");
+    assert.strictEqual(passRep.questions[1].passedTests, 3);
+
     console.log("✅ Part 2 passed: all backend incident-dedup, concurrency, auto-submit, abandon, and grading checks succeeded.");
   } finally {
     await CertificationAttempt.deleteMany({ attemptId: { $in: createdAttemptIds } }).catch(() => {});

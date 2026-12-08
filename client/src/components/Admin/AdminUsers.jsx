@@ -271,7 +271,7 @@ const AdminUsers = () => {
 
       const json = await res.json();
       if (res.ok && json.success) {
-        invalidateCachePattern("/api/admin/users");
+        invalidateCachePattern("/api/admin");
         toast.success(json.message);
         fetchUsers({ silent: true, bypassCache: true });
       } else {
@@ -312,7 +312,7 @@ const AdminUsers = () => {
       });
       const json = await res.json();
       if (res.ok && json.success) {
-        invalidateCachePattern("/api/admin/users");
+        invalidateCachePattern("/api/admin");
         toast.success(json.message);
         fetchUsers({ silent: true, bypassCache: true });
       } else {
@@ -345,7 +345,7 @@ const AdminUsers = () => {
             prev.map((u) => (u._id === userId ? { ...u, mustChangePassword: true } : u))
           );
         }
-        invalidateCachePattern("/api/admin/users");
+        invalidateCachePattern("/api/admin");
         toast.success(json.message);
         return true;
       } else {
@@ -381,7 +381,7 @@ const AdminUsers = () => {
       });
       const json = await res.json();
       if (res.ok && json.success) {
-        invalidateCachePattern("/api/admin/users");
+        invalidateCachePattern("/api/admin");
         toast.success(json.message);
         fetchUsers({ silent: true, bypassCache: true });
       } else {

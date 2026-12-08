@@ -2627,6 +2627,8 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
     }
   }
 
+  const timeoutMs = 4000;
+
   if (!j0Config.configured) {
     try {
       const fbResults = await Promise.all(
@@ -2682,7 +2684,6 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
   }
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mz_judge_"));
-  const timeoutMs = 4000;
 
   try {
     let runner = null;

@@ -139,8 +139,8 @@ const AdminAssessments = () => {
 
     // Handle new submissions live
     const handleNewAssessmentRecord = () => {
-      invalidateCachePattern("/api/admin/assessments");
-      fetchAssessments(rangeRef.current);
+      invalidateCachePattern("/api/admin");
+      fetchAssessments(range, page, search, filterType);
     };
 
     // Handle marks modified across system
@@ -398,6 +398,7 @@ const AdminAssessments = () => {
           ],
         }));
 
+        invalidateCachePattern("/api/admin");
         fetchAssessments(range, page, search, filterType);
       } else {
         toast.error(data.message || "Failed to update marks");

@@ -122,7 +122,7 @@ const REAL_USER_FILTER = {
 // High-Speed Genuine Users Cache (30s TTL, auto-invalidated on user write or admin mutation)
 let cachedGenuineUsers = null;
 let cachedGenuineUsersTime = 0;
-const GENUINE_USERS_CACHE_TTL_MS = 30000;
+const GENUINE_USERS_CACHE_TTL_MS = 3000;
 
 async function getCachedGenuineUsers(forceRefresh = false) {
   const now = Date.now();
@@ -670,7 +670,7 @@ router.get("/users", async (req, res) => {
     } = req.query;
 
     const cacheKey = `admin_users_${search}_${status}_${role}_${sortBy}_${sortOrder}_${page}_${limit}`;
-    const cached = getAdminCache(cacheKey, 20000);
+    const cached = getAdminCache(cacheKey, 2000);
     if (cached) {
       return res.status(200).json(cached);
     }

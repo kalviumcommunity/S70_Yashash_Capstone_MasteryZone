@@ -28,6 +28,7 @@ import {
 } from "react-icons/lu";
 import { toast } from "react-toastify";
 import RecordingVideo from "../RecordingVideo.jsx";
+import { invalidateCachePattern } from "../../utils/apiClient";
 import { getSharedSocket, releaseSharedSocket } from "../../utils/socketClient";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
@@ -196,6 +197,7 @@ const AdminProctoringAuditDetail = () => {
               }
             : prev
         );
+        invalidateCachePattern("/api/admin");
         setAdminComment("");
         toast.success("Marks updated, synced, and candidate notified!");
         fetchSessionDetails();
@@ -222,6 +224,7 @@ const AdminProctoringAuditDetail = () => {
       });
       const json = await res.json();
       if (json.success) {
+        invalidateCachePattern("/api/admin");
         toast.success("Notification delivery confirmed & marked viewed");
         fetchSessionDetails();
       }
@@ -354,6 +357,7 @@ const AdminProctoringAuditDetail = () => {
       });
       const json = await res.json();
       if (json.success) {
+        invalidateCachePattern("/api/admin");
         setEditableScore(json.newScore ?? editableScore);
         setEditableStatus(json.newStatus ?? editableStatus);
         toast.success(json.message || "Test cases updated & synced everywhere!");

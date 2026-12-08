@@ -467,7 +467,7 @@ const AdminReports = () => {
           )
         );
 
-        invalidateCachePattern("/api/admin/reports");
+        invalidateCachePattern("/api/admin");
         fetchReports(page, search, filterType, dateRange);
       } else {
         toast.error(data.message || "Failed to update marks");

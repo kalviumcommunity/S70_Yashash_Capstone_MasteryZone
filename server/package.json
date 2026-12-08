@@ -10,6 +10,7 @@
     "test:certification": "node test/certificationProctoringAndNav.test.js",
     "test:email": "node test/emailSystem.test.js",
     "dev": "NODE_ENV=development node server.js",
+    "mongo:local": "node scripts/startLocalMongo.js",
     "start": "node server.js"
   },
   "keywords": [],
@@ -37,6 +38,7 @@
     "twilio": "^4.0.0"
   },
   "devDependencies": {
+    "mongodb-memory-server": "^11.4.0",
     "socket.io-client": "^4.8.4"
   },
   "overrides": {

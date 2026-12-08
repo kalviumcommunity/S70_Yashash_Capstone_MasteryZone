@@ -122,7 +122,7 @@ function calculateCertificationVerdict(attempt) {
   const codingPassed = passedCodingTests >= 16;
   const violationsCount = attempt.proctoring?.violationsCount || 0;
   const proctoringPassed = attempt.proctoring?.status !== "FLAGGED" && violationsCount <= 5;
-  const passed = finalScorePercentage >= 80 && mcqPassed && codingPassed && proctoringPassed;
+  const passed = finalScorePercentage >= 80 && proctoringPassed;
   const finalVerdict = passed ? "PASSED" : "FAILED";
 
   return {
@@ -984,13 +984,27 @@ router.post("/attempt/:attemptId/run-code", authenticateToken, async (req, res) 
     const qExecConfig = getProblemExecutionConfig(question);
     const qFunctionName = question.functionName || qExecConfig.functionName || "";
 
+    const evaluateTestCasesBatch = codingRoutes.evaluateTestCasesBatch;
+    const outcomes =
+      typeof evaluateTestCasesBatch === "function" && testCasesToRun.length > 0
+        ? await evaluateTestCasesBatch(language, code, testCasesToRun, {
+            functionName: qFunctionName,
+            problemId: question.questionId,
+          })
+        : await Promise.all(
+            testCasesToRun.map((tc) => {
+              const expVal = tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected !== undefined ? tc.expected : "");
+              return evaluateSingleTestCase(language, code, tc.input, expVal, {
+                functionName: qFunctionName,
+                problemId: question.questionId,
+              });
+            })
+          );
+
     for (let i = 0; i < testCasesToRun.length; i++) {
       const tc = testCasesToRun[i];
       const expVal = tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected !== undefined ? tc.expected : "");
-      const outcome = await evaluateSingleTestCase(language, code, tc.input, expVal, {
-        functionName: qFunctionName,
-        problemId: question.questionId,
-      });
+      const outcome = outcomes[i] || { passed: false, actual: "", error: "Evaluation failed", duration: 0 };
       const isHidden = Boolean(tc.isHidden);
       testResults.push({
         testIndex: i + 1,
@@ -1067,13 +1081,27 @@ router.post("/attempt/:attemptId/submit-code", authenticateToken, async (req, re
     const qExecConfig = getProblemExecutionConfig(question);
     const qFunctionName = question.functionName || qExecConfig.functionName || "";
 
+    const evaluateTestCasesBatch = codingRoutes.evaluateTestCasesBatch;
+    const outcomes =
+      typeof evaluateTestCasesBatch === "function" && testCasesToRun.length > 0
+        ? await evaluateTestCasesBatch(language, code, testCasesToRun, {
+            functionName: qFunctionName,
+            problemId: question.questionId,
+          })
+        : await Promise.all(
+            testCasesToRun.map((tc) => {
+              const expVal = tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected !== undefined ? tc.expected : "");
+              return evaluateSingleTestCase(language, code, tc.input, expVal, {
+                functionName: qFunctionName,
+                problemId: question.questionId,
+              });
+            })
+          );
+
     for (let i = 0; i < testCasesToRun.length; i++) {
       const tc = testCasesToRun[i];
       const expVal = tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected !== undefined ? tc.expected : "");
-      const outcome = await evaluateSingleTestCase(language, code, tc.input, expVal, {
-        functionName: qFunctionName,
-        problemId: question.questionId,
-      });
+      const outcome = outcomes[i] || { passed: false, actual: "", error: "Evaluation failed", duration: 0 };
 
       if (outcome.passed) passedCount++;
       const isHidden = Boolean(tc.isHidden);
@@ -1393,21 +1421,29 @@ async function finalizeCertificationAttempt({
     if (Array.isArray(codingSubmissions) && codingSubmissions.length > 0) {
       for (let idx = 0; idx < codingSubmissions.length; idx++) {
         const sub = codingSubmissions[idx];
-        if (sub && sub.code) {
+        if (sub && typeof sub.code === "string" && sub.code.trim().length > 0) {
           if (!attempt.codingSubmissions[idx]) attempt.codingSubmissions[idx] = {};
           const prevCode = attempt.codingSubmissions[idx]?.code;
           const isCodeChanged = prevCode !== undefined && prevCode !== sub.code;
 
           const question = attempt.selectedCodingQuestions[idx];
-          const allTests = question ? [...(question.publicTests || []), ...(question.hiddenTests || [])] : [];
+          const rawTests = question ? [...(question.publicTests || []), ...(question.hiddenTests || [])] : [];
+          const allTests = rawTests.length > 0 ? rawTests : (question?.testCases || []);
 
           let solved = Boolean(attempt.codingSubmissions[idx]?.solved);
           let passedTests = Number(attempt.codingSubmissions[idx]?.passedTests || 0);
-          let testResults = attempt.codingSubmissions[idx]?.testResults || [];
+          let testResults = Array.isArray(attempt.codingSubmissions[idx]?.testResults)
+            ? attempt.codingSubmissions[idx].testResults
+            : [];
 
-          if (isCodeChanged || (!attempt.codingSubmissions[idx]?.submittedAt && allTests.length > 0)) {
+          const needsReeval =
+            isCodeChanged ||
+            !attempt.codingSubmissions[idx]?.submittedAt ||
+            testResults.length === 0;
+
+          if (needsReeval && allTests.length > 0) {
             const evaluateTestCasesBatch = codingRoutes.evaluateTestCasesBatch;
-            if (typeof evaluateTestCasesBatch === "function" && allTests.length > 0) {
+            if (typeof evaluateTestCasesBatch === "function") {
               const qExecConfig = getProblemExecutionConfig(question);
               const qFunctionName = question?.functionName || qExecConfig.functionName || "";
               const outcomes = await evaluateTestCasesBatch(sub.language || "python", sub.code, allTests, {
@@ -1416,7 +1452,25 @@ async function finalizeCertificationAttempt({
               });
               passedTests = outcomes.filter((o) => o.passed).length;
               solved = passedTests === allTests.length && allTests.length > 0;
-              testResults = outcomes;
+              testResults = allTests.map((tc, i) => {
+                const expVal = tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected !== undefined ? tc.expected : "");
+                const outcome = outcomes[i] || { passed: false, actual: "", error: "Evaluation failed", duration: 0 };
+                const isHidden = Boolean(tc.isHidden);
+                return {
+                  testIndex: i + 1,
+                  index: i + 1,
+                  isHidden,
+                  passed: Boolean(outcome.passed),
+                  duration: outcome.duration,
+                  durationMs: outcome.duration,
+                  error: outcome.passed ? null : outcome.error,
+                  input: isHidden ? `[Hidden Test Case #${i + 1}]` : tc.input,
+                  expected: isHidden ? `[Hidden Expected Output #${i + 1}]` : expVal,
+                  expectedOutput: isHidden ? `[Hidden Expected Output #${i + 1}]` : expVal,
+                  actual: isHidden && !outcome.passed ? "[Hidden Result]" : outcome.actual,
+                  actualOutput: isHidden && !outcome.passed ? "[Hidden Result]" : outcome.actual,
+                };
+              });
             } else {
               solved = false;
               passedTests = 0;
@@ -1432,7 +1486,7 @@ async function finalizeCertificationAttempt({
             passedTests,
             totalTests: allTests.length || Number(attempt.codingSubmissions[idx]?.totalTests || 10),
             testResults,
-            submittedAt: new Date(),
+            submittedAt: attempt.codingSubmissions[idx]?.submittedAt || new Date(),
           };
         }
       }
@@ -2075,6 +2129,16 @@ async function buildCertificationReportPayload(attempt, reqUser = null) {
   const codingQuestionsReport = selectedCodingQuestions.map((q, idx) => {
     const sub = codingSubmissions[idx] || {};
     const tResults = Array.isArray(sub.testResults) ? sub.testResults : [];
+    const passedTests = Number(sub.passedTests || 0);
+    const totalTests = Number(sub.totalTests || 10);
+    const hasSubmittedCode = typeof sub.code === "string" && sub.code.trim().length > 0;
+    const codingStatus = sub.solved
+      ? "passed"
+      : passedTests > 0
+      ? "partial"
+      : hasSubmittedCode
+      ? "failed"
+      : "unanswered";
     return {
       questionId: q.questionId,
       title: q.title,
@@ -2087,12 +2151,12 @@ async function buildCertificationReportPayload(attempt, reqUser = null) {
       examples: q.examples || [],
       submittedCode: sub.code || "",
       language: sub.language || "python",
-      status: sub.solved ? "passed" : "failed",
-      score: Math.round(((sub.passedTests || 0) / Math.max(1, sub.totalTests || 10)) * 100),
-      marksObtained: Math.round(((sub.passedTests || 0) / Math.max(1, sub.totalTests || 10)) * 10),
+      status: codingStatus,
+      score: Math.round((passedTests / Math.max(1, totalTests)) * 100),
+      marksObtained: Math.round((passedTests / Math.max(1, totalTests)) * 10),
       totalMarks: 10,
-      passedTests: sub.passedTests || 0,
-      totalTests: sub.totalTests || 10,
+      passedTests,
+      totalTests,
       testResults: tResults.map((tr, tIdx) => ({
         testIndex: tr.testIndex || tIdx + 1,
         passed: Boolean(tr.passed),
@@ -2136,14 +2200,26 @@ async function buildCertificationReportPayload(attempt, reqUser = null) {
   });
 
   const verdict = calculateCertificationVerdict(attempt);
-  const isPassed = attempt.status === "PASSED" || attempt.finalVerdict === "PASSED" || verdict.passed;
-  const totalMaxMarks = verdict.totalMarksMax || 40;
-  const marksObtainedFinal = attempt.totalMarksObtained != null && attempt.totalMarksObtained > 0
-    ? attempt.totalMarksObtained
-    : (attempt.score != null ? Math.round((attempt.score / 100) * totalMaxMarks) : verdict.totalMarksObtained);
-  const overallPercentage = attempt.finalScorePercentage != null && attempt.finalScorePercentage > 0
-    ? attempt.finalScorePercentage
-    : (attempt.percentage != null ? attempt.percentage : verdict.finalScorePercentage);
+  const isTerminated = attempt.status === "TERMINATED" || attempt.finalVerdict === "TERMINATED";
+  const isAdminModified = Boolean(attempt.adminModifiedAt);
+  const isPassed = isTerminated
+    ? false
+    : isAdminModified
+    ? attempt.status === "PASSED" || attempt.finalVerdict === "PASSED"
+    : attempt.status === "PASSED" || attempt.finalVerdict === "PASSED" || verdict.passed;
+  const totalMaxMarks = verdict.totalMaxMarks || 40;
+  const marksObtainedFinal = isAdminModified
+    ? (attempt.totalMarksObtained != null
+        ? Number(attempt.totalMarksObtained)
+        : Math.round(((attempt.finalScorePercentage ?? attempt.percentage ?? 0) / 100) * totalMaxMarks))
+    : verdict.totalMarksObtained;
+  const overallPercentage = isAdminModified
+    ? (attempt.finalScorePercentage != null
+        ? Number(attempt.finalScorePercentage)
+        : attempt.percentage != null
+        ? Number(attempt.percentage)
+        : verdict.finalScorePercentage)
+    : verdict.finalScorePercentage;
 
   const totalPassedCodingTests = codingSubmissions.reduce((acc, s) => acc + (s.passedTests || 0), 0);
   const totalCodingTests = codingSubmissions.reduce((acc, s) => acc + (s.totalTests || 10), 0);
@@ -2158,7 +2234,9 @@ async function buildCertificationReportPayload(attempt, reqUser = null) {
         : undefined;
     return sel !== undefined && sel !== null && sel !== -1;
   }).length;
-  const answeredCodingCount = codingSubmissions.filter((s) => s.solved || s.passedTests > 0 || Boolean(s.submittedAt)).length;
+  const answeredCodingCount = codingSubmissions.filter(
+    (s) => s.solved || (s.passedTests || 0) > 0 || (typeof s.code === "string" && s.code.trim().length > 0)
+  ).length;
   const totalAttemptedQuestions = answeredMcqsCount + answeredCodingCount;
   const totalQuestionsCount = selectedMcqs.length + selectedCodingQuestions.length;
 
@@ -2186,7 +2264,8 @@ async function buildCertificationReportPayload(attempt, reqUser = null) {
     submittedAt: attempt.submittedAt || null,
     durationSeconds: actualDurationSeconds,
     timeLimitMinutes: attempt.durationMinutes || 90,
-    status: isPassed ? "passed" : "failed",
+    status: isTerminated ? "terminated" : isPassed ? "passed" : "failed",
+    terminated: isTerminated,
     finalVerdict: attempt.finalVerdict,
     scorecard: {
       totalQuestions: totalQuestionsCount,
@@ -2216,7 +2295,7 @@ async function buildCertificationReportPayload(attempt, reqUser = null) {
       totalTests: totalCodingTests,
       marksObtained: marksObtainedFinal,
       totalMarks: totalMaxMarks,
-      mcqScore: attempt.mcqScore,
+      mcqScore: isAdminModified ? (attempt.mcqScore ?? verdict.mcqScore) : verdict.mcqScore,
       mcqTotal: selectedMcqs.length,
       codingSolvedCount: codingSubmissions.filter((s) => s.solved).length,
       passingThreshold: 80,
@@ -2373,34 +2452,43 @@ router.get("/my-history", authenticateToken, async (req, res) => {
       return res.status(304).end();
     }
 
-    const formattedAttempts = attempts.map((att) => ({
-      attemptId: att.attemptId,
-      certId: att.certId,
-      certTitle: att.certTitle,
-      attemptNumber: att.attemptNumber,
-      status: att.status,
-      finalVerdict: att.finalVerdict,
-      mcqScore: att.mcqScore,
-      mcqPercentage: att.percentage != null ? att.percentage : Math.round(((att.mcqScore || 0) / 20) * 100),
-      percentage: att.finalScorePercentage != null ? att.finalScorePercentage : (att.percentage != null ? att.percentage : Math.round(((att.mcqScore || 0) / 20) * 100)),
-      score: {
-        mcqScore: att.mcqScore ?? 0,
-        mcqTotal: 20,
-        mcqPercentage: att.percentage != null ? att.percentage : Math.round(((att.mcqScore || 0) / 20) * 100),
-        mcqPassed: (att.percentage != null ? att.percentage >= 70 : Boolean(att.mcqPassed)),
-        codingPassed: (att.codingSubmissions || []).some((s) => s.solved),
-        codingQ1Solved: Boolean(att.codingSubmissions?.[0]?.solved),
-        codingQ2Solved: Boolean(att.codingSubmissions?.[1]?.solved),
-      },
-      adminNote: att.adminNote || "",
-      codingQuestion1Solved: Boolean(att.codingSubmissions?.[0]?.solved),
-      codingQuestion2Solved: Boolean(att.codingSubmissions?.[1]?.solved),
-      proctoringStatus: att.proctoring?.status || "COMPLIANT",
-      violationsCount: att.proctoring?.violationsCount || 0,
-      certificateId: att.certificateId,
-      startTime: att.startTime,
-      submittedAt: att.submittedAt,
-    }));
+    const formattedAttempts = attempts.map((att) => {
+      const mcqCount = Array.isArray(att.selectedMcqs) && att.selectedMcqs.length > 0 ? att.selectedMcqs.length : 20;
+      const computedMcqPct = att.mcqScore != null
+        ? Math.round((att.mcqScore / mcqCount) * 100)
+        : (att.percentage != null ? att.percentage : 0);
+      const overallPct = att.finalScorePercentage != null
+        ? att.finalScorePercentage
+        : (att.percentage != null ? att.percentage : computedMcqPct);
+      return {
+        attemptId: att.attemptId,
+        certId: att.certId,
+        certTitle: att.certTitle,
+        attemptNumber: att.attemptNumber,
+        status: att.status,
+        finalVerdict: att.finalVerdict,
+        mcqScore: att.mcqScore,
+        mcqPercentage: computedMcqPct,
+        percentage: overallPct,
+        score: {
+          mcqScore: att.mcqScore ?? 0,
+          mcqTotal: mcqCount,
+          mcqPercentage: computedMcqPct,
+          mcqPassed: att.mcqPassed != null ? Boolean(att.mcqPassed) : (att.mcqScore || 0) >= 16,
+          codingPassed: (att.codingSubmissions || []).some((s) => s.solved),
+          codingQ1Solved: Boolean(att.codingSubmissions?.[0]?.solved),
+          codingQ2Solved: Boolean(att.codingSubmissions?.[1]?.solved),
+        },
+        adminNote: att.adminNote || "",
+        codingQuestion1Solved: Boolean(att.codingSubmissions?.[0]?.solved),
+        codingQuestion2Solved: Boolean(att.codingSubmissions?.[1]?.solved),
+        proctoringStatus: att.proctoring?.status || "COMPLIANT",
+        violationsCount: att.proctoring?.violationsCount || 0,
+        certificateId: att.certificateId,
+        startTime: att.startTime,
+        submittedAt: att.submittedAt,
+      };
+    });
 
     res.json({
       success: true,

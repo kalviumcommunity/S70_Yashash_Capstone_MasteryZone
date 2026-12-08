@@ -829,9 +829,9 @@ function formatLocalReport(matched, uObj, rawId) {
       let status = "failed";
       if (codeEmpty && passedTests === 0) {
         status = "unanswered";
-      } else if (reportExplicitFailed && (rawQuestions.length === 1 || report?.adminModifiedAt)) {
+      } else if (reportExplicitFailed && (rawCodingQuestions.length === 1 || report?.adminModifiedAt)) {
         status = "failed";
-      } else if (reportExplicitPassed && (rawQuestions.length === 1 || report?.adminModifiedAt)) {
+      } else if (reportExplicitPassed && (rawCodingQuestions.length === 1 || report?.adminModifiedAt)) {
         status = "passed";
       } else if (passedTests === totalTests && totalTests > 0) {
         status = "passed";
