@@ -106,6 +106,7 @@ const AdminUserDetailModal = ({
     socket.on("LEARNING_ANALYTICS_UPDATED", handleEvent);
     socket.on("NEW_SUBMISSION", handleEvent);
     socket.on("ASSESSMENT_MARKS_UPDATED", handleEvent);
+    socket.on("STUDENT_NOTIFICATION_VIEWED", handleEvent);
     socket.on("ADMIN_USERS_UPDATED", handleEvent);
     socket.on("USER_STATUS_UPDATED", handleEvent);
     socket.on("USER_ROLE_UPDATED", handleEvent);
@@ -116,6 +117,7 @@ const AdminUserDetailModal = ({
       socket.off("LEARNING_ANALYTICS_UPDATED", handleEvent);
       socket.off("NEW_SUBMISSION", handleEvent);
       socket.off("ASSESSMENT_MARKS_UPDATED", handleEvent);
+      socket.off("STUDENT_NOTIFICATION_VIEWED", handleEvent);
       socket.off("ADMIN_USERS_UPDATED", handleEvent);
       socket.off("USER_STATUS_UPDATED", handleEvent);
       socket.off("USER_ROLE_UPDATED", handleEvent);

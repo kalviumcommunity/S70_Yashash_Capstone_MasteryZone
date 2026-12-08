@@ -131,28 +131,54 @@ const markAllReadHandler = async (req, res) => {
       { $set: { isRead: true, readAt: new Date() } }
     );
 
-    // Synchronize ChallengeSubmission, CertificationAttempt, and ModuleAssessmentAttempt view tracking
+    // Synchronize ChallengeSubmission, CertificationAttempt, ModuleAssessmentAttempt, ProjectSubmission, and ProctoredCodingSession view tracking
+    const viewedAt = new Date();
     try {
       const ChallengeSubmission = require("../models/ChallengeSubmission");
       const CertificationAttempt = require("../models/CertificationAttempt");
       const ModuleAssessmentAttempt = require("../models/ModuleAssessmentAttempt");
+      const ProjectSubmission = require("../models/ProjectSubmission");
+      const ProctoredCodingSession = require("../models/ProctoredCodingSession");
       await Promise.allSettled([
         ChallengeSubmission.updateMany(
           { userId: userObjId, notificationSent: true, notificationViewed: false },
-          { $set: { notificationViewed: true, notificationViewedAt: new Date() } }
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
         ),
         CertificationAttempt.updateMany(
           { userId: userObjId, notificationSent: true, notificationViewed: false },
-          { $set: { notificationViewed: true, notificationViewedAt: new Date() } }
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
         ),
         ModuleAssessmentAttempt.updateMany(
           { userId: userObjId, notificationSent: true, notificationViewed: false },
-          { $set: { notificationViewed: true, notificationViewedAt: new Date() } }
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
+        ),
+        ProjectSubmission.updateMany(
+          { userId: userObjId, notificationSent: true, notificationViewed: false },
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
+        ),
+        ProctoredCodingSession.updateMany(
+          { userId: userObjId, notificationSent: true, notificationViewed: false },
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
         ),
       ]);
     } catch (subErr) {
       console.warn("Notification view tracking sync warning:", subErr.message);
     }
+
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
+    try {
+      const io = req.app?.get("io");
+      if (io) {
+        io.emit("STUDENT_NOTIFICATION_VIEWED", {
+          userId: String(userId),
+          action: "mark_all_read",
+          viewedAt,
+        });
+      }
+    } catch {}
 
     await emitNotificationsSync(req.app, userObjId, {
       action: "mark_all_read",
@@ -190,28 +216,55 @@ const markOneReadHandler = async (req, res) => {
       return res.status(404).json({ error: "Notification not found" });
     }
 
-    // Synchronize ChallengeSubmission, CertificationAttempt, and ModuleAssessmentAttempt view tracking
+    // Synchronize ChallengeSubmission, CertificationAttempt, ModuleAssessmentAttempt, ProjectSubmission, and ProctoredCodingSession view tracking
+    const viewedAt = new Date();
     try {
       const ChallengeSubmission = require("../models/ChallengeSubmission");
       const CertificationAttempt = require("../models/CertificationAttempt");
       const ModuleAssessmentAttempt = require("../models/ModuleAssessmentAttempt");
+      const ProjectSubmission = require("../models/ProjectSubmission");
+      const ProctoredCodingSession = require("../models/ProctoredCodingSession");
       await Promise.allSettled([
         ChallengeSubmission.updateMany(
           { notificationInAppId: id },
-          { $set: { notificationViewed: true, notificationViewedAt: new Date() } }
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
         ),
         CertificationAttempt.updateMany(
           { notificationInAppId: id },
-          { $set: { notificationViewed: true, notificationViewedAt: new Date() } }
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
         ),
         ModuleAssessmentAttempt.updateMany(
           { notificationInAppId: id },
-          { $set: { notificationViewed: true, notificationViewedAt: new Date() } }
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
+        ),
+        ProjectSubmission.updateMany(
+          { notificationInAppId: id },
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
+        ),
+        ProctoredCodingSession.updateMany(
+          { notificationInAppId: id },
+          { $set: { notificationViewed: true, notificationViewedAt: viewedAt } }
         ),
       ]);
     } catch (subErr) {
       console.warn("Notification view tracking sync warning:", subErr.message);
     }
+
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
+    try {
+      const io = req.app?.get("io");
+      if (io) {
+        io.emit("STUDENT_NOTIFICATION_VIEWED", {
+          userId: String(userId),
+          notificationId: String(id),
+          action: "mark_read",
+          viewedAt,
+        });
+      }
+    } catch {}
 
     const unreadCount = await Notification.countDocuments({ userId: userObjId, isRead: false });
 

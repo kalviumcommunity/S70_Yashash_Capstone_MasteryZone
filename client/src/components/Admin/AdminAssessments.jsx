@@ -215,6 +215,20 @@ const AdminAssessments = () => {
       socket.on("NEW_CERTIFICATE", handleNewAssessmentRecord);
       socket.on("NEW_MCQ_REPORT", handleNewAssessmentRecord);
       socket.on("ASSESSMENT_MARKS_UPDATED", handleMarksUpdated);
+      socket.on("STUDENT_NOTIFICATION_VIEWED", (payload) => {
+        if (!payload) return;
+        const viewedAt = payload.viewedAt || new Date();
+        const targetUid = payload.userId ? String(payload.userId) : "";
+        const targetNotifId = payload.notificationId ? String(payload.notificationId) : "";
+        const matches = (item) =>
+          (targetNotifId && item?.notificationInAppId && String(item.notificationInAppId) === targetNotifId) ||
+          (targetUid && String(item?.userId?._id || item?.userId || "") === targetUid && item?.notificationSent);
+        setAssessments((prev) =>
+          prev.map((item) => (matches(item) ? { ...item, notificationViewed: true, notificationViewedAt: viewedAt } : item))
+        );
+        setActiveReport((cur) => (cur && matches(cur) ? { ...cur, notificationViewed: true, notificationViewedAt: viewedAt } : cur));
+        invalidateCachePattern("/api/admin/assessments");
+      });
     } catch (e) {
       console.warn("Socket initialization error in AdminAssessments:", e);
     }
@@ -227,6 +241,7 @@ const AdminAssessments = () => {
         socket.off("NEW_CERTIFICATE", handleNewAssessmentRecord);
         socket.off("NEW_MCQ_REPORT", handleNewAssessmentRecord);
         socket.off("ASSESSMENT_MARKS_UPDATED", handleMarksUpdated);
+        socket.off("STUDENT_NOTIFICATION_VIEWED");
         releaseSharedSocket(socket);
       }
     };

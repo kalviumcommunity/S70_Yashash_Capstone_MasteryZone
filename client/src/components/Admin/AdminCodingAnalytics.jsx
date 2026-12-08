@@ -158,6 +158,42 @@ const AdminCodingAnalytics = () => {
       fetchCodingAnalytics(curRange, curPage, curLang, true);
     };
 
+    const handleStudentNotifViewed = (payload) => {
+      if (!payload) return;
+      const targetUid = payload.userId ? String(payload.userId) : "";
+      const targetNotifId = payload.notificationId ? String(payload.notificationId) : "";
+      const viewedAt = payload.viewedAt || new Date();
+      const matchesSub = (s) => {
+        if (!s) return false;
+        if (targetNotifId && s.notificationInAppId && String(s.notificationInAppId) === targetNotifId) return true;
+        const sUid = String(s.userId?._id || s.userId || "");
+        return Boolean(targetUid && sUid === targetUid && s.notificationSent);
+      };
+
+      setData((prev) => {
+        if (!prev) return prev;
+        const currentSubs = prev.recentSubmissions || [];
+        let changed = false;
+        const updatedSubs = currentSubs.map((s) => {
+          if (matchesSub(s) && !s.notificationViewed) {
+            changed = true;
+            return { ...s, notificationViewed: true, notificationViewedAt: viewedAt };
+          }
+          return s;
+        });
+        return changed ? { ...prev, recentSubmissions: updatedSubs } : prev;
+      });
+
+      setInspectedCode((current) => {
+        if (!current) return null;
+        if (matchesSub(current) && !current.notificationViewed) {
+          return { ...current, notificationViewed: true, notificationViewedAt: viewedAt };
+        }
+        return current;
+      });
+      invalidateCachePattern("/api/admin/coding-analytics");
+    };
+
     try {
       const socketTarget = API_BASE || window.location.origin;
       socket = getSharedSocket(socketTarget);
@@ -182,6 +218,7 @@ const AdminCodingAnalytics = () => {
       socket.on("PROCTORING_SESSION_UPDATED", handleLiveNewSubmission);
       socket.on("ADMIN_USERS_UPDATED", handleLiveNewSubmission);
       socket.on("NEW_USER_REGISTERED", handleLiveNewSubmission);
+      socket.on("STUDENT_NOTIFICATION_VIEWED", handleStudentNotifViewed);
     } catch (e) {
       console.warn("Coding Analytics socket error:", e);
     }
@@ -197,6 +234,7 @@ const AdminCodingAnalytics = () => {
         socket.off("PROCTORING_SESSION_UPDATED", handleLiveNewSubmission);
         socket.off("ADMIN_USERS_UPDATED", handleLiveNewSubmission);
         socket.off("NEW_USER_REGISTERED", handleLiveNewSubmission);
+        socket.off("STUDENT_NOTIFICATION_VIEWED", handleStudentNotifViewed);
         releaseSharedSocket(socket);
       }
     };
@@ -987,7 +1025,7 @@ const AdminCodingAnalytics = () => {
                         <span>In-App Pop-up:</span>
                       </span>
                       <span style={{ fontWeight: 700, color: "#059669" }}>
-                        Active Profile Feed & Socket.io
+                        Active
                       </span>
                     </div>
 
