@@ -639,11 +639,14 @@ export function getQuestionArrowDirection(event) {
 }
 
 /**
- * Incident-based deduplication manager per proctoring monitoring channel.
- * Ensures one continuous disruption emits one unique incidentId, while distinct resolved->rebroken incidents each consume one attempt.
+ * Incident-based deduplication manager with a global interruption-cycle guard.
+ * Ensures that while an interruption cycle is active (recovery open), related events
+ * across visibility, focus, fullscreen, camera, mic, or screen channels collapse into
+ * ONE interruption cycle and reuse the same incidentId.
  */
 export function createProctoringIncidentManager() {
   const activeByChannel = new Map();
+  let activeCycleIncidentId = null;
 
   const buildIncidentId = (channel) => {
     const cleanChannel = String(channel || "GENERAL").toUpperCase().replace(/[^A-Z0-9_]/g, "");
@@ -657,6 +660,9 @@ export function createProctoringIncidentManager() {
   return {
     beginIncident(channel, providedIncidentId = null) {
       const key = String(channel || "GENERAL").toUpperCase();
+      if (activeCycleIncidentId) {
+        return { incidentId: activeCycleIncidentId, isNew: false };
+      }
       if (activeByChannel.has(key)) {
         return { incidentId: activeByChannel.get(key), isNew: false };
       }
@@ -664,8 +670,12 @@ export function createProctoringIncidentManager() {
         typeof providedIncidentId === "string" && providedIncidentId.trim().length > 0
           ? providedIncidentId.trim()
           : buildIncidentId(key);
+      activeCycleIncidentId = incidentId;
       activeByChannel.set(key, incidentId);
       return { incidentId, isNew: true };
+    },
+    isCycleActive() {
+      return Boolean(activeCycleIncidentId);
     },
     isActive(channel) {
       return activeByChannel.has(String(channel || "GENERAL").toUpperCase());
@@ -674,10 +684,137 @@ export function createProctoringIncidentManager() {
       return activeByChannel.delete(String(channel || "GENERAL").toUpperCase());
     },
     clearAll() {
+      activeCycleIncidentId = null;
       activeByChannel.clear();
     },
     getActiveChannels() {
       return Array.from(activeByChannel.keys());
     },
+  };
+}
+
+/**
+ * Shared Verify Terminal controller for both Certification and Challenges workspaces.
+ * Initiates all needed gesture-gated browser requests synchronously before the first await,
+ * preserves healthy streams, and strictly requires all 4 checks (Camera, Mic, Screen, Fullscreen).
+ */
+export async function verifyAndRestoreProctoringTerminal({
+  cameraStream,
+  micStream,
+  screenStream,
+  onCameraStream,
+  onMicStream,
+  onScreenStream,
+  doc = typeof document !== "undefined" ? document : null,
+  requireMic = true,
+} = {}) {
+  const requestFullscreenSync = () => {
+    try {
+      if (!doc) return Promise.reject(new Error("Document unavailable"));
+      if (isFullscreenActive(doc)) return Promise.resolve(true);
+      const el = doc.documentElement;
+      if (el.requestFullscreen) return el.requestFullscreen();
+      if (el.webkitRequestFullscreen) return el.webkitRequestFullscreen();
+      if (el.mozRequestFullScreen) return el.mozRequestFullScreen();
+      if (el.msRequestFullscreen) return el.msRequestFullscreen();
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    return Promise.reject(new Error("Fullscreen API unavailable"));
+  };
+
+  const camHealthPre = inspectMediaTrackHealth(cameraStream, "video");
+  const micHealthPre = inspectMediaTrackHealth(micStream, "audio");
+  const screenHealthPre = inspectMediaTrackHealth(screenStream, "video");
+  const fsActivePre = doc ? isFullscreenActive(doc) : false;
+
+  const mediaDevices = typeof navigator !== "undefined" ? navigator.mediaDevices : null;
+
+  const avPromise =
+    !camHealthPre.healthy || (requireMic && !micHealthPre.healthy)
+      ? mediaDevices?.getUserMedia
+        ? mediaDevices.getUserMedia({
+            video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
+            audio: true,
+          })
+        : Promise.reject(new Error("Camera/Microphone API unavailable"))
+      : null;
+
+  const screenPromise = !screenHealthPre.healthy
+    ? mediaDevices?.getDisplayMedia
+      ? mediaDevices.getDisplayMedia({
+          video: { displaySurface: "monitor" },
+          audio: false,
+        })
+      : Promise.reject(new Error("Screen sharing API unavailable"))
+    : null;
+
+  const fsPromise = !fsActivePre ? requestFullscreenSync() : null;
+
+  const permissionErrors = [];
+  let nextCameraStream = cameraStream;
+  let nextMicStream = micStream;
+  let nextScreenStream = screenStream;
+
+  if (avPromise) {
+    try {
+      const freshAv = await avPromise;
+      nextCameraStream = freshAv;
+      nextMicStream = freshAv;
+      onCameraStream?.(freshAv);
+      onMicStream?.(freshAv);
+    } catch (e) {
+      permissionErrors.push(`Camera/Mic: ${e?.message || "Permission denied"}`);
+    }
+  }
+
+  if (screenPromise) {
+    try {
+      const freshScreen = await screenPromise;
+      nextScreenStream = freshScreen;
+      onScreenStream?.(freshScreen);
+    } catch (e) {
+      permissionErrors.push(`Screen Share: ${e?.message || "Permission denied"}`);
+    }
+  }
+
+  if (fsPromise) {
+    try {
+      await fsPromise;
+    } catch {
+      // Handled by final fullscreen check below
+    }
+  }
+
+  if (doc && !isFullscreenActive(doc)) {
+    try {
+      await requestFullscreenSync();
+    } catch {
+      // Handled by final fullscreen check below
+    }
+  }
+
+  const camOk = inspectMediaTrackHealth(nextCameraStream, "video").healthy;
+  const micOk = requireMic ? inspectMediaTrackHealth(nextMicStream, "audio").healthy : true;
+  const screenOk = inspectMediaTrackHealth(nextScreenStream, "video").healthy;
+  const fsOk = doc ? isFullscreenActive(doc) : false;
+
+  const missing = [];
+  if (!camOk) missing.push("Camera");
+  if (!micOk) missing.push("Microphone");
+  if (!screenOk) missing.push("Screen Sharing");
+  if (!fsOk) missing.push("Fullscreen");
+
+  return {
+    ok: camOk && micOk && screenOk && fsOk,
+    camOk,
+    micOk,
+    screenOk,
+    fsOk,
+    missing,
+    permissionErrors,
+    cameraStream: nextCameraStream,
+    micStream: nextMicStream,
+    screenStream: nextScreenStream,
   };
 }

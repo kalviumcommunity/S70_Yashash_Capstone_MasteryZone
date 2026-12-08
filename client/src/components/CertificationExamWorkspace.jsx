@@ -16,6 +16,7 @@ import {
   resolveNextQuestionIndex,
   getQuestionArrowDirection,
   createProctoringIncidentManager,
+  verifyAndRestoreProctoringTerminal,
 } from "../utils/proctoringRecorder";
 import "./CertificationExamWorkspace.css";
 import {
@@ -1031,6 +1032,7 @@ export default function CertificationExamWorkspace({
         isFinalizingRef.current ||
         showConfirmModal ||
         showConfirmModalRef.current ||
+        isRecoveryModalOpenRef.current ||
         isReverifyingRef.current ||
         Date.now() < immunityUntilRef.current
       ) {
@@ -1191,21 +1193,7 @@ export default function CertificationExamWorkspace({
     [attemptId, isFinalizing, isTerminated, showConfirmModal]
   );
 
-  useEffect(() => {
-    window.__mz_trigger_interruption = (type, message) => {
-      immunityUntilRef.current = 0;
-      incidentManagerRef.current.clearAll();
-      logProctoringAnomaly(
-        type || "TAB_SWITCH",
-        message || "Assessment window lost focus or switched tabs. Navigating away from the proctored examination is prohibited."
-      );
-    };
-    return () => {
-      delete window.__mz_trigger_interruption;
-    };
-  }, [logProctoringAnomaly]);
-
-  // Verify Terminal & resume proctored assessment:
+  // Verify Terminal & resume proctored assessment using shared controller:
   // Initiates all needed gesture-gated browser requests synchronously on click before the first await.
   const handleResumeAssessment = async () => {
     if (isTerminated || recoveryChancesRef.current <= 0) return;
@@ -1214,108 +1202,33 @@ export default function CertificationExamWorkspace({
     setVerificationError("");
     immunityUntilRef.current = Date.now() + 4500;
 
-    const requestFullscreenSync = () => {
-      try {
-        if (isFullscreenActive(document)) return Promise.resolve(true);
-        if (document.documentElement.requestFullscreen) {
-          return document.documentElement.requestFullscreen();
-        }
-        if (document.documentElement.webkitRequestFullscreen) {
-          return document.documentElement.webkitRequestFullscreen();
-        }
-        if (document.documentElement.mozRequestFullScreen) {
-          return document.documentElement.mozRequestFullScreen();
-        }
-        if (document.documentElement.msRequestFullscreen) {
-          return document.documentElement.msRequestFullscreen();
-        }
-      } catch (e) {
-        return Promise.reject(e);
-      }
-      return Promise.reject(new Error("Fullscreen API unavailable"));
-    };
-
     try {
-      const camHealthPre = inspectMediaTrackHealth(cameraStreamRef.current, "video");
-      const micHealthPre = inspectMediaTrackHealth(micStreamRef.current, "audio");
-      const screenHealthPre = inspectMediaTrackHealth(screenStreamRef.current, "video");
-      const fsActivePre = isFullscreenActive(document);
+      const verification = await verifyAndRestoreProctoringTerminal({
+        cameraStream: cameraStreamRef.current,
+        micStream: micStreamRef.current,
+        screenStream: screenStreamRef.current,
+        onCameraStream: (stream) => {
+          cameraStreamRef.current = stream;
+          setCameraStream(stream);
+        },
+        onMicStream: (stream) => {
+          micStreamRef.current = stream;
+          setMicStream(stream);
+        },
+        onScreenStream: (stream) => {
+          screenStreamRef.current = stream;
+          setScreenStream(stream);
+        },
+        doc: document,
+        requireMic: true,
+      });
 
-      // Initiate all required browser-gesture operations synchronously before any await
-      const avPromise =
-        !camHealthPre.healthy || !micHealthPre.healthy
-          ? navigator.mediaDevices.getUserMedia({
-              video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
-              audio: true,
-            })
-          : null;
-
-      const screenPromise = !screenHealthPre.healthy
-        ? navigator.mediaDevices.getDisplayMedia({
-            video: { displaySurface: "monitor" },
-            audio: false,
-          })
-        : null;
-
-      const fsPromise = !fsActivePre ? requestFullscreenSync() : null;
-
-      const permissionErrors = [];
-
-      if (avPromise) {
-        try {
-          const freshAv = await avPromise;
-          cameraStreamRef.current = freshAv;
-          micStreamRef.current = freshAv;
-          setCameraStream(freshAv);
-          setMicStream(freshAv);
-        } catch (e) {
-          permissionErrors.push(`Camera/Mic: ${e?.message || "Permission denied"}`);
-        }
-      }
-
-      if (screenPromise) {
-        try {
-          const freshScreen = await screenPromise;
-          screenStreamRef.current = freshScreen;
-          setScreenStream(freshScreen);
-        } catch (e) {
-          permissionErrors.push(`Screen Share: ${e?.message || "Permission denied"}`);
-        }
-      }
-
-      if (fsPromise) {
-        try {
-          await fsPromise;
-        } catch (fsErr) {
-          console.warn("Fullscreen request error during resume:", fsErr);
-        }
-      }
-
-      // If screen picker dismissed fullscreen while open, attempt one post-picker fullscreen restore
-      if (!isFullscreenActive(document)) {
-        try {
-          await requestFullscreenSync();
-        } catch {}
-      }
-
-      // Strictly require all four mandatory proctoring checks to pass
-      const camOk = inspectMediaTrackHealth(cameraStreamRef.current, "video").healthy;
-      const micOk = inspectMediaTrackHealth(micStreamRef.current, "audio").healthy;
-      const screenOk = inspectMediaTrackHealth(screenStreamRef.current, "video").healthy;
-      const fsOk = isFullscreenActive(document);
-
-      if (!camOk || !micOk || !screenOk || !fsOk) {
-        const missing = [];
-        if (!camOk) missing.push("Camera");
-        if (!micOk) missing.push("Microphone");
-        if (!screenOk) missing.push("Screen Sharing");
-        if (!fsOk) missing.push("Fullscreen");
-
+      if (!verification.ok) {
         const msg =
-          camOk && micOk && screenOk && !fsOk
+          verification.camOk && verification.micOk && verification.screenOk && !verification.fsOk
             ? "Camera, microphone, and screen sharing are active. Click Verify Terminal once more to enter Fullscreen and resume."
-            : `All 4 proctoring checks must be active to resume. Missing: ${missing.join(", ")}.${
-                permissionErrors.length ? ` (${permissionErrors.join("; ")})` : ""
+            : `All 4 proctoring checks must be active to resume. Missing: ${verification.missing.join(", ")}.${
+                verification.permissionErrors.length ? ` (${verification.permissionErrors.join("; ")})` : ""
               }`;
 
         setVerificationError(msg);
@@ -1323,7 +1236,7 @@ export default function CertificationExamWorkspace({
         return;
       }
 
-      // Clear active incident locks so subsequent independent violations count cleanly
+      // Clear active interruption cycle only after all 4 mandatory checks are confirmed healthy
       setVerificationError("");
       incidentManagerRef.current.clearAll();
       setIsTimerRunning(true);

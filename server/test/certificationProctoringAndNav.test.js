@@ -80,22 +80,51 @@ async function runClientEngineUnitTests() {
     "Should allow ArrowRight on radio button"
   );
 
-  // 3. Incident-based deduplication & restoration
+  // 3. Global interruption-cycle deduplication & restoration
   const mgr = engine.createProctoringIncidentManager();
-  const cam1 = mgr.beginIncident("CAMERA");
-  assert.strictEqual(cam1.isNew, true);
-  const cam1Dup = mgr.beginIncident("CAMERA");
-  assert.strictEqual(cam1Dup.isNew, false, "Continuous disruption must deduplicate");
-  assert.strictEqual(cam1Dup.incidentId, cam1.incidentId);
+  const tab1 = mgr.beginIncident("TAB_FOCUS");
+  assert.strictEqual(tab1.isNew, true);
+  assert.strictEqual(mgr.isCycleActive(), true);
 
-  const mic1 = mgr.beginIncident("MIC");
-  assert.strictEqual(mic1.isNew, true, "Different channel must count independently");
-  assert.notStrictEqual(mic1.incidentId, cam1.incidentId);
+  const tab1Dup = mgr.beginIncident("TAB_FOCUS");
+  assert.strictEqual(tab1Dup.isNew, false, "Continuous disruption must deduplicate");
+  assert.strictEqual(tab1Dup.incidentId, tab1.incidentId);
 
-  mgr.resolveIncident("CAMERA");
-  const cam2 = mgr.beginIncident("CAMERA");
-  assert.strictEqual(cam2.isNew, true, "Resolved then re-broken camera must issue a new incidentId");
-  assert.notStrictEqual(cam2.incidentId, cam1.incidentId);
+  const fsDuringSameCycle = mgr.beginIncident("FULLSCREEN");
+  assert.strictEqual(fsDuringSameCycle.isNew, false, "Related event in same interruption cycle must collapse into one incident");
+  assert.strictEqual(fsDuringSameCycle.incidentId, tab1.incidentId);
+
+  const camDuringSameCycle = mgr.beginIncident("CAMERA");
+  assert.strictEqual(camDuringSameCycle.isNew, false, "Camera event in same interruption cycle must not deduct another chance");
+  assert.strictEqual(camDuringSameCycle.incidentId, tab1.incidentId);
+
+  // Only Verify Terminal recovery (clearAll) ends the interruption cycle
+  mgr.clearAll();
+  assert.strictEqual(mgr.isCycleActive(), false);
+  const nextIndependent = mgr.beginIncident("TAB_FOCUS");
+  assert.strictEqual(nextIndependent.isNew, true, "After recovery, a new independent interruption must issue a new incidentId");
+  assert.notStrictEqual(nextIndependent.incidentId, tab1.incidentId);
+
+  // 3b. Shared Verify Terminal controller rejects missing permissions and succeeds when all 4 are healthy
+  const healthyVideo = { active: true, getVideoTracks: () => [{ readyState: "live", enabled: true }] };
+  const healthyAudio = { active: true, getAudioTracks: () => [{ readyState: "live", enabled: true }] };
+  const missingResult = await engine.verifyAndRestoreProctoringTerminal({
+    cameraStream: healthyVideo,
+    micStream: healthyAudio,
+    screenStream: null,
+    doc: { fullscreenElement: {} },
+  });
+  assert.strictEqual(missingResult.ok, false, "Cannot resume when screen share is missing");
+  assert.ok(missingResult.missing.includes("Screen Sharing"));
+
+  const okResult = await engine.verifyAndRestoreProctoringTerminal({
+    cameraStream: healthyVideo,
+    micStream: healthyAudio,
+    screenStream: healthyVideo,
+    doc: { fullscreenElement: {} },
+  });
+  assert.strictEqual(okResult.ok, true, "Should pass when all 4 checks are healthy");
+  assert.strictEqual(okResult.missing.length, 0);
 
   // 4. Media stream health & fullscreen checks
   assert.strictEqual(engine.inspectMediaTrackHealth(null, "video").live, false);

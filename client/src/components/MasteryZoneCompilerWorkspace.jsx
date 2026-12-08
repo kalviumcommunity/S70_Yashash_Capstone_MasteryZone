@@ -8,6 +8,8 @@ import {
   captureVideoSnapshot,
   uploadViolationEvidence,
   ProctoringStreamRecorder,
+  createProctoringIncidentManager,
+  verifyAndRestoreProctoringTerminal,
 } from "../utils/proctoringRecorder";
 import {
   LuPlay,
@@ -1900,7 +1902,8 @@ export default function MasteryZoneCompilerWorkspace({
     }
   };
 
-  // Five-Chance Anomaly and Interruption Logger
+  // Five-Chance Anomaly and Interruption Logger (shared global interruption-cycle guard)
+  const incidentManagerRef = useRef(createProctoringIncidentManager());
   const handleLogProctoringAnomalyImpl = async (type, message) => {
     if (
       isEmbedded ||
@@ -1914,6 +1917,10 @@ export default function MasteryZoneCompilerWorkspace({
       needsMediaInitRef.current ||
       Date.now() < immunityUntilRef.current
     ) {
+      return;
+    }
+    const { isNew } = incidentManagerRef.current.beginIncident(type);
+    if (!isNew) {
       return;
     }
     violationCooldownRef.current = true;
@@ -2046,80 +2053,76 @@ export default function MasteryZoneCompilerWorkspace({
 
   logProctoringAnomalyRef.current = handleLogProctoringAnomalyImpl;
 
-  // Re-verify devices and resume assessment
+  // Re-verify devices and resume assessment using shared Verify Terminal controller
   const handleResumeAssessment = async () => {
     setIsReverifying(true);
     isReverifyingRef.current = true;
     violationCooldownRef.current = true;
     immunityUntilRef.current = Date.now() + 3500;
     try {
-      // 1. Camera + Mic: Only re-request if active tracks do not exist
-      let cStream = cameraStreamRef.current || cameraStream;
-      const isCamLive = cStream && cStream.getVideoTracks && cStream.getVideoTracks().some((t) => t.readyState === "live");
-      if (!isCamLive) {
-        cStream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
-          audio: true,
-        });
-        setCameraStream(cStream);
-        setMicStream(cStream);
-        cameraStreamRef.current = cStream;
-        micStreamRef.current = cStream;
-      }
+      const verification = await verifyAndRestoreProctoringTerminal({
+        cameraStream: cameraStreamRef.current || cameraStream,
+        micStream: micStreamRef.current || micStream || cameraStreamRef.current || cameraStream,
+        screenStream: screenStreamRef.current || screenStream,
+        onCameraStream: (stream) => {
+          cameraStreamRef.current = stream;
+          micStreamRef.current = stream;
+          setCameraStream(stream);
+          setMicStream(stream);
+        },
+        onMicStream: (stream) => {
+          micStreamRef.current = stream;
+          setMicStream(stream);
+        },
+        onScreenStream: (stream) => {
+          const track = stream.getVideoTracks?.()?.[0];
+          const surface = track?.getSettings?.().displaySurface || "monitor";
+          if (surface === "browser" || surface === "window") {
+            track.stop();
+            toast.error("Entire screen selection is required. Please share your entire monitor.");
+            return;
+          }
+          if (track) {
+            track.onended = () => {
+              if (
+                isSubmittedRef.current ||
+                isTerminated ||
+                isSubmittedReadOnly ||
+                isRecoveryModalOpenRef.current ||
+                isReverifyingRef.current ||
+                isInitializingMediaRef.current ||
+                Date.now() < immunityUntilRef.current
+              ) return;
+              logProctoringAnomaly("SCREENSHARE_STOPPED", "Entire screen sharing was interrupted.");
+            };
+          }
+          screenStreamRef.current = stream;
+          setScreenStream(stream);
+        },
+        doc: document,
+        requireMic: true,
+      });
+
+      const cStream = verification.cameraStream;
+      const sStream = verification.screenStream;
       if (procCameraRef.current && cStream) {
         procCameraRef.current.srcObject = cStream;
         procCameraRef.current.play().catch(() => {});
-      }
-
-      // 2. Screen Share: Only re-request if active tracks do not exist
-      let sStream = screenStreamRef.current || screenStream;
-      const isScreenLive = sStream && sStream.getVideoTracks && sStream.getVideoTracks().some((t) => t.readyState === "live");
-      if (!isScreenLive) {
-        sStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { displaySurface: "monitor" },
-          audio: false,
-        });
-        const track = sStream.getVideoTracks()[0];
-        const surface = track.getSettings?.().displaySurface || "monitor";
-        if (surface === "browser" || surface === "window") {
-          track.stop();
-          toast.error("Entire screen selection is required. Please share your entire monitor.");
-          setIsReverifying(false);
-          isReverifyingRef.current = false;
-          return;
-        }
-        track.onended = () => {
-          if (
-            isSubmittedRef.current ||
-            isTerminated ||
-            isSubmittedReadOnly ||
-            isRecoveryModalOpenRef.current ||
-            isReverifyingRef.current ||
-            isInitializingMediaRef.current ||
-            Date.now() < immunityUntilRef.current
-          ) return;
-          logProctoringAnomaly("SCREENSHARE_STOPPED", "Entire screen sharing was interrupted.");
-        };
-        setScreenStream(sStream);
-        screenStreamRef.current = sStream;
       }
       if (procScreenRef.current && sStream) {
         procScreenRef.current.srcObject = sStream;
         procScreenRef.current.play().catch(() => {});
       }
 
-      // 3. Fullscreen: Request AFTER media permissions have concluded
-      try {
-        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-          if (document.documentElement.requestFullscreen) {
-            await document.documentElement.requestFullscreen();
-          } else if (document.documentElement.webkitRequestFullscreen) {
-            await document.documentElement.webkitRequestFullscreen();
-          }
-        }
-      } catch (fsErr) {
-        console.warn("Fullscreen request error during resume:", fsErr);
+      if (!verification.ok) {
+        toast.error(
+          `Required proctoring checks missing: ${verification.missing.join(", ")}.`,
+          { toastId: "coding_verify_missing", autoClose: 3500 }
+        );
+        return;
       }
+
+      incidentManagerRef.current.clearAll();
 
       const sid = proctoredSessionId || routeSessionId;
       if (sid) {
