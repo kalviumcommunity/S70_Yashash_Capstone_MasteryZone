@@ -283,7 +283,11 @@ export const uploadViolationEvidence = async ({
 
 export class ProctoringStreamRecorder {
   constructor({ apiBase = "", sessionId, streamType = "screen" }) {
-    this.apiBase = apiBase;
+    let resolvedBase = apiBase || "";
+    if (!resolvedBase && typeof window !== "undefined" && (window.location.hostname || "").includes("vercel.app")) {
+      resolvedBase = "https://mastery-zone-api.onrender.com";
+    }
+    this.apiBase = resolvedBase;
     this.sessionId = sessionId;
     this.streamType = streamType === "camera" ? "camera" : "screen";
     this.recorder = null;
@@ -316,7 +320,7 @@ export class ProctoringStreamRecorder {
   async updateStatus(recordingStatus, extra = {}) {
     if (!this.sessionId) return;
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       await fetch(`${this.apiBase}/api/coding/proctored-session/${this.sessionId}/recording-status`, {
         method: "PATCH",
         headers: {
@@ -506,7 +510,7 @@ export class ProctoringStreamRecorder {
     void this.updateStatus("uploading");
 
     try {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const ext = (this.mimeType || "").includes("mp4") ? "mp4" : "webm";
       const filePrefix = this.streamType === "camera" ? "camera" : "proctoring";
       const formData = new FormData();

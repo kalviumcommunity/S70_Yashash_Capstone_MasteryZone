@@ -73,8 +73,19 @@ const AdminLearningAnalytics = () => {
     if (socket.connected) handleConnect();
     socket.on("connect", handleConnect);
 
+    let liveDebounceTimer = null;
+    let lastSessionUpdateAt = 0;
     const handleLiveUpdate = () => {
-      fetchAnalytics(range, true, true);
+      if (liveDebounceTimer) clearTimeout(liveDebounceTimer);
+      liveDebounceTimer = setTimeout(() => {
+        fetchAnalytics(range, true, true);
+      }, 600);
+    };
+    const handleLiveSessionUpdate = () => {
+      const now = Date.now();
+      if (now - lastSessionUpdateAt < 5000) return;
+      lastSessionUpdateAt = now;
+      handleLiveUpdate();
     };
 
     socket.on("LEARNING_ANALYTICS_UPDATED", handleLiveUpdate);
@@ -85,11 +96,12 @@ const AdminLearningAnalytics = () => {
     socket.on("ASSESSMENT_MARKS_UPDATED", handleLiveUpdate);
     socket.on("ADMIN_USERS_UPDATED", handleLiveUpdate);
     socket.on("NEW_USER_REGISTERED", handleLiveUpdate);
-    socket.on("live_session_update", handleLiveUpdate);
+    socket.on("live_session_update", handleLiveSessionUpdate);
     socket.on("live_session_ended", handleLiveUpdate);
 
     return () => {
       clearInterval(interval);
+      if (liveDebounceTimer) clearTimeout(liveDebounceTimer);
       socket.off("connect", handleConnect);
       socket.off("LEARNING_ANALYTICS_UPDATED", handleLiveUpdate);
       socket.off("NEW_SUBMISSION", handleLiveUpdate);
@@ -99,7 +111,7 @@ const AdminLearningAnalytics = () => {
       socket.off("ASSESSMENT_MARKS_UPDATED", handleLiveUpdate);
       socket.off("ADMIN_USERS_UPDATED", handleLiveUpdate);
       socket.off("NEW_USER_REGISTERED", handleLiveUpdate);
-      socket.off("live_session_update", handleLiveUpdate);
+      socket.off("live_session_update", handleLiveSessionUpdate);
       socket.off("live_session_ended", handleLiveUpdate);
       releaseSharedSocket(socket);
     };

@@ -312,12 +312,23 @@ const AdminOverview = () => {
     if (socket.connected) handleConnect();
     socket.on("connect", handleConnect);
 
+    let realtimeDebounceTimer = null;
+    let lastLiveSessionFetchAt = 0;
     const handleRealTimeEvent = () => {
-      invalidateCachePattern("/api/admin/overview");
-      fetchOverview(filterRange, customStart, customEnd, true, true);
+      if (realtimeDebounceTimer) clearTimeout(realtimeDebounceTimer);
+      realtimeDebounceTimer = setTimeout(() => {
+        invalidateCachePattern("/api/admin/overview");
+        fetchOverview(filterRange, customStart, customEnd, true, true);
+      }, 600);
+    };
+    const handleLiveSessionEvent = () => {
+      const now = Date.now();
+      if (now - lastLiveSessionFetchAt < 5000) return;
+      lastLiveSessionFetchAt = now;
+      handleRealTimeEvent();
     };
 
-    socket.on("live_session_update", handleRealTimeEvent);
+    socket.on("live_session_update", handleLiveSessionEvent);
     socket.on("live_session_ended", handleRealTimeEvent);
     socket.on("NEW_SUBMISSION", handleRealTimeEvent);
     socket.on("ASSESSMENT_MARKS_UPDATED", handleRealTimeEvent);
@@ -333,9 +344,10 @@ const AdminOverview = () => {
 
     return () => {
       clearInterval(interval);
+      if (realtimeDebounceTimer) clearTimeout(realtimeDebounceTimer);
       document.removeEventListener("mousedown", handleOutside);
       socket.off("connect", handleConnect);
-      socket.off("live_session_update", handleRealTimeEvent);
+      socket.off("live_session_update", handleLiveSessionEvent);
       socket.off("live_session_ended", handleRealTimeEvent);
       socket.off("NEW_SUBMISSION", handleRealTimeEvent);
       socket.off("ASSESSMENT_MARKS_UPDATED", handleRealTimeEvent);

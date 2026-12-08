@@ -3196,12 +3196,19 @@ export default function MasteryZoneCompilerWorkspace({
         console.warn("Could not save report to localStorage:", e);
       }
 
-      // Finalize and upload proctoring screen + camera/mic recordings in the background without blocking submission or redirect
-      if (procRecorderRef.current) {
-        void procRecorderRef.current.stopAndUpload().catch(() => {});
+      // Finalize and await proctoring screen + camera/mic recording uploads (capped at 6s) before navigation
+      const procUploadTasks = [];
+      if (procRecorderRef.current && procRecorderRef.current.isRecording) {
+        procUploadTasks.push(procRecorderRef.current.stopAndUpload().catch(() => {}));
       }
-      if (cameraRecorderRef.current) {
-        void cameraRecorderRef.current.stopAndUpload().catch(() => {});
+      if (cameraRecorderRef.current && cameraRecorderRef.current.isRecording) {
+        procUploadTasks.push(cameraRecorderRef.current.stopAndUpload().catch(() => {}));
+      }
+      if (procUploadTasks.length > 0) {
+        await Promise.race([
+          Promise.allSettled(procUploadTasks),
+          new Promise((resolve) => setTimeout(resolve, 6000)),
+        ]);
       }
 
       // Record in ProctoredCodingSession database and await completion so report is immediately ready

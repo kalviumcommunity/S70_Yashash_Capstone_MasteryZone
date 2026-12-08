@@ -858,6 +858,21 @@ router.post(
           });
         }
       }
+      try {
+        const { logActivityAndBroadcast } = require("../services/activityLogger");
+        logActivityAndBroadcast({
+          userId: hostUserId,
+          userEmail: hostEmail,
+          userName: hostName,
+          type: "RECORDING_SAVED",
+          title: "Meeting Recording Saved",
+          detail: `${hostName} saved meeting recording "${recording.title}" (${recording.durationSeconds}s)`,
+          category: "recording",
+          severity: "info",
+          metadata: { recordingId, meetingId, durationSeconds: recording.durationSeconds, streamUrl },
+          io,
+        }).catch(() => {});
+      } catch {}
 
       res.status(201).json({
         success: true,
@@ -1090,6 +1105,29 @@ router.post(
       }
 
       const io = req.app.get("io");
+      if (io) {
+        io.emit("NEW_RECORDING_SAVED", {
+          userId: String(ownerId || reqUserId || ""),
+          recordingId,
+          streamType: isCameraStream ? "camera" : "screen",
+          recording,
+        });
+      }
+      try {
+        const { logActivityAndBroadcast } = require("../services/activityLogger");
+        logActivityAndBroadcast({
+          userId: ownerId || reqUserId,
+          userEmail: recording.hostEmail,
+          userName: recording.hostName,
+          type: "RECORDING_SAVED",
+          title: isCameraStream ? "Proctoring Camera & Mic Saved" : "Proctoring Screen Recording Saved",
+          detail: `${recording.hostName} saved ${isCameraStream ? "camera & mic" : "screen"} proctoring recording (${parsedDuration}s)`,
+          category: "proctoring",
+          severity: "info",
+          metadata: { recordingId, sessionId, streamType: isCameraStream ? "camera" : "screen", durationSeconds: parsedDuration, streamUrl },
+          io,
+        }).catch(() => {});
+      } catch {}
       emitProctoringSessionUpdate(
         io,
         sessionId,

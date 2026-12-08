@@ -1840,15 +1840,26 @@ export default function CertificationExamWorkspace({
     isRecoveryModalOpenRef.current = false;
     immunityUntilRef.current = Date.now() + 60000;
     try {
+      const uploadTasks = [];
       if (recorderRef.current && recorderRef.current.isRecording) {
-        void recorderRef.current.stopAndUpload().catch((recErr) => {
-          console.warn("Recording upload warning during submit:", recErr);
-        });
+        uploadTasks.push(
+          recorderRef.current.stopAndUpload().catch((recErr) => {
+            console.warn("Recording upload warning during submit:", recErr);
+          })
+        );
       }
       if (cameraRecorderRef.current && cameraRecorderRef.current.isRecording) {
-        void cameraRecorderRef.current.stopAndUpload().catch((recErr) => {
-          console.warn("Camera recording upload warning during submit:", recErr);
-        });
+        uploadTasks.push(
+          cameraRecorderRef.current.stopAndUpload().catch((recErr) => {
+            console.warn("Camera recording upload warning during submit:", recErr);
+          })
+        );
+      }
+      if (uploadTasks.length > 0) {
+        await Promise.race([
+          Promise.allSettled(uploadTasks),
+          new Promise((resolve) => setTimeout(resolve, 6000)),
+        ]);
       }
       stopAllProctoringMedia();
 

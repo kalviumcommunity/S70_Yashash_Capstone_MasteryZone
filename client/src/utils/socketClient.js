@@ -15,6 +15,10 @@ function resolveSocketUrl(url) {
     return import.meta.env.VITE_API_URL;
   }
   if (typeof window !== "undefined") {
+    const host = window.location.hostname || "";
+    if (host.includes("vercel.app") || host.includes("netlify.app")) {
+      return "https://mastery-zone-api.onrender.com";
+    }
     return window.location.origin;
   }
   return "https://mastery-zone-api.onrender.com";
