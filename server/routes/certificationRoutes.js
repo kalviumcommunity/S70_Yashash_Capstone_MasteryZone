@@ -919,6 +919,7 @@ router.post("/attempt/:attemptId/save-mcq", authenticateToken, async (req, res) 
 
     attempt.mcqAnswers.set(String(questionId), Number(selectedOptionIndex));
     await attempt.save();
+    invalidateEtag("certHistory", String(userId));
 
     res.json({
       success: true,
@@ -1145,6 +1146,7 @@ router.post("/attempt/:attemptId/submit-code", authenticateToken, async (req, re
 
     attempt.markModified("codingSubmissions");
     await attempt.save();
+    invalidateEtag("certHistory", String(userId));
 
     res.json({
       success: true,
@@ -1239,6 +1241,7 @@ router.post("/attempt/:attemptId/heartbeat", authenticateToken, async (req, res)
     }
 
     await attempt.save();
+    invalidateEtag("certHistory", String(userId));
 
     res.json({
       success: true,
@@ -1569,6 +1572,7 @@ async function finalizeCertificationAttempt({
         attempt.finalizationLock = false;
         attempt.finalizingAt = null;
         await attempt.save();
+    invalidateEtag("certHistory", String(userId));
         return {
           httpStatus: 500,
           payload: {
@@ -1697,6 +1701,7 @@ async function finalizeCertificationAttempt({
     }
 
     await attempt.save();
+    invalidateEtag("certHistory", String(userId));
 
     void require("../utils/activityTracker").recordDailyCodingActivity({
       userId: attempt.userId,
@@ -1795,6 +1800,9 @@ async function finalizeCertificationAttempt({
         if (issuedCert) {
           io.emit("NEW_CERTIFICATE", {
             certificateId: issuedCert.certificateId,
+            attemptId: attempt.attemptId,
+            userId: String(userId),
+            email: attempt.candidateEmail || "",
             recipient: attempt.candidateName,
           });
         }
@@ -2441,8 +2449,12 @@ router.get("/my-history", authenticateToken, async (req, res) => {
 
     const latestAttemptId = attempts[0]?.attemptId || "none";
     const latestAttemptTime = attempts[0]?.submittedAt ? new Date(attempts[0].submittedAt).getTime() : 0;
+    const latestModifiedSig = attempts.reduce(
+      (acc, a) => acc + (a.adminModifiedAt ? new Date(a.adminModifiedAt).getTime() : 0) + (a.finalScorePercentage || 0),
+      0
+    );
     const latestCertId = certificates[0]?.certificateId || "none";
-    const etag = `W/"cert-history-${userId}-${totalAttempts}-${totalCertificates}-${latestAttemptId}-${latestAttemptTime}-${latestCertId}"`;
+    const etag = `W/"cert-history-${userId}-${totalAttempts}-${totalCertificates}-${latestAttemptId}-${latestAttemptTime}-${latestModifiedSig}-${latestCertId}"`;
 
     setEtag("certHistory", userIdStr, etag);
     res.setHeader("ETag", etag);
@@ -2587,6 +2599,7 @@ router.get("/verify/:certificateId", async (req, res) => {
           if (!attempt.certificateId) {
             attempt.certificateId = generatedCertId;
             await attempt.save();
+            if (attempt.userId) invalidateEtag("certHistory", String(attempt.userId));
           }
         }
       }

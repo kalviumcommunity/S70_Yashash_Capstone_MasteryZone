@@ -87,10 +87,14 @@ const AdminAssessments = () => {
       });
       if (selectedSearch.trim()) params.append("search", selectedSearch.trim());
       if (selectedCategory && selectedCategory !== "all") params.append("category", selectedCategory);
+      if (showToast) {
+        invalidateCachePattern("/api/admin/assessments");
+      }
 
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/assessments?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
-        cacheTtlMs: 3000,
+        cacheTtlMs: showToast ? 0 : 3000,
+        forceFresh: Boolean(showToast),
       });
       if (res.ok) {
         const json = await res.json();
@@ -110,6 +114,9 @@ const AdminAssessments = () => {
       setLoading(false);
     }
   };
+
+  const filtersRef = useRef({ range, page, search, filterType });
+  filtersRef.current = { range, page, search, filterType };
 
   const prevFiltersRef = useRef({ range, search, filterType });
   useEffect(() => {
@@ -139,8 +146,26 @@ const AdminAssessments = () => {
 
     // Handle new submissions live
     const handleNewAssessmentRecord = () => {
+      const f = filtersRef.current;
       invalidateCachePattern("/api/admin");
-      fetchAssessments(range, page, search, filterType);
+      const token = localStorage.getItem("token");
+      const params = new URLSearchParams({ range: f.range, page: f.page, limit: 10, fresh: "1" });
+      if (f.search.trim()) params.append("search", f.search.trim());
+      if (f.filterType && f.filterType !== "all") params.append("category", f.filterType);
+      deduplicatedFetch(`${API_BASE}/api/admin/assessments?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cacheTtlMs: 0,
+        forceFresh: true,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (json?.success) {
+            setData(json);
+            setAssessments(json.assessments || []);
+            if (json.pagination) setPagination(json.pagination);
+          }
+        })
+        .catch(() => {});
     };
 
     // Handle marks modified across system

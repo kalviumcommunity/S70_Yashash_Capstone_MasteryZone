@@ -153,6 +153,17 @@ router.post(['/signup', '/register'], async (req, res) => {
     }
 
     const newUser = await User.create({ ...userData, notificationsInitialized: true });
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
+    try {
+      const io = req.app.get("io");
+      if (io) {
+        io.emit("NEW_USER_REGISTERED", { userId: newUser._id, email: newUser.email, fullName: newUser.fullName });
+        io.emit("ADMIN_USERS_UPDATED", { userId: newUser._id, created: true });
+      }
+    } catch {}
 
     // Send real-time welcome email notification to the newly registered account
     if (!isGuestAccount(newUser.email, newUser.role)) {
@@ -731,6 +742,19 @@ router.post('/firebase-login', verifyFirebaseToken, async (req, res) => {
         if (!user) throw createErr;
         isNew = false;
       }
+      if (isNew && user) {
+        try {
+          const adminRouter = require("./adminRoutes");
+          if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+        } catch {}
+        try {
+          const io = req.app.get("io");
+          if (io) {
+            io.emit("NEW_USER_REGISTERED", { userId: user._id, email: user.email, fullName: user.fullName });
+            io.emit("ADMIN_USERS_UPDATED", { userId: user._id, created: true });
+          }
+        } catch {}
+      }
 
       // Dispatch welcome email notification for new account in background
       if (isNew && !isGuestAccount(user.email, user.role)) {
@@ -909,6 +933,10 @@ router.get('/me', verifyToken, async (req, res) => {
     delete safeUser.resetPasswordExpires;
     delete safeUser.otpCodeHash;
     delete safeUser.otpExpires;
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
 
     // Aggregate explored tracks from user record + actual certifications + coding progress
     const exploredSet = new Set(user.exploredTracks || []);
@@ -969,6 +997,10 @@ router.put('/avatar', verifyToken, async (req, res) => {
     
     user.avatarUrl = avatarUrl;
     await user.save();
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
 
     const io = req.app.get("io");
     if (io) {
@@ -1085,6 +1117,10 @@ router.put('/profile', verifyToken, async (req, res) => {
     delete safeUser.resetPasswordExpires;
     delete safeUser.otpCodeHash;
     delete safeUser.otpExpires;
+    try {
+      const adminRouter = require("./adminRoutes");
+      if (typeof adminRouter.clearAdminCache === "function") adminRouter.clearAdminCache();
+    } catch {}
 
     const io = req.app.get("io");
     if (io) {

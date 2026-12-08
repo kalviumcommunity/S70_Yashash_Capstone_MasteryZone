@@ -2233,8 +2233,8 @@ async function executeCode(paramsOrLang, maybeCode, maybeStdin = "", maybeTimeou
     }
   }
 
-  // Fallback to remote isolated sandboxes (Paiza / Wandbox / Piston) when Judge0 is not configured
-  if (!j0Config.configured) {
+  // Fallback to remote isolated sandboxes (Paiza / Wandbox / Piston) only when Judge0 is not configured AND local execution is unavailable/disallowed
+  if (!j0Config.configured && !(isLocalExecutionPermitted() && !isPublicUntrustedEnvironment())) {
     try {
       const remoteRes = await executeViaRemoteFallback(lang, code, stdin, timeoutMs, {
         ...options,
@@ -2629,11 +2629,11 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
 
   const timeoutMs = 4000;
 
-  if (!j0Config.configured) {
+  if (!j0Config.configured && !(isLocalExecutionPermitted() && !isPublicUntrustedEnvironment())) {
     try {
       const fbResults = await Promise.all(
         testCases.map((tc) =>
-          executeViaRemoteFallback(lang, code, tc.stdin ?? tc.input ?? "", timeoutMs, options).catch((e) => ({
+          executeViaRemoteFallback(lang, safeCode, tc.stdin ?? tc.input ?? "", timeoutMs, options).catch((e) => ({
             output: "",
             error: e?.message || "Remote sandbox execution error",
             exitCode: 1,
@@ -2641,7 +2641,7 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
           }))
         )
       );
-      if (fbResults.some((r) => r && !r.isUnavailable)) {
+      if (fbResults.length === testCases.length && fbResults.every((r) => r && !r.isUnavailable)) {
         const results = fbResults.map((res, idx) => {
           const tc = testCases[idx];
           const expected = String(tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected || "")).trim();
@@ -2750,7 +2750,29 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
         fs.writeFileSync(p, safeCode, "utf8");
         const cRes = await runSandboxedProcess(JAVAC_BIN, [p], "", 12000, tmpDir);
         if (cRes.exitCode !== 0) {
-          const compErr = `Compilation Error (Java):\n${cRes.error || cRes.output}`;
+          const rawErr = cRes.error || cRes.output || "";
+          if (/Unable to locate a Java Runtime|not found on server environment/i.test(rawErr)) {
+            const fbResults = await Promise.all(
+              testCases.map((tc) =>
+                executeViaRemoteFallback(lang, safeCode, tc.stdin ?? tc.input ?? "", timeoutMs, options).catch((e) => ({
+                  output: "",
+                  error: e?.message || "Remote sandbox execution error",
+                  exitCode: 1,
+                  isUnavailable: true,
+                }))
+              )
+            );
+            if (fbResults.length === testCases.length && fbResults.every((r) => r && !r.isUnavailable)) {
+              return fbResults.map((res, idx) => {
+                const tc = testCases[idx];
+                const expected = String(tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected || "")).trim().replace(/\r\n/g, "\n");
+                const actualClean = (res?.output || "").trim().replace(/\r\n/g, "\n");
+                const passed = res && res.exitCode === 0 && !res.error && !res.isTimeout && !res.isCompileError && !res.isRuntimeError && validateTestCaseOutput(actualClean, expected);
+                return { passed, actual: actualClean, expected, error: passed ? null : (res?.error || (actualClean ? "Output mismatch" : "No output")), duration: res?.duration || 0 };
+              });
+            }
+          }
+          const compErr = `Compilation Error (Java):\n${rawErr}`;
           return testCases.map((tc) => ({
             passed: false,
             actual: "",
@@ -2772,7 +2794,29 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
         fs.writeFileSync(p, javaExec.code, "utf8");
         const cRes = await runSandboxedProcess(JAVAC_BIN, [p], "", 12000, tmpDir);
         if (cRes.exitCode !== 0) {
-          const compErr = `Compilation Error (Java):\n${cRes.error || cRes.output}`;
+          const rawErr = cRes.error || cRes.output || "";
+          if (/Unable to locate a Java Runtime|not found on server environment/i.test(rawErr)) {
+            const fbResults = await Promise.all(
+              testCases.map((tc) =>
+                executeViaRemoteFallback(lang, safeCode, tc.stdin ?? tc.input ?? "", timeoutMs, options).catch((e) => ({
+                  output: "",
+                  error: e?.message || "Remote sandbox execution error",
+                  exitCode: 1,
+                  isUnavailable: true,
+                }))
+              )
+            );
+            if (fbResults.length === testCases.length && fbResults.every((r) => r && !r.isUnavailable)) {
+              return fbResults.map((res, idx) => {
+                const tc = testCases[idx];
+                const expected = String(tc.expectedOutput !== undefined ? tc.expectedOutput : (tc.expected || "")).trim().replace(/\r\n/g, "\n");
+                const actualClean = (res?.output || "").trim().replace(/\r\n/g, "\n");
+                const passed = res && res.exitCode === 0 && !res.error && !res.isTimeout && !res.isCompileError && !res.isRuntimeError && validateTestCaseOutput(actualClean, expected);
+                return { passed, actual: actualClean, expected, error: passed ? null : (res?.error || (actualClean ? "Output mismatch" : "No output")), duration: res?.duration || 0 };
+              });
+            }
+          }
+          const compErr = `Compilation Error (Java):\n${rawErr}`;
           return testCases.map((tc) => ({
             passed: false,
             actual: "",
@@ -2826,6 +2870,8 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
             expected: cleanExpected,
             error: effectiveError,
             duration: res.duration || (Date.now() - tcStartTime),
+            isTimeout: Boolean(res.isTimeout),
+            isUnavailable: Boolean(res.isUnavailable),
           };
         })
       );
@@ -2833,7 +2879,8 @@ async function evaluateTestCasesBatch(language, code, testCases, options = {}) {
     }
 
     try {
-      if (cacheKey && results && results.length > 0) {
+      const hasTransientFailure = results.some((r) => r.isTimeout || r.isUnavailable);
+      if (cacheKey && results && results.length > 0 && !hasTransientFailure) {
         if (batchEvaluationCache.size >= MAX_EVAL_CACHE) {
           const oldestKey = batchEvaluationCache.keys().next().value;
           batchEvaluationCache.delete(oldestKey);

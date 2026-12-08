@@ -790,10 +790,10 @@ function getTransporter() {
         pool: true,
         maxConnections: 5,
         maxMessages: 100,
-        idleTimeout: 30000,
-        connectionTimeout: 15000,
-        greetingTimeout: 10000,
-        socketTimeout: 20000,
+        idleTimeout: 20000,
+        connectionTimeout: 8000,
+        greetingTimeout: 6000,
+        socketTimeout: 12000,
       };
 
       transporterInstance = nodemailer.createTransport(transportOptions);
@@ -1495,10 +1495,10 @@ async function sendMailWithRetry(mailOptions, maxRetries = 1, options = {}) {
       });
       const timeoutPromise = new Promise((_, reject) => {
         timer = setTimeout(() => {
-          const tErr = new Error('SMTP send timed out after 15000ms');
+          const tErr = new Error('SMTP send timed out after 10000ms');
           tErr.code = 'ETIMEDOUT';
           reject(tErr);
-        }, 15000);
+        }, 10000);
       });
 
       const info = await Promise.race([sendPromise, timeoutPromise]);
@@ -1615,10 +1615,13 @@ async function sendMailWithRetry(mailOptions, maxRetries = 1, options = {}) {
           pass: config.password,
         },
         family: 4,
-        pool: false,
-        connectionTimeout: 15000,
-        greetingTimeout: 10000,
-        socketTimeout: 20000,
+        pool: true,
+        maxConnections: 5,
+        maxMessages: 100,
+        idleTimeout: 20000,
+        connectionTimeout: 8000,
+        greetingTimeout: 6000,
+        socketTimeout: 12000,
       };
       const altTp = nodemailer.createTransport(fallbackOptions);
       const altInfo = await new Promise((resolve, reject) => {

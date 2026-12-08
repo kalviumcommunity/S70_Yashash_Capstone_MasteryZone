@@ -25,7 +25,8 @@ import {
   LuUsers,
   LuX,
 } from "react-icons/lu";
-import { deduplicatedFetch } from "../utils/apiClient";
+import { deduplicatedFetch, invalidateCachePattern } from "../utils/apiClient";
+import { clearMasteryZoneStorage } from "../utils/sessionAuth";
 import "../components/notificationBell.css";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
@@ -394,35 +395,63 @@ export function NotificationProvider({ children }) {
     socket.on("notifications_updated", handleNotificationsUpdated);
 
     const handleMarksUpdated = (data) => {
+      invalidateCachePattern("/api");
       window.dispatchEvent(new CustomEvent("mz_marks_updated", { detail: data }));
+      window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: data }));
     };
     const handleSubmissionUpdated = (data) => {
+      invalidateCachePattern("/api");
       window.dispatchEvent(new CustomEvent("mz_submission_updated", { detail: data }));
+      window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: data }));
     };
     const handleSubmissionCreated = (data) => {
+      invalidateCachePattern("/api");
       window.dispatchEvent(new CustomEvent("mz_submission_created", { detail: data }));
+      window.dispatchEvent(new CustomEvent("mz_reports_updated", { detail: data }));
     };
     const handleProgressUpdated = (data) => {
+      invalidateCachePattern("/api");
       window.dispatchEvent(new CustomEvent("mz_progress_updated", { detail: data }));
     };
     const handleCertAwarded = (data) => {
+      invalidateCachePattern("/api");
       window.dispatchEvent(new CustomEvent("mz_cert_updated", { detail: data }));
       window.dispatchEvent(new CustomEvent("mz_certificate_awarded", { detail: data }));
     };
     const handleProfileUpdated = (data) => {
+      invalidateCachePattern("/api");
       window.dispatchEvent(new CustomEvent("mz_profile_updated", { detail: data }));
     };
     const handleStatusUpdated = (data) => {
       window.dispatchEvent(new CustomEvent("mz_status_updated", { detail: data }));
-      if (data?.isSuspended) {
+      if (data?.isSuspended || data?.deleted) {
         window.dispatchEvent(new CustomEvent("mz_account_suspended", { detail: data }));
+        clearMasteryZoneStorage();
+        toast.error(data.reason || "Your account has been suspended by administration.");
+        navigate("/login", { replace: true });
       }
     };
     const handleRoleUpdated = (data) => {
+      if (data?.role) {
+        try {
+          ["localStorage", "sessionStorage"].forEach((storeName) => {
+            const store = window[storeName];
+            const raw = store.getItem("user");
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              store.setItem("user", JSON.stringify({ ...parsed, role: data.role }));
+            }
+          });
+        } catch {}
+        toast.info(`Your account role has been updated to "${data.role}".`);
+      }
       window.dispatchEvent(new CustomEvent("mz_role_updated", { detail: data }));
     };
     const handleSuspended = (data) => {
       window.dispatchEvent(new CustomEvent("mz_account_suspended", { detail: data }));
+      clearMasteryZoneStorage();
+      toast.error(data?.reason || "Your account has been suspended by administration.");
+      navigate("/login", { replace: true });
     };
 
     socket.on("ASSESSMENT_MARKS_UPDATED", handleMarksUpdated);

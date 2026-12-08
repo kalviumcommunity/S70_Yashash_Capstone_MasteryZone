@@ -256,6 +256,7 @@ const AdminOverview = () => {
       let res = await deduplicatedFetch(url, {
         headers: { Authorization: `Bearer ${token}` },
         cacheTtlMs: forceFresh ? 0 : 2000,
+        forceFresh,
       });
 
       if (res.status >= 502 && res.status <= 504) {
@@ -304,6 +305,13 @@ const AdminOverview = () => {
 
     // Socket real-time synchronization
     const socket = getSharedSocket();
+    const handleConnect = () => {
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+      if (token) socket.emit("join_admin_monitoring", { token });
+    };
+    if (socket.connected) handleConnect();
+    socket.on("connect", handleConnect);
+
     const handleRealTimeEvent = () => {
       invalidateCachePattern("/api/admin/overview");
       fetchOverview(filterRange, customStart, customEnd, true, true);
@@ -313,18 +321,33 @@ const AdminOverview = () => {
     socket.on("live_session_ended", handleRealTimeEvent);
     socket.on("NEW_SUBMISSION", handleRealTimeEvent);
     socket.on("ASSESSMENT_MARKS_UPDATED", handleRealTimeEvent);
+    socket.on("CODING_SUBMISSION_EVALUATED", handleRealTimeEvent);
     socket.on("NEW_REPORT", handleRealTimeEvent);
+    socket.on("NEW_CERTIFICATE", handleRealTimeEvent);
+    socket.on("NEW_MCQ_REPORT", handleRealTimeEvent);
+    socket.on("NEW_PROCTORED_SESSION", handleRealTimeEvent);
+    socket.on("PROCTORING_SESSION_UPDATED", handleRealTimeEvent);
+    socket.on("LEARNING_ANALYTICS_UPDATED", handleRealTimeEvent);
     socket.on("ADMIN_USERS_UPDATED", handleRealTimeEvent);
+    socket.on("NEW_USER_REGISTERED", handleRealTimeEvent);
 
     return () => {
       clearInterval(interval);
       document.removeEventListener("mousedown", handleOutside);
+      socket.off("connect", handleConnect);
       socket.off("live_session_update", handleRealTimeEvent);
       socket.off("live_session_ended", handleRealTimeEvent);
       socket.off("NEW_SUBMISSION", handleRealTimeEvent);
       socket.off("ASSESSMENT_MARKS_UPDATED", handleRealTimeEvent);
+      socket.off("CODING_SUBMISSION_EVALUATED", handleRealTimeEvent);
       socket.off("NEW_REPORT", handleRealTimeEvent);
+      socket.off("NEW_CERTIFICATE", handleRealTimeEvent);
+      socket.off("NEW_MCQ_REPORT", handleRealTimeEvent);
+      socket.off("NEW_PROCTORED_SESSION", handleRealTimeEvent);
+      socket.off("PROCTORING_SESSION_UPDATED", handleRealTimeEvent);
+      socket.off("LEARNING_ANALYTICS_UPDATED", handleRealTimeEvent);
       socket.off("ADMIN_USERS_UPDATED", handleRealTimeEvent);
+      socket.off("NEW_USER_REGISTERED", handleRealTimeEvent);
       releaseSharedSocket(socket);
     };
   }, [filterRange, customStart, customEnd]);

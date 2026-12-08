@@ -35,12 +35,74 @@ import ctaMortarboardCap from "../assets/cta_mortarboard_cap.png";
 import "./LandingPage.css";
 import { verifyActiveSession } from "../utils/sessionAuth.js";
 import ThemeToggle from "./ThemeToggle.jsx";
+import PlatformWalkthroughModal from "./PlatformWalkthroughModal.jsx";
 
 const LandingPage = () => {
   const navigate = useNavigate();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [tourModalOpen, setTourModalOpen] = useState(false);
+  const [exploreIntroPhase, setExploreIntroPhase] = useState("idle"); // "idle" | "focusing" | "arrived" | "pressed"
+  const [exploreSpot, setExploreSpot] = useState({ x: "50%", y: "50%", startX: "65%", startY: "70%" });
+  const exploreBtnRef = useRef(null);
+  const exploreTimersRef = useRef([]);
+
+  const playSubtleClickSfx = () => {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(1450, now);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.045);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.055);
+      setTimeout(() => ctx.close().catch(() => {}), 150);
+    } catch {}
+  };
+
+  useEffect(() => {
+    return () => {
+      exploreTimersRef.current.forEach((id) => clearTimeout(id));
+    };
+  }, []);
+
+  const handleExplorePlatformClick = () => {
+    if (exploreIntroPhase !== "idle") return;
+    const btn = exploreBtnRef.current;
+    if (btn) {
+      const rect = btn.getBoundingClientRect();
+      const cx = Math.round(rect.left + rect.width / 2);
+      const cy = Math.round(rect.top + rect.height / 2);
+      setExploreSpot({
+        x: `${cx}px`,
+        y: `${cy}px`,
+        startX: `${cx}px`,
+        startY: `${cy}px`,
+      });
+    }
+    exploreTimersRef.current.forEach((id) => clearTimeout(id));
+    exploreTimersRef.current = [];
+    setExploreIntroPhase("focusing");
+
+    exploreTimersRef.current.push(
+      setTimeout(() => {
+        playSubtleClickSfx();
+        setExploreIntroPhase("pressed");
+      }, 340),
+      setTimeout(() => {
+        setExploreIntroPhase("idle");
+        setTourModalOpen(true);
+      }, 680)
+    );
+  };
   const [videoFailed, setVideoFailed] = useState(false);
   const [shouldRenderVideo, setShouldRenderVideo] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -366,9 +428,12 @@ const LandingPage = () => {
 
               {/* Explore Platform Button: Video symbol icon on button */}
               <button
+                ref={exploreBtnRef}
                 type="button"
-                className="mz-btn-explore-platform"
-                onClick={() => setTourModalOpen(true)}
+                className={`mz-btn-explore-platform ${
+                  exploreIntroPhase !== "idle" ? "mz-explore-spotlight-active" : ""
+                } ${exploreIntroPhase === "pressed" ? "mz-explore-spotlight-pressed" : ""}`}
+                onClick={handleExplorePlatformClick}
               >
                 <LuCirclePlay size={18} className="mz-video-btn-icon" />
                 <span>Explore Platform</span>
@@ -564,85 +629,46 @@ const LandingPage = () => {
       </section>
 
       {/* =================================================================
-          PLATFORM TOUR VIDEO MODAL
+          EXPLORE PLATFORM INTRO SPOTLIGHT & PULSE OVERLAY (ZERO BLUR)
           ================================================================= */}
-      {tourModalOpen && (
-        <div
-          className="mz-modal-backdrop"
-          onClick={() => setTourModalOpen(false)}
-        >
+      {exploreIntroPhase !== "idle" && (
+        <>
           <div
-            className="mz-modal-dialog mz-tour-dialog"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mz-modal-head">
-              <div className="mz-modal-head-title">
-                <LuCirclePlay size={22} color="#4f46e5" />
-                <h3>Mastery Zone Platform Tour</h3>
-              </div>
-              <button
-                type="button"
-                className="mz-modal-close"
-                onClick={() => setTourModalOpen(false)}
-                aria-label="Close modal"
-              >
-                <LuX size={18} />
-              </button>
-            </div>
-            <div className="mz-modal-content">
-              {/* Interactive Video Showcase Frame */}
-              <div className="mz-tour-video-box">
-                <div className="mz-tour-video-header">
-                  <div className="mz-tour-video-dots">
-                    <span className="dot red" />
-                    <span className="dot yellow" />
-                    <span className="dot green" />
-                  </div>
-                  <span className="mz-tour-video-url">masteryzone.com/tour</span>
-                </div>
-                <div className="mz-tour-video-preview">
-                  <div className="mz-tour-play-glow">
-                    <LuCirclePlay size={56} color="#ffffff" />
-                  </div>
-                  <div className="mz-tour-preview-overlay">
-                    <h4>Interactive Coding Environment</h4>
-                    <p>Live In-Browser Code Compiler • Real-Time Test Cases • Proctored Certificates</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mz-tour-highlights">
-                <div className="mz-tour-pill">
-                  <LuCheck size={14} color="#16a34a" />
-                  <span>Structured Learning Tracks</span>
-                </div>
-                <div className="mz-tour-pill">
-                  <LuCheck size={14} color="#16a34a" />
-                  <span>100+ Hands-on Challenges</span>
-                </div>
-                <div className="mz-tour-pill">
-                  <LuCheck size={14} color="#16a34a" />
-                  <span>Portfolio Ready Projects</span>
-                </div>
-              </div>
-
-              <div className="mz-modal-actions">
-                <button
-                  type="button"
-                  className="mz-btn-start-learning"
-                  onClick={() => {
-                    setTourModalOpen(false);
-                    handleStartLearning();
-                  }}
-                >
-                  <span>Start Learning Free</span>
-                  <LuArrowRight size={15} />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+            className="mz-explore-intro-backdrop"
+            style={{
+              "--mz-spot-x": exploreSpot.x,
+              "--mz-spot-y": exploreSpot.y,
+            }}
+          />
+          <div
+            className={`mz-explore-focus-ring ${exploreIntroPhase === "pressed" ? "burst" : ""}`}
+            style={{
+              "--mz-spot-x": exploreSpot.x,
+              "--mz-spot-y": exploreSpot.y,
+            }}
+            aria-hidden="true"
+          />
+          {exploreIntroPhase === "pressed" && (
+            <div
+              className="mz-explore-click-ripple"
+              style={{
+                "--mz-spot-x": exploreSpot.x,
+                "--mz-spot-y": exploreSpot.y,
+              }}
+              aria-hidden="true"
+            />
+          )}
+        </>
       )}
+
+      {/* =================================================================
+          INTERACTIVE 4K PLATFORM WALKTHROUGH MODAL
+          ================================================================= */}
+      <PlatformWalkthroughModal
+        isOpen={tourModalOpen}
+        onClose={() => setTourModalOpen(false)}
+        onStartLearning={handleStartLearning}
+      />
 
       {/* =================================================================
           HELP & SUPPORT MODAL

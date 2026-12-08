@@ -255,8 +255,7 @@ router.get("/overview", async (req, res) => {
 
     const { startDate, endDate } = parseDateRange(range, qStart, qEnd);
 
-    // 1. Genuine Registered Users (directly counted via indexed queries or cache)
-    const genuineData = await getCachedGenuineUsers();
+    const genuineData = await getCachedGenuineUsers(fresh === "1");
     const totalRegisteredUsers = genuineData.users.length;
     const newUsersInRange = genuineData.users.filter((u) => {
       const d = u.createdAt;
@@ -1386,6 +1385,15 @@ router.delete("/users/:id", async (req, res) => {
 
     clearAdminCache();
 
+    const io = req.app.get("io");
+    if (io) {
+      io.to(`user_${user._id}`).emit("account_suspended", {
+        reason: "Your account has been permanently deleted by administration.",
+        deleted: true,
+      });
+      io.emit("ADMIN_USERS_UPDATED", { userId: user._id, deleted: true });
+    }
+
     res.status(200).json({
       success: true,
       message: `User account ${user.email} has been permanently deleted.`,
@@ -2159,7 +2167,10 @@ router.put("/modify-marks", async (req, res) => {
           itemType: "certification",
           score: `${parsedPct}%`,
           rawScore: parsedPct,
-          newScore: parsedPct,
+          newScore: attempt.totalMarksObtained,
+          marksObtained: attempt.totalMarksObtained,
+          totalMarksObtained: attempt.totalMarksObtained,
+          totalMarks: 40,
           percentage: parsedPct,
           status: statusVerdict,
           newStatus: statusVerdict,
@@ -2173,6 +2184,9 @@ router.put("/modify-marks", async (req, res) => {
           notificationViewed: attempt.notificationViewed,
         };
         io.emit("ASSESSMENT_MARKS_UPDATED", certPayload);
+        if (studentUser?._id || targetUserId) {
+          io.to(`user_${studentUser?._id || targetUserId}`).emit("ASSESSMENT_MARKS_UPDATED", certPayload);
+        }
         io.emit("NEW_REPORT", {
           id: attempt._id,
           rawId: attempt._id,
@@ -3347,9 +3361,7 @@ router.get("/learning-analytics", async (req, res) => {
       return null;
     };
 
-    const genuineData = await getCachedGenuineUsers();
-
-    let targetUsers = [];
+    const genuineData = await getCachedGenuineUsers(fresh === "1");
     if (userId && mongoose.Types.ObjectId.isValid(userId)) {
       const u =
         genuineData.userMap.get(String(userId)) ||
@@ -3819,17 +3831,20 @@ router.get("/coding-analytics", async (req, res) => {
       status = "all",
       language = "all",
       all = "false",
+      fresh,
     } = req.query;
 
     const cacheKey = `coding_analytics_${range}_${qStart || ""}_${qEnd || ""}_${page}_${limit}_${search}_${status}_${language}_${all}`;
-    const cached = getAdminCache(cacheKey, 10000);
-    if (cached) {
-      return res.status(200).json(cached);
+    if (fresh !== "1") {
+      const cached = getAdminCache(cacheKey, 10000);
+      if (cached) {
+        return res.status(200).json(cached);
+      }
     }
 
     const { startDate, endDate } = parseDateRange(range, qStart, qEnd);
 
-    const genuineData = await getCachedGenuineUsers();
+    const genuineData = await getCachedGenuineUsers(fresh === "1");
     const genuineUsers = genuineData.users;
     const genuineUserIds = genuineData.userIds;
 
@@ -3873,18 +3888,19 @@ router.get("/coding-analytics", async (req, res) => {
         .lean(),
     ]);
 
-    let totalSubmissions = aggResult?.total?.[0]?.count || 0;
+    const agg = Array.isArray(aggResult) ? aggResult[0] : aggResult;
+    let totalSubmissions = agg?.total?.[0]?.count || 0;
     let acceptedCount = 0;
     let wrongAnswerCount = 0;
     let errorCount = 0;
-    (aggResult?.statusCounts || []).forEach((sc) => {
+    (agg?.statusCounts || []).forEach((sc) => {
       if (sc._id === "ACCEPTED") acceptedCount += sc.count;
       else if (sc._id === "WRONG_ANSWER" || sc._id === "PARTIAL") wrongAnswerCount += sc.count;
       else if (["RUNTIME_ERROR", "COMPILATION_ERROR", "TIME_LIMIT_EXCEEDED"].includes(sc._id)) errorCount += sc.count;
     });
 
     const langCountMap = new Map();
-    (aggResult?.languages || []).forEach((l) => {
+    (agg?.languages || []).forEach((l) => {
       if (l._id) langCountMap.set(String(l._id).toLowerCase(), l.count || 0);
     });
 
@@ -4179,11 +4195,12 @@ router.get("/assessments", async (req, res) => {
       status = "all",
       userId = "",
       all = "false",
+      fresh,
     } = req.query;
     const { startDate, endDate } = parseDateRange(range, qStart, qEnd);
 
     const cacheKey = `assessments_base_${range}_${qStart || ""}_${qEnd || ""}_${userId || "all"}_${all}`;
-    let cachedBase = getAdminCache(cacheKey, 15000);
+    let cachedBase = fresh === "1" ? null : getAdminCache(cacheKey, 15000);
     let allAssessments;
     let stats;
     let certAttempts = [];
@@ -4218,7 +4235,7 @@ router.get("/assessments", async (req, res) => {
           return null;
         };
       } else {
-        const genuineData = await getCachedGenuineUsers();
+        const genuineData = await getCachedGenuineUsers(fresh === "1");
         genuineUserIds = genuineData.userIds;
         genuineUserEmails = genuineData.userEmails;
         resolveUser = genuineData.resolveUser;
@@ -5308,12 +5325,15 @@ router.get("/reports", async (req, res) => {
       startDate: qStart,
       endDate: qEnd,
       all = "false",
+      fresh,
     } = req.query;
 
     const fullKey = `reports_full_${page}_${limit}_${search}_${type}_${range}_${qStart || ""}_${qEnd || ""}_${all}`;
-    const fullCached = getAdminCache(fullKey, 10000);
-    if (fullCached) {
-      return res.status(200).json(fullCached);
+    if (fresh !== "1") {
+      const fullCached = getAdminCache(fullKey, 10000);
+      if (fullCached) {
+        return res.status(200).json(fullCached);
+      }
     }
 
     const { startDate, endDate } = range && range !== "all"
@@ -5321,7 +5341,7 @@ router.get("/reports", async (req, res) => {
       : { startDate: new Date(0), endDate: new Date(Date.now() + 86400000) };
 
     const cacheKey = `reports_base_${range}_${qStart || ""}_${qEnd || ""}_${all}`;
-    let cachedBase = getAdminCache(cacheKey, 15000);
+    let cachedBase = fresh === "1" ? null : getAdminCache(cacheKey, 15000);
     let allReports, certReports, assessReports, mcqReports, projectReports, codingReports, challengeReports;
 
     if (cachedBase) {
@@ -5329,7 +5349,7 @@ router.get("/reports", async (req, res) => {
     } else {
       const pageNum = Math.max(1, parseInt(page, 10) || 1);
       const limitNum = Math.max(1, parseInt(limit, 10) || 10);
-      const { userIds: genuineUserIds, userEmails: genuineUserEmails, resolveUser } = await getCachedGenuineUsers();
+      const { userIds: genuineUserIds, userEmails: genuineUserEmails, resolveUser } = await getCachedGenuineUsers(fresh === "1");
 
       const dateFilter = { createdAt: { $gte: startDate, $lte: endDate } };
       const perModelLimit = 1000;

@@ -102,7 +102,8 @@ const AdminReports = () => {
 
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/reports?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
-        cacheTtlMs: 3000,
+        cacheTtlMs: showToast ? 0 : 3000,
+        forceFresh: Boolean(showToast),
       });
       if (res.ok) {
         const json = await res.json();
@@ -124,6 +125,9 @@ const AdminReports = () => {
       setLoading(false);
     }
   };
+
+  const filtersRef = useRef({ page, search, filterType, dateRange, customStartDate, customEndDate });
+  filtersRef.current = { page, search, filterType, dateRange, customStartDate, customEndDate };
 
   const prevFiltersRef = useRef({ search, filterType, dateRange, customStartDate, customEndDate });
   useEffect(() => {
@@ -156,6 +160,38 @@ const AdminReports = () => {
       if (socket) socket.emit("join_admin_monitoring");
     };
 
+    const fetchFreshReports = () => {
+      const f = filtersRef.current;
+      invalidateCachePattern("/api/admin/reports");
+      const token = localStorage.getItem("token");
+      const params = new URLSearchParams({
+        page: f.page,
+        limit: 10,
+        fresh: "1",
+      });
+      if (f.search.trim()) params.append("search", f.search.trim());
+      if (f.filterType !== "all") params.append("type", f.filterType);
+      if (f.dateRange && f.dateRange !== "all") params.append("range", f.dateRange);
+      if (f.dateRange === "custom") {
+        if (f.customStartDate) params.append("startDate", f.customStartDate);
+        if (f.customEndDate) params.append("endDate", f.customEndDate);
+      }
+      deduplicatedFetch(`${API_BASE}/api/admin/reports?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cacheTtlMs: 0,
+        forceFresh: true,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (json?.success) {
+            setReports(json.reports || []);
+            if (json.pagination) setPagination(json.pagination);
+            if (json.stats) setStats(json.stats);
+          }
+        })
+        .catch(() => {});
+    };
+
     // Handle new reports generated
     const handleIncomingReport = (newRecord) => {
       if (!newRecord) return;
@@ -179,12 +215,11 @@ const AdminReports = () => {
         codingCount:
           newRecord.type === "Coding Challenge Report" ? (prev.codingCount || 0) + 1 : (prev.codingCount || 0),
       }));
-      fetchReports();
+      fetchFreshReports();
     };
 
     const handleRefetch = () => {
-      invalidateCachePattern("/api/admin/reports");
-      fetchReports();
+      fetchFreshReports();
     };
 
     // Handle marks modified across system

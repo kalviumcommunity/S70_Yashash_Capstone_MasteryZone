@@ -8,7 +8,7 @@ import MasteryZoneCompilerWorkspace from "./MasteryZoneCompilerWorkspace";
 import ThemeToggle from "./ThemeToggle.jsx";
 import logoIcon from "../assets/logo_icon_transparent.png";
 import useProctoredExamController from "../hooks/useProctoredExamController";
-import { deduplicatedFetch } from "../utils/apiClient";
+import { deduplicatedFetch, invalidateCachePattern } from "../utils/apiClient";
 import {
   ProctoringStreamRecorder,
   isFullscreenActive,
@@ -1606,6 +1606,18 @@ export default function CertificationExamWorkspace({
           ? data.finalScorePercentage
           : Math.round((finalScore / 40) * 100);
       const isPassed = data.finalVerdict === "PASSED" || Boolean(data.passed);
+
+      try {
+        invalidateCachePattern("/api/certifications");
+        invalidateCachePattern("/api/curriculum");
+        invalidateCachePattern("/api/progress");
+        invalidateCachePattern("/api/coding");
+        window.dispatchEvent(
+          new CustomEvent("mz_cert_updated", {
+            detail: { certId, attemptId: resolvedAttemptId, passed: isPassed },
+          })
+        );
+      } catch {}
 
       if (isPassed) {
         try {

@@ -183,7 +183,8 @@ const AdminUsers = () => {
   useEffect(() => {
     const socket = getSharedSocket();
     const handleUsersUpdate = () => {
-      fetchUsers();
+      invalidateCachePattern("/api/admin");
+      fetchUsers({ silent: true, bypassCache: true });
     };
 
     socket.on("ADMIN_USERS_UPDATED", handleUsersUpdate);
@@ -207,17 +208,18 @@ const AdminUsers = () => {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(1);
-    fetchUsers();
+    fetchUsers({ bypassCache: true });
   };
 
   const handleOpenUserDetail = async (userId) => {
     try {
       setLoadingDetail(true);
-      const token = localStorage.getItem("token");
-      const res = await fetch(`${API_BASE}/api/admin/users/${userId}`, {
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+      const res = await fetch(`${API_BASE}/api/admin/users/${userId}?fresh=1`, {
         headers: {
           Authorization: `Bearer ${token}`,
         },
+        cache: "no-store",
       });
 
       if (res.ok) {
@@ -1003,6 +1005,7 @@ const AdminUsers = () => {
             onRoleChange={handleRoleChange}
             onResetPassword={handleResetPassword}
             onDeleteUser={handleDeleteUser}
+            onUserModified={() => fetchUsers({ silent: true, bypassCache: true })}
           />
         </React.Suspense>
       )}

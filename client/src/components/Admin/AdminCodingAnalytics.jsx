@@ -44,9 +44,22 @@ const AdminCodingAnalytics = () => {
   const [updateErrorMsg, setUpdateErrorMsg] = useState("");
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const fetchCodingAnalytics = async (selectedRange = range, selectedPage = page, selectedLang = selectedLanguage) => {
+  const filtersRef = useRef({ range, page, selectedLanguage });
+  filtersRef.current = { range, page, selectedLanguage };
+
+  const fetchCodingAnalytics = async (
+    selectedRange = range,
+    selectedPage = page,
+    selectedLang = selectedLanguage,
+    forceFresh = false
+  ) => {
     try {
-      setLoading(true);
+      if (!forceFresh || !data) {
+        setLoading(true);
+      }
+      if (forceFresh) {
+        invalidateCachePattern("/api/admin/coding-analytics");
+      }
       const token = localStorage.getItem("token");
       const params = new URLSearchParams({
         range: selectedRange,
@@ -54,10 +67,12 @@ const AdminCodingAnalytics = () => {
         limit: 10,
       });
       if (selectedLang !== "ALL") params.append("language", selectedLang.toLowerCase());
+      if (forceFresh) params.append("fresh", "1");
 
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/coding-analytics?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
-        cacheTtlMs: 2500,
+        cacheTtlMs: forceFresh ? 0 : 2500,
+        forceFresh,
       });
       if (res.ok) {
         const json = await res.json();
@@ -133,6 +148,14 @@ const AdminCodingAnalytics = () => {
         }
         return current;
       });
+
+      const { range: curRange, page: curPage, selectedLanguage: curLang } = filtersRef.current;
+      fetchCodingAnalytics(curRange, curPage, curLang, true);
+    };
+
+    const handleLiveNewSubmission = () => {
+      const { range: curRange, page: curPage, selectedLanguage: curLang } = filtersRef.current;
+      fetchCodingAnalytics(curRange, curPage, curLang, true);
     };
 
     try {
@@ -151,15 +174,14 @@ const AdminCodingAnalytics = () => {
         if (token) socket.emit("join_admin_monitoring", { token });
       }
 
-      const handleLiveNewSubmission = () => {
-        invalidateCachePattern("/api/admin/coding-analytics");
-        fetchCodingAnalytics(range, page, selectedLanguage);
-      };
-
       socket.on("ASSESSMENT_MARKS_UPDATED", handleSubmissionEvent);
       socket.on("CODING_SUBMISSION_EVALUATED", handleSubmissionEvent);
       socket.on("NEW_SUBMISSION", handleLiveNewSubmission);
       socket.on("NEW_REPORT", handleLiveNewSubmission);
+      socket.on("NEW_PROCTORED_SESSION", handleLiveNewSubmission);
+      socket.on("PROCTORING_SESSION_UPDATED", handleLiveNewSubmission);
+      socket.on("ADMIN_USERS_UPDATED", handleLiveNewSubmission);
+      socket.on("NEW_USER_REGISTERED", handleLiveNewSubmission);
     } catch (e) {
       console.warn("Coding Analytics socket error:", e);
     }
@@ -169,12 +191,16 @@ const AdminCodingAnalytics = () => {
         if (handleConnect) socket.off("connect", handleConnect);
         socket.off("ASSESSMENT_MARKS_UPDATED", handleSubmissionEvent);
         socket.off("CODING_SUBMISSION_EVALUATED", handleSubmissionEvent);
-        socket.off("NEW_SUBMISSION");
-        socket.off("NEW_REPORT");
+        socket.off("NEW_SUBMISSION", handleLiveNewSubmission);
+        socket.off("NEW_REPORT", handleLiveNewSubmission);
+        socket.off("NEW_PROCTORED_SESSION", handleLiveNewSubmission);
+        socket.off("PROCTORING_SESSION_UPDATED", handleLiveNewSubmission);
+        socket.off("ADMIN_USERS_UPDATED", handleLiveNewSubmission);
+        socket.off("NEW_USER_REGISTERED", handleLiveNewSubmission);
         releaseSharedSocket(socket);
       }
     };
-  }, [range]);
+  }, []);
 
   const metrics = data?.metrics || {
     totalSubmissions: 0,

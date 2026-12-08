@@ -1635,6 +1635,32 @@ router.post("/assessment/submit", authenticateToken, async (req, res) => {
         passed,
         timestamp: new Date(),
       });
+      io.emit("NEW_SUBMISSION", {
+        type: "module",
+        itemType: "module",
+        id: attemptDoc._id,
+        sessionId,
+        userId: String(userId),
+        passed,
+        score: percentage,
+      });
+      io.emit("NEW_MCQ_REPORT", { id: attemptDoc._id, sessionId, userId: String(userId) });
+      io.emit("NEW_REPORT", {
+        id: attemptDoc._id,
+        rawId: attemptDoc._id,
+        itemType: "module",
+        sessionId,
+        title: `${module.title} — Module Assessment`,
+        type: "MCQ Assessment Report",
+        recipient: user?.fullName || user?.username || "Learner",
+        email: user?.email || "",
+        score: `${marksObtained}/${totalMarks} (${percentage}%)`,
+        rawScore: marksObtained,
+        maxScore: totalMarks,
+        status: passed ? "PASSED" : "FAILED",
+        date: new Date(),
+      });
+      io.emit("LEARNING_ANALYTICS_UPDATED", { userId: String(userId), type: "module_assessment", trackId: normTrack, moduleIndex: idx });
     }
 
     await pushNotification(req.app, {

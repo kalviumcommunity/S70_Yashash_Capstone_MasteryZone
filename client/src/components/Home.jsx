@@ -10,7 +10,7 @@ import SpotlightSearchModal from "./SpotlightSearchModal.jsx";
 import { getSearchShortcutLabel, matchesSpotlightShortcut } from "../utils/osShortcut.js";
 import { getRecordingStreamUrl } from "../utils/recordingMedia.js";
 import { performGlobalLogout } from "../utils/sessionAuth.js";
-import { deduplicatedFetch } from "../utils/apiClient.js";
+import { deduplicatedFetch, invalidateCachePattern } from "../utils/apiClient.js";
 import { getSharedSocket, releaseSharedSocket } from "../utils/socketClient.js";
 
 const CertificationExamWorkspace = React.lazy(() => import("./CertificationExamWorkspace.jsx"));
@@ -499,9 +499,13 @@ const Home = () => {
     try {
       const token = localStorage.getItem("token");
       if (!token) return;
+      if (force) {
+        invalidateCachePattern("/api/certifications");
+      }
       const res = await deduplicatedFetch(`${API_BASE}/api/certifications/my-history`, {
         headers: { Authorization: `Bearer ${token}` },
-        cacheTtlMs: 4000,
+        cacheTtlMs: force ? 0 : 4000,
+        forceFresh: force,
       });
       if (res.ok) {
         const data = await res.json();
@@ -1006,6 +1010,9 @@ const Home = () => {
       const onNewReport = (payload) => {
         if (!matchesCurrentUser(payload)) return;
         fetchReports(false);
+        if (payload?.itemType === "certification" || payload?.type === "certification" || payload?.attemptId) {
+          fetchCertHistory(true);
+        }
       };
       const onNewRecording = (payload) => {
         if (!matchesCurrentUser(payload)) return;
@@ -1013,11 +1020,12 @@ const Home = () => {
       };
       const onNewCert = (payload) => {
         if (!matchesCurrentUser(payload)) return;
-        fetchCertHistory();
+        fetchCertHistory(true);
       };
       socket.on("NEW_REPORT", onNewReport);
       socket.on("NEW_SUBMISSION", onNewReport);
       socket.on("ASSESSMENT_MARKS_UPDATED", onNewReport);
+      socket.on("CERTIFICATION_AUTO_SUBMITTED", onNewCert);
       socket.on("NEW_RECORDING_SAVED", onNewRecording);
       socket.on("NEW_CERTIFICATE", onNewCert);
       return () => {
@@ -1025,6 +1033,7 @@ const Home = () => {
         socket.off("NEW_REPORT", onNewReport);
         socket.off("NEW_SUBMISSION", onNewReport);
         socket.off("ASSESSMENT_MARKS_UPDATED", onNewReport);
+        socket.off("CERTIFICATION_AUTO_SUBMITTED", onNewCert);
         socket.off("NEW_RECORDING_SAVED", onNewRecording);
         socket.off("NEW_CERTIFICATE", onNewCert);
         releaseSharedSocket(socket);

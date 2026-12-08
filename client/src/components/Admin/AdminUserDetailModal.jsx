@@ -46,6 +46,7 @@ const AdminUserDetailModal = ({
   onRoleChange,
   onResetPassword,
   onDeleteUser,
+  onUserModified,
 }) => {
   const [activeTab, setActiveTab] = useState("profile"); // "profile" | "timeline" | "submissions" | "assessments" | "devices"
   const [selectedSubmission, setSelectedSubmission] = useState(null);
@@ -84,6 +85,7 @@ const AdminUserDetailModal = ({
       try {
         const res = await fetch(`${API_BASE}/api/admin/users/${uid}?fresh=1`, {
           headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
         });
         if (res.ok) {
           const json = await res.json();
@@ -105,6 +107,8 @@ const AdminUserDetailModal = ({
     socket.on("NEW_SUBMISSION", handleEvent);
     socket.on("ASSESSMENT_MARKS_UPDATED", handleEvent);
     socket.on("ADMIN_USERS_UPDATED", handleEvent);
+    socket.on("USER_STATUS_UPDATED", handleEvent);
+    socket.on("USER_ROLE_UPDATED", handleEvent);
     socket.on("live_session_update", handleEvent);
     socket.on("live_session_ended", handleEvent);
 
@@ -113,6 +117,8 @@ const AdminUserDetailModal = ({
       socket.off("NEW_SUBMISSION", handleEvent);
       socket.off("ASSESSMENT_MARKS_UPDATED", handleEvent);
       socket.off("ADMIN_USERS_UPDATED", handleEvent);
+      socket.off("USER_STATUS_UPDATED", handleEvent);
+      socket.off("USER_ROLE_UPDATED", handleEvent);
       socket.off("live_session_update", handleEvent);
       socket.off("live_session_ended", handleEvent);
       releaseSharedSocket(socket);
@@ -277,6 +283,7 @@ const AdminUserDetailModal = ({
       const json = await res.json();
       if (res.ok && json.success) {
         invalidateCachePattern("/api/admin");
+        if (typeof onUserModified === "function") onUserModified();
         toast.success("Marks updated successfully! Notifications sent and report synchronized.");
 
         // Update active report state immediately with backend telemetry

@@ -43,7 +43,8 @@ const AdminLearningAnalytics = () => {
       const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const res = await deduplicatedFetch(`${API_BASE}/api/admin/learning-analytics?range=${selectedRange}${force ? "&fresh=1" : ""}`, {
         headers: { Authorization: `Bearer ${token}` },
-      }, { ttlMs: force ? 0 : 2000 });
+        forceFresh: force,
+      }, { ttlMs: force ? 0 : 2000, forceFresh: force });
       if (res.ok) {
         const json = await res.json();
         if (json.success) setData(json.data);
@@ -65,23 +66,39 @@ const AdminLearningAnalytics = () => {
     }, 15000);
 
     const socket = getSharedSocket();
+    const handleConnect = () => {
+      const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+      if (token) socket.emit("join_admin_monitoring", { token });
+    };
+    if (socket.connected) handleConnect();
+    socket.on("connect", handleConnect);
+
     const handleLiveUpdate = () => {
       fetchAnalytics(range, true, true);
     };
 
     socket.on("LEARNING_ANALYTICS_UPDATED", handleLiveUpdate);
     socket.on("NEW_SUBMISSION", handleLiveUpdate);
+    socket.on("NEW_REPORT", handleLiveUpdate);
+    socket.on("NEW_CERTIFICATE", handleLiveUpdate);
+    socket.on("NEW_MCQ_REPORT", handleLiveUpdate);
     socket.on("ASSESSMENT_MARKS_UPDATED", handleLiveUpdate);
     socket.on("ADMIN_USERS_UPDATED", handleLiveUpdate);
+    socket.on("NEW_USER_REGISTERED", handleLiveUpdate);
     socket.on("live_session_update", handleLiveUpdate);
     socket.on("live_session_ended", handleLiveUpdate);
 
     return () => {
       clearInterval(interval);
+      socket.off("connect", handleConnect);
       socket.off("LEARNING_ANALYTICS_UPDATED", handleLiveUpdate);
       socket.off("NEW_SUBMISSION", handleLiveUpdate);
+      socket.off("NEW_REPORT", handleLiveUpdate);
+      socket.off("NEW_CERTIFICATE", handleLiveUpdate);
+      socket.off("NEW_MCQ_REPORT", handleLiveUpdate);
       socket.off("ASSESSMENT_MARKS_UPDATED", handleLiveUpdate);
       socket.off("ADMIN_USERS_UPDATED", handleLiveUpdate);
+      socket.off("NEW_USER_REGISTERED", handleLiveUpdate);
       socket.off("live_session_update", handleLiveUpdate);
       socket.off("live_session_ended", handleLiveUpdate);
       releaseSharedSocket(socket);

@@ -1,0 +1,329 @@
+{
+  "title": "Mastery Zone — Official Platform Walkthrough",
+  "description": "A complete 4K guided tour of the real Mastery Zone learning, coding, live collaboration, project workspace, and proctored certification platform.",
+  "resolution": "3840x2160",
+  "fps": 60,
+  "totalDuration": 208.28,
+  "generatedAt": "2026-12-08T13:49:22.106Z",
+  "chapters": [
+    {
+      "id": "01_welcome",
+      "index": 0,
+      "title": "Welcome to Mastery Zone",
+      "route": "/",
+      "description": "Platform overview, branding, and launching the interactive experience from the homepage.",
+      "startTime": 0,
+      "endTime": 19.82,
+      "duration": 19.82,
+      "audioFile": "01_welcome.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 11.09,
+          "offsetInChapter": 0,
+          "caption": "Welcome to Mastery Zone — learn programming, solve challenges, build projects, and earn verified certifications.",
+          "narration": "Welcome to Mastery Zone — your complete platform to learn programming, solve real coding challenges, build portfolio projects, and earn verified certifications.",
+          "audioFile": "01_welcome_b0.wav"
+        },
+        {
+          "index": 1,
+          "duration": 8.73,
+          "offsetInChapter": 11.09,
+          "caption": "Explore core platform features, structured tracks, or launch the interactive tour from the homepage.",
+          "narration": "Right from the homepage, learners can browse core features, explore structured tracks, or launch this interactive platform tour.",
+          "audioFile": "01_welcome_b1.wav"
+        }
+      ]
+    },
+    {
+      "id": "02_auth",
+      "index": 1,
+      "title": "Account Creation and Login",
+      "route": "/login",
+      "description": "Live demonstration of Signup, Forgot Password recovery, and Email/Password Login.",
+      "startTime": 19.82,
+      "endTime": 47.56,
+      "duration": 27.74,
+      "audioFile": "02_auth.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 11.52,
+          "offsetInChapter": 0,
+          "caption": "On Sign Up, new learners enter their name, username, email (alex@masteryzone.com), and password.",
+          "narration": "Getting started is simple. On the Sign Up page, new learners enter their full name, username, email address such as alex@masteryzone.com, and a secure password.",
+          "audioFile": "02_auth_b0.wav"
+        },
+        {
+          "index": 1,
+          "duration": 8.04,
+          "offsetInChapter": 11.52,
+          "caption": "On Forgot Password, enter your registered email address to receive a password reset link.",
+          "narration": "If you ever forget your password, the Forgot Password page lets you enter your registered email address to receive an instant recovery link.",
+          "audioFile": "02_auth_b1.wav"
+        },
+        {
+          "index": 2,
+          "duration": 8.18,
+          "offsetInChapter": 19.56,
+          "caption": "Sign in with your email and password to enter your personalized Mastery Zone dashboard.",
+          "narration": "To sign in, enter your email and password on the Login page and click Log In — taking you straight into your personalized dashboard.",
+          "audioFile": "02_auth_b2.wav"
+        }
+      ]
+    },
+    {
+      "id": "03_dashboard",
+      "index": 2,
+      "title": "User Dashboard",
+      "route": "/home",
+      "description": "Personalized learner home with live metrics, recent assessments, streaks, and quick navigation.",
+      "startTime": 47.56,
+      "endTime": 65.21,
+      "duration": 17.65,
+      "audioFile": "03_dashboard.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 8.81,
+          "offsetInChapter": 0,
+          "caption": "The User Dashboard displays live learning metrics, daily streaks, and recent assessment performance.",
+          "narration": "Inside the User Dashboard, learners see their live learning metrics, daily streaks, and recent assessment performance at a glance.",
+          "audioFile": "03_dashboard_b0.wav"
+        },
+        {
+          "index": 1,
+          "duration": 8.83,
+          "offsetInChapter": 8.81,
+          "caption": "Navigate in one click to Coding Practice, Learning Paths, Live Study Rooms, or Certifications.",
+          "narration": "From here, one click navigates directly into Coding Practice, Learning Paths, Live Study Rooms, or Certifications.",
+          "audioFile": "03_dashboard_b1.wav"
+        }
+      ]
+    },
+    {
+      "id": "04_courses",
+      "index": 3,
+      "title": "Courses and Learning Paths",
+      "route": "/coding?tab=learning_path",
+      "description": "Structured programming tracks and full-screen interactive concept learning modules.",
+      "startTime": 65.21,
+      "endTime": 84.45,
+      "duration": 19.24,
+      "audioFile": "04_courses.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 10.39,
+          "offsetInChapter": 0,
+          "caption": "Courses organize Python, JavaScript, Java, C++, and Data Structures into guided modules.",
+          "narration": "In Courses and Learning Paths, Python, JavaScript, Java, C++, and Data Structures are organized into guided step-by-step modules.",
+          "audioFile": "04_courses_b0.wav"
+        },
+        {
+          "index": 1,
+          "duration": 8.85,
+          "offsetInChapter": 10.39,
+          "caption": "Full-screen Concept Learning pairs structured explanations with syntax examples and guided progress.",
+          "narration": "Opening a module launches full-screen Concept Learning with structured explanations, syntax examples, and interactive progression.",
+          "audioFile": "04_courses_b1.wav"
+        }
+      ]
+    },
+    {
+      "id": "05_practice",
+      "index": 4,
+      "title": "Coding Practice",
+      "route": "/coding?tab=challenges",
+      "description": "In-browser Monaco code editor with multi-language execution and real-time test-case evaluation.",
+      "startTime": 84.45,
+      "endTime": 102.01,
+      "duration": 17.56,
+      "audioFile": "05_practice.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 8.37,
+          "offsetInChapter": 0,
+          "caption": "Browse algorithmic challenges across difficulty levels under Coding Practice.",
+          "narration": "Under Coding Practice, learners browse algorithmic challenges across difficulty levels and jump straight into problem solving.",
+          "audioFile": "05_practice_b0.wav"
+        },
+        {
+          "index": 1,
+          "duration": 9.19,
+          "offsetInChapter": 8.37,
+          "caption": "Solve challenges in the Monaco editor with custom input, multi-language support, and automated test cases.",
+          "narration": "Opening a challenge launches the in-browser Monaco code editor with custom input, multi-language support, and automated test-case evaluation.",
+          "audioFile": "05_practice_b1.wav"
+        }
+      ]
+    },
+    {
+      "id": "06_live_groups",
+      "index": 5,
+      "title": "Study Groups and Live Sessions",
+      "route": "/live",
+      "description": "Collaborative study groups and real-time Mastery Zone Live video rooms for peer learning.",
+      "startTime": 102.01,
+      "endTime": 119.3,
+      "duration": 17.29,
+      "audioFile": "06_live_groups.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 7.97,
+          "offsetInChapter": 0,
+          "caption": "Under Study Groups, connect with peers learning the same programming tracks.",
+          "narration": "Collaboration is built right in. Under Study Groups, learners connect with peers working on the same programming tracks.",
+          "audioFile": "06_live_groups_b0.wav"
+        },
+        {
+          "index": 1,
+          "duration": 9.31,
+          "offsetInChapter": 7.97,
+          "caption": "Mastery Zone Live lets learners host or join real-time video study rooms and review recordings.",
+          "narration": "Clicking Live Meet opens Mastery Zone Live, where users host or join real-time video study rooms and review recorded sessions.",
+          "audioFile": "06_live_groups_b1.wav"
+        }
+      ]
+    },
+    {
+      "id": "07_projects",
+      "index": 6,
+      "title": "Real-World Projects",
+      "route": "/coding?tab=projects",
+      "description": "Hands-on multi-file project catalog with interactive workspaces, checklists, and automated grading.",
+      "startTime": 119.3,
+      "endTime": 138.16,
+      "duration": 18.86,
+      "audioFile": "07_projects.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 9.93,
+          "offsetInChapter": 0,
+          "caption": "Explore guided real-world portfolio projects across backend, frontend, and algorithms.",
+          "narration": "In Real-World Projects, learners go beyond single exercises with guided portfolio projects across backend, frontend, and algorithms.",
+          "audioFile": "07_projects_b0.wav"
+        },
+        {
+          "index": 1,
+          "duration": 8.93,
+          "offsetInChapter": 9.93,
+          "caption": "Each project workspace includes multi-file editing, task checklists, live execution, and automated grading.",
+          "narration": "Launching a project opens a multi-file workspace featuring task checklists, live execution, and automated test grading.",
+          "audioFile": "07_projects_b1.wav"
+        }
+      ]
+    },
+    {
+      "id": "08_certifications",
+      "index": 7,
+      "title": "Assessments, Proctoring and Certificates",
+      "route": "/coding?tab=certification",
+      "description": "Timed proctored credential exams, live security proctoring gate, and verifiable PDF certificates.",
+      "startTime": 138.16,
+      "endTime": 169.17,
+      "duration": 31.01,
+      "audioFile": "08_certifications.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 9.65,
+          "offsetInChapter": 0,
+          "caption": "Certification exams combine 20 multiple-choice questions and 2 coding challenges with an 80% cutoff.",
+          "narration": "Under Assessments and Certifications, candidates choose a credential exam combining twenty multiple-choice questions and two coding challenges.",
+          "audioFile": "08_certifications_b0.wav"
+        },
+        {
+          "index": 1,
+          "duration": 12.12,
+          "offsetInChapter": 9.65,
+          "caption": "Live proctoring verifies camera, microphone, screen share, and fullscreen with a 5-interruption integrity guard.",
+          "narration": "Before starting, live proctoring verifies your camera, microphone, screen sharing, and fullscreen lock, enforcing a strict five-interruption limit to keep every exam authentic.",
+          "audioFile": "08_certifications_b1.wav"
+        },
+        {
+          "index": 2,
+          "duration": 9.24,
+          "offsetInChapter": 21.77,
+          "caption": "Passing issues an official Mastery Zone Certificate with a unique ID and instant QR verification.",
+          "narration": "Clearing the eighty percent cutoff issues an official Mastery Zone Certificate with a unique credential ID and instant QR verification.",
+          "audioFile": "08_certifications_b2.wav"
+        }
+      ]
+    },
+    {
+      "id": "09_reports_progress",
+      "index": 8,
+      "title": "Reports and Progress Tracking",
+      "route": "/progress",
+      "description": "Real-time assessment scorecards, question-wise breakdowns, activity heatmaps, and profile analytics.",
+      "startTime": 169.17,
+      "endTime": 185.68,
+      "duration": 16.51,
+      "audioFile": "09_reports_progress.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 7.99,
+          "offsetInChapter": 0,
+          "caption": "Every completed lesson, challenge, and exam syncs in real time to Progress and Assessment Reports.",
+          "narration": "Every completed lesson, challenge, and exam syncs in real time to your Progress tracker and Assessment Reports.",
+          "audioFile": "09_reports_progress_b0.wav"
+        },
+        {
+          "index": 1,
+          "duration": 8.52,
+          "offsetInChapter": 7.99,
+          "caption": "Review detailed assessment scorecards on Reports and verified achievements on your Profile.",
+          "narration": "Learners can inspect detailed scorecards on Reports and review their verified achievements and stats on their Profile page.",
+          "audioFile": "09_reports_progress_b1.wav"
+        }
+      ]
+    },
+    {
+      "id": "10_support",
+      "index": 9,
+      "title": "Help and Support",
+      "route": "/help",
+      "description": "Dedicated Help Center for raising support tickets, attaching screenshots, and browsing FAQs.",
+      "startTime": 185.68,
+      "endTime": 194.97,
+      "duration": 9.29,
+      "audioFile": "10_support.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 9.29,
+          "offsetInChapter": 0,
+          "caption": "Use Help and Support to browse FAQs, submit support tickets, and track responses.",
+          "narration": "Whenever guidance is needed, the Help and Support center lets learners search answers, submit support tickets, and track replies directly inside Mastery Zone.",
+          "audioFile": "10_support_b0.wav"
+        }
+      ]
+    },
+    {
+      "id": "11_overview",
+      "index": 10,
+      "title": "Complete Platform Overview",
+      "route": "/",
+      "description": "End-to-end journey from first lesson to verified professional credential on Mastery Zone.",
+      "startTime": 194.97,
+      "endTime": 208.26,
+      "duration": 13.29,
+      "audioFile": "11_overview.wav",
+      "beats": [
+        {
+          "index": 0,
+          "duration": 13.29,
+          "offsetInChapter": 0,
+          "caption": "Mastery Zone gives you everything from first lesson to proctored certification. Click Start Learning to begin.",
+          "narration": "From your first concept lesson and coding challenge to live study sessions, real-world projects, and proctored certifications, Mastery Zone gives you everything you need to grow. Click Start Learning to begin.",
+          "audioFile": "11_overview_b0.wav"
+        }
+      ]
+    }
+  ]
+}

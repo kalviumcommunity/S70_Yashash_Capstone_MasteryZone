@@ -1,0 +1,98 @@
+{
+  "capturedAt": "2026-12-08T10:54:03.339Z",
+  "resolution": "3840x2160",
+  "chapters": [
+    {
+      "id": "01_welcome",
+      "beats": [
+        "01_welcome_beat1.png",
+        "01_welcome_beat2.png",
+        "01_welcome_beat3.png"
+      ],
+      "clickBeat": 1
+    },
+    {
+      "id": "02_auth",
+      "beats": [
+        "02_auth_beat1.png",
+        "02_auth_beat2.png",
+        "02_auth_beat3.png"
+      ],
+      "clickBeat": 2
+    },
+    {
+      "id": "03_dashboard",
+      "beats": [
+        "03_dashboard_beat1.png",
+        "03_dashboard_beat2.png"
+      ],
+      "clickBeat": 1
+    },
+    {
+      "id": "04_courses",
+      "beats": [
+        "04_courses_beat1.png",
+        "04_courses_beat2.png",
+        "04_courses_beat3.png"
+      ],
+      "clickBeat": 1
+    },
+    {
+      "id": "05_practice",
+      "beats": [
+        "05_practice_beat1.png",
+        "05_practice_beat2.png"
+      ],
+      "clickBeat": 0
+    },
+    {
+      "id": "06_live_groups",
+      "beats": [
+        "06_live_groups_beat1.png",
+        "06_live_groups_beat2.png"
+      ],
+      "clickBeat": 1
+    },
+    {
+      "id": "07_projects",
+      "beats": [
+        "07_projects_beat1.png",
+        "07_projects_beat2.png"
+      ],
+      "clickBeat": 1
+    },
+    {
+      "id": "08_certifications",
+      "beats": [
+        "08_certifications_beat1.png",
+        "08_certifications_beat2.png"
+      ],
+      "clickBeat": 0
+    },
+    {
+      "id": "09_reports_progress",
+      "beats": [
+        "09_reports_progress_beat1.png",
+        "09_reports_progress_beat2.png",
+        "09_reports_progress_beat3.png"
+      ],
+      "clickBeat": 1
+    },
+    {
+      "id": "10_support",
+      "beats": [
+        "10_support_beat1.png",
+        "10_support_beat2.png"
+      ],
+      "clickBeat": 0
+    },
+    {
+      "id": "11_overview",
+      "beats": [
+        "11_overview_beat1.png"
+      ],
+      "clickBeat": 0
+    }
+  ],
+  "consoleErrors": []
+}

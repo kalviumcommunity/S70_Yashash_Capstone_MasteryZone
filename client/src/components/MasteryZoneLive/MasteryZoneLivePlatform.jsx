@@ -168,9 +168,13 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
       return;
     }
 
-    let cleanCode = String(meetingIdFromRoute || "").trim().toLowerCase();
+    let cleanCode = String(meetingIdFromRoute || "").trim().split("?")[0].toLowerCase();
     if (cleanCode.includes("/meeting/")) {
       cleanCode = cleanCode.split("/meeting/").pop().split("?")[0].split("/")[0];
+    }
+    const alphanumeric = cleanCode.replace(/[^a-z0-9]/g, "");
+    if (alphanumeric.length === 10) {
+      cleanCode = `${alphanumeric.slice(0, 3)}-${alphanumeric.slice(3, 7)}-${alphanumeric.slice(7, 10)}`;
     }
 
     // Fast path: already created or joined via Landing/Platform in this navigation
@@ -189,25 +193,21 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
         const effectiveUserName = currentUser?.fullName || currentUser?.username || localStorage.getItem("userName") || "Learner";
         const effectiveUserId = currentUser?._id || currentUser?.id || localStorage.getItem("userId") || "";
 
-        // Single round-trip validates existence, ended state, host status, and approval requirement
+        // Validate meeting existence, status, and host role without prematurely joining before Pre-Join Lobby
         let joinRes;
         try {
-          joinRes = await fetch(`${API_BASE}/api/meetings/${cleanCode}/join`, {
-            method: "POST",
+          joinRes = await fetch(`${API_BASE}/api/meetings/${cleanCode}${inviteToken ? `?inviteToken=${encodeURIComponent(inviteToken)}` : ""}`, {
+            method: "GET",
             headers: {
-              "Content-Type": "application/json",
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
-            body: JSON.stringify({ fullName: effectiveUserName, guestId: effectiveUserId, inviteToken }),
           });
         } catch {
-          joinRes = await fetch(`/api/meetings/${cleanCode}/join`, {
-            method: "POST",
+          joinRes = await fetch(`/api/meetings/${cleanCode}${inviteToken ? `?inviteToken=${encodeURIComponent(inviteToken)}` : ""}`, {
+            method: "GET",
             headers: {
-              "Content-Type": "application/json",
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
-            body: JSON.stringify({ fullName: effectiveUserName, guestId: effectiveUserId, inviteToken }),
           });
         }
 
@@ -422,6 +422,8 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
       } else {
         sessionStorage.removeItem(`mz_host_${actualMeetingId}`);
       }
+      // Ensure joining via link/code always lands on the Pre-Join Lobby first
+      sessionStorage.removeItem(`mz_joined_${actualMeetingId}`);
       setActiveMeetingId(actualMeetingId);
       if (window.location.pathname.startsWith("/live") || window.location.pathname.startsWith("/meeting")) {
         navigate(`/meeting/${actualMeetingId}${inviteToken ? `?inviteToken=${encodeURIComponent(inviteToken)}` : ""}`);
@@ -511,6 +513,7 @@ export default function MasteryZoneLivePlatform({ initialMeetingId = null }) {
     <div className="mzl-platform-root">
       {activeMeetingId ? (
         <MasteryZoneLiveMeeting
+          key={activeMeetingId}
           meetingId={activeMeetingId}
           currentUser={currentUser}
           socket={socket}

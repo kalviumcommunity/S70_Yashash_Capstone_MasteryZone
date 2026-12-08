@@ -213,7 +213,7 @@ export default function AssessmentReportPage({ isAdminCopy = false } = {}) {
 
       if (matchesThisReport) {
         // Optimistic 0ms UI update for marks, pass/fail status, and grade
-        const nextScore = data.newScore ?? data.rawScore ?? data.score ?? data.marksObtained;
+        const nextScore = data.marksObtained ?? data.totalMarksObtained ?? data.newScore ?? data.rawScore ?? data.score;
         const nextPct = data.percentage ?? (typeof nextScore === "number" ? nextScore : undefined);
         const nextStatusStr = String(data.newStatus || data.status || data.evaluationVerdict || "").toLowerCase();
         const isTerminatedEvt = nextStatusStr === "terminated";
