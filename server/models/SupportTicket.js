@@ -55,7 +55,7 @@ const supportMessageSchema = new mongoose.Schema(
     },
     message: {
       type: String,
-      required: true,
+      default: "",
       trim: true,
     },
     attachments: [supportAttachmentSchema],

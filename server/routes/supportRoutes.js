@@ -456,11 +456,15 @@ router.get("/tickets/:ticketId", authenticateToken, async (req, res) => {
 router.post("/tickets/:ticketId/reply", authenticateToken, async (req, res) => {
   try {
     const userId = resolveReqUserId(req);
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(401).json({ success: false, message: "Invalid user session. Please sign in again." });
+    }
     const { ticketId } = req.params;
     const { message = "", attachments = [] } = req.body;
+    const cleanMessage = String(message || "").trim();
     const cleanAttachments = sanitizeAttachments(attachments);
 
-    if (!message.trim() && cleanAttachments.length === 0) {
+    if (!cleanMessage && cleanAttachments.length === 0) {
       return res.status(400).json({ success: false, message: "Message content or an attachment is required." });
     }
 
@@ -480,7 +484,7 @@ router.post("/tickets/:ticketId/reply", authenticateToken, async (req, res) => {
       senderRole: "USER",
       senderId: new mongoose.Types.ObjectId(userId),
       senderName,
-      message: message.trim(),
+      message: cleanMessage,
       attachments: cleanAttachments,
       createdAt: new Date(),
     };
@@ -705,9 +709,10 @@ router.post("/admin/tickets/:ticketId/reply", verifyAdmin, async (req, res) => {
   try {
     const { ticketId } = req.params;
     const { message = "", status, adminNotes, attachments = [] } = req.body;
+    const cleanMessage = String(message || "").trim();
     const cleanAttachments = sanitizeAttachments(attachments);
 
-    if (!message.trim() && cleanAttachments.length === 0) {
+    if (!cleanMessage && cleanAttachments.length === 0) {
       return res.status(400).json({ success: false, message: "Response message or an attachment is required." });
     }
 
@@ -722,17 +727,18 @@ router.post("/admin/tickets/:ticketId/reply", verifyAdmin, async (req, res) => {
       ? status
       : "In Progress";
 
+    const adminSenderId = req.user?._id && mongoose.Types.ObjectId.isValid(req.user._id) ? req.user._id : undefined;
     const adminMsg = {
       senderRole: "ADMIN",
-      senderId: req.user?._id,
+      ...(adminSenderId ? { senderId: adminSenderId } : {}),
       senderName: adminName,
-      message: message.trim(),
+      message: cleanMessage,
       attachments: cleanAttachments,
       createdAt: new Date(),
     };
 
     ticket.messages.push(adminMsg);
-    ticket.adminResponse = message.trim();
+    ticket.adminResponse = cleanMessage || (cleanAttachments.length > 0 ? "[Attachment]" : "");
     ticket.respondedBy = adminName;
     ticket.respondedAt = new Date();
     ticket.status = newStatus;
@@ -746,10 +752,11 @@ router.post("/admin/tickets/:ticketId/reply", verifyAdmin, async (req, res) => {
     const io = req.app.get("io");
 
     // Push in-app user notification with sound chime & link
+    const previewText = cleanMessage || `Sent ${cleanAttachments.length} attachment(s)`;
     pushNotification(io, {
       userId: ticket.userId,
       title: `Response Received on Ticket ${ticket.ticketId}`,
-      message: `${adminName} replied: "${message.trim().slice(0, 120)}${message.length > 120 ? "..." : ""}"`,
+      message: `${adminName} replied: "${previewText.slice(0, 120)}${previewText.length > 120 ? "..." : ""}"`,
       type: "support",
       severity: newStatus === "Resolved" ? "success" : "info",
       actionUrl: `/help?ticket=${ticket.ticketId}`,
