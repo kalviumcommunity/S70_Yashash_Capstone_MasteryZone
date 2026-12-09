@@ -161,7 +161,7 @@ function PersistentVideoTile({ stream, isLocal, isMuted, isScreenSharing, isVide
       autoPlay
       playsInline
       muted
-      className={`mzl-video-element ${isScreenSharing ? "screen-share" : isLocal ? "mzl-mirror" : ""}`}
+      className={`mzl-video-element ${isScreenSharing ? "screen-share" : ""}`}
       style={{
         opacity: isVideoOff ? 0 : 1,
         position: isVideoOff ? "absolute" : "relative",
@@ -3210,7 +3210,6 @@ export default function MasteryZoneLiveMeeting({
                       width: "100%",
                       height: "100%",
                       objectFit: "cover",
-                      transform: "scaleX(-1)",
                     }}
                   />
                 ) : (
