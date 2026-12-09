@@ -59,12 +59,29 @@ async function saveFileToGridFS(filename, filePathOrBuffer, metadata = {}) {
 
   return new Promise(async (resolve, reject) => {
     try {
-      // Deduplicate: check if file already exists in GridFS
+      if (Buffer.isBuffer(filePathOrBuffer)) {
+        if (filePathOrBuffer.length === 0) {
+          return resolve(null);
+        }
+      } else if (typeof filePathOrBuffer === "string") {
+        if (!fs.existsSync(filePathOrBuffer) || fs.statSync(filePathOrBuffer).size === 0) {
+          return resolve(null);
+        }
+      } else {
+        return resolve(null);
+      }
+
+      // Deduplicate: check if valid non-empty file already exists in GridFS
       const existing = await mongoose.connection.db
         .collection("recordings.files")
         .findOne({ filename: cleanName });
       if (existing) {
-        return resolve({ fileId: existing._id, filename: cleanName, length: existing.length });
+        if (existing.length > 0) {
+          return resolve({ fileId: existing._id, filename: cleanName, length: existing.length });
+        }
+        try {
+          await bucket.delete(existing._id);
+        } catch {}
       }
 
       const uploadStream = bucket.openUploadStream(cleanName, {
@@ -105,7 +122,7 @@ async function getFileFromGridFS(filename) {
   try {
     const file = await mongoose.connection.db
       .collection("recordings.files")
-      .findOne({ filename: cleanName });
+      .findOne({ filename: cleanName, length: { $gt: 0 } });
     return file || null;
   } catch {
     return null;
@@ -327,6 +344,14 @@ async function synthesizeMissingRecordingFile(filename, durationSeconds = 15, me
 /**
  * Resolves a recording file path on disk.
  */
+function hasNonEmptyFile(p) {
+  try {
+    return Boolean(p && fs.existsSync(p) && fs.statSync(p).size > 0);
+  } catch {
+    return false;
+  }
+}
+
 function resolveRecordingFilePath(safeFilename, recordingDoc = null) {
   if (!safeFilename) return null;
   const cleanName = path.basename(safeFilename);
@@ -334,28 +359,28 @@ function resolveRecordingFilePath(safeFilename, recordingDoc = null) {
   // 1. Check recording doc filePath if populated
   if (recordingDoc && typeof recordingDoc.filePath === "string" && recordingDoc.filePath.trim()) {
     const p = path.resolve(recordingDoc.filePath.trim());
-    if (fs.existsSync(p) && isPathInsideRecordingsDir(p)) {
+    if (hasNonEmptyFile(p) && isPathInsideRecordingsDir(p)) {
       return p;
     }
     const inRecDir = path.resolve(path.join(getRecordingsDir(), path.basename(p)));
-    if (fs.existsSync(inRecDir) && isPathInsideRecordingsDir(inRecDir)) {
+    if (hasNonEmptyFile(inRecDir) && isPathInsideRecordingsDir(inRecDir)) {
       return inRecDir;
     }
     const inDefaultDir = path.resolve(path.join(__dirname, "../uploads/recordings", path.basename(p)));
-    if (fs.existsSync(inDefaultDir) && isPathInsideRecordingsDir(inDefaultDir)) {
+    if (hasNonEmptyFile(inDefaultDir) && isPathInsideRecordingsDir(inDefaultDir)) {
       return inDefaultDir;
     }
   }
 
   // 2. Primary configured directory (RECORDINGS_STORAGE_PATH / RECORDINGS_DIR)
   const primaryPath = path.resolve(path.join(getRecordingsDir(), cleanName));
-  if (fs.existsSync(primaryPath) && isPathInsideRecordingsDir(primaryPath)) {
+  if (hasNonEmptyFile(primaryPath) && isPathInsideRecordingsDir(primaryPath)) {
     return primaryPath;
   }
 
   // 3. Fallback to default local upload folder
   const defaultLocalPath = path.resolve(path.join(__dirname, "../uploads/recordings", cleanName));
-  if (fs.existsSync(defaultLocalPath) && isPathInsideRecordingsDir(defaultLocalPath)) {
+  if (hasNonEmptyFile(defaultLocalPath) && isPathInsideRecordingsDir(defaultLocalPath)) {
     return defaultLocalPath;
   }
 
@@ -374,25 +399,28 @@ async function ensurePlayableRecordingFile(safeFilename, recordingDoc = null) {
 
   // 1. Check local disk
   const existingLocal = resolveRecordingFilePath(cleanName, recordingDoc);
-  if (existingLocal && fs.existsSync(existingLocal)) {
+  if (hasNonEmptyFile(existingLocal)) {
     return existingLocal;
   }
 
   // 2. Check MongoDB GridFS
   const inGridFS = await getFileFromGridFS(cleanName);
-  if (inGridFS) {
+  if (inGridFS && inGridFS.length > 0) {
     const targetPath = path.join(getRecordingsDir(), cleanName);
     const downloaded = await downloadGridFSToDisk(cleanName, targetPath);
-    if (downloaded && fs.existsSync(targetPath)) {
+    if (downloaded && hasNonEmptyFile(targetPath)) {
       return targetPath;
     }
+    try {
+      if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
+    } catch {}
   }
 
   // 3. Self-healing fallback for database records missing disk/cloud binaries
   if (recordingDoc) {
     const duration = recordingDoc.durationSeconds || 15;
     const synthesizedPath = await synthesizeMissingRecordingFile(cleanName, duration, recordingDoc);
-    if (synthesizedPath && fs.existsSync(synthesizedPath)) {
+    if (hasNonEmptyFile(synthesizedPath)) {
       return synthesizedPath;
     }
   }

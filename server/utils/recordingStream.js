@@ -250,6 +250,9 @@ function parseRange(rangeHeader, fileSize) {
 function sendVideoFile(req, res, filePath, { download = false, downloadName } = {}) {
   const stat = fs.statSync(filePath);
   const fileSize = stat.size;
+  if (!fileSize || fileSize <= 0) {
+    return res.status(404).send("Recording file is empty");
+  }
   const contentType = contentTypeFor(filePath);
 
   res.setHeader("Access-Control-Allow-Origin", req.headers.origin || "*");
@@ -335,10 +338,10 @@ async function handleRecordingRequest(req, res, rawName, { download = false } = 
 
     const { ensurePlayableRecordingFile } = require("../config/recordingStorage");
     let filePath = resolveRecordingFilePath(lookupName, recording);
-    if (!filePath || !fs.existsSync(filePath)) {
+    if (!filePath || !fs.existsSync(filePath) || fs.statSync(filePath).size === 0) {
       filePath = await ensurePlayableRecordingFile(lookupName, recording);
     }
-    if (!filePath || !fs.existsSync(filePath) || !isPathInsideRecordingsDir(filePath)) {
+    if (!filePath || !fs.existsSync(filePath) || fs.statSync(filePath).size === 0 || !isPathInsideRecordingsDir(filePath)) {
       return res.status(404).send("Recording file not found");
     }
 

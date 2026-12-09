@@ -58,15 +58,24 @@ async function syncRecordingsToGridFS() {
       try {
         const fn = path.basename(rec.filePath || rec.fileUrl || `${rec.recordingId}.webm`);
         const targetFilePath = path.join(targetDir, fn);
-        const onDisk = fs.existsSync(targetFilePath);
+        let onDisk = false;
+        try {
+          onDisk = fs.existsSync(targetFilePath) && fs.statSync(targetFilePath).size > 0;
+          if (fs.existsSync(targetFilePath) && !onDisk) {
+            fs.unlinkSync(targetFilePath);
+          }
+        } catch {}
         const inGrid = await getFileFromGridFS(fn);
 
         if (!onDisk && inGrid) {
           // Re-hydrate local disk file from GridFS for fast local streaming
           const restored = await downloadGridFSToDisk(fn, targetFilePath);
-          if (restored && fs.existsSync(targetFilePath)) {
+          if (restored && fs.existsSync(targetFilePath) && fs.statSync(targetFilePath).size > 0) {
             console.log(`[RecordingSync] Re-hydrated recording from GridFS: ${fn}`);
           } else {
+            try {
+              if (fs.existsSync(targetFilePath)) fs.unlinkSync(targetFilePath);
+            } catch {}
             console.warn(`[RecordingSync] Failed to re-hydrate recording from GridFS: ${fn}`);
           }
         } else if (!onDisk && !inGrid) {
